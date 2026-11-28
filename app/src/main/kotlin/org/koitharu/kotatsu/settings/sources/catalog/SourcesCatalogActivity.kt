@@ -15,21 +15,45 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import org.koitharu.kotatsu.core.ui.menu.MenuPopup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.koitharu.kotatsu.settings.compose.ChoiceDialog
+import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.MultiChoiceDialog
+import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
+import org.koitharu.kotatsu.settings.compose.TonalFilterPill
 import androidx.appcompat.widget.SearchView
 import androidx.core.graphics.Insets
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,8 +71,6 @@ import org.koitharu.kotatsu.core.network.BaseHttpClient
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseActivity
 import org.koitharu.kotatsu.core.ui.dialog.showConfirmDialog
-import org.koitharu.kotatsu.core.ui.widgets.ChipsView
-import org.koitharu.kotatsu.core.ui.widgets.ChipsView.ChipModel
 import org.koitharu.kotatsu.core.util.LocaleComparator
 import org.koitharu.kotatsu.core.util.ext.bindExpandedSearchTitle
 import org.koitharu.kotatsu.core.util.ext.getDisplayName
@@ -80,8 +102,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	ExtensionActionListener,
 	AppBarOwner,
 	ListHeaderClickListener,
-	MenuItem.OnActionExpandListener,
-	ChipsView.OnChipClickListener {
+	MenuItem.OnActionExpandListener {
 
 	override val appBar: AppBarLayout
 		get() = viewBinding.appbar
@@ -121,7 +142,16 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	private var pendingUninstallPackage: String? = null
 	private var pendingReplacementDownloadId: Long? = null
 	private lateinit var pagesAdapter: SourcesCatalogPagesAdapter
-	private var selectedPageId = ExtensionCatalogPage.Available.id
+	private var selectedPageId by mutableStateOf(ExtensionCatalogPage.Available.id)
+	private var localesDialogState by mutableStateOf<LocalesDialogState?>(null)
+	private var showCategoriesDialog by mutableStateOf(false)
+	private var showContentRatingDialog by mutableStateOf(false)
+
+	private data class LocalesDialogState(
+		val keys: List<String?>,
+		val labels: List<String>,
+		val selectedIndex: Int,
+	)
 	private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
 		if (!canInstallPackages()) {
 			Toast.makeText(this, R.string.extension_install_permission_required_message, Toast.LENGTH_LONG).show()
@@ -168,6 +198,173 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		super.onCreate(savedInstanceState)
 		clearOldApks()
 		setContentView(ActivitySourcesCatalogBinding.inflate(layoutInflater))
+		viewBinding.composeHeader.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+		viewBinding.composeHeader.setContent {
+			KurohaTheme {
+				val pages by viewModel.pages.collectAsState()
+				val appliedFilter by viewModel.appliedFilter.collectAsState()
+				val contentTypes by viewModel.contentTypes.collectAsState()
+				val locales by viewModel.locales.collectAsState()
+				val contentFilter by viewModel.contentFilter.collectAsState()
+
+				localesDialogState?.let { state ->
+					ChoiceDialog(
+						title = getString(R.string.languages),
+						entries = state.labels,
+						selectedIndex = state.selectedIndex,
+						onSelect = { index ->
+							viewModel.setLocale(state.keys.getOrNull(index))
+						},
+						onDismiss = { localesDialogState = null },
+						icon = R.drawable.ic_language,
+					)
+				}
+
+				if (showCategoriesDialog && contentTypes.isNotEmpty()) {
+					val entries = contentTypes.map { getString(it.titleResId) }
+					val selectedIndices = contentTypes.indices.filter { contentTypes[it] in appliedFilter.types }.toSet()
+					MultiChoiceDialog(
+						title = stringResource(R.string.categories),
+						entries = entries,
+						selectedIndices = selectedIndices,
+						onConfirm = { indices ->
+							viewModel.setContentTypes(indices.mapTo(HashSet()) { contentTypes[it] })
+						},
+						onDismiss = { showCategoriesDialog = false },
+						icon = R.drawable.ic_tag,
+					)
+				}
+
+				if (showContentRatingDialog) {
+					val warningOptions = remember { listOf(ContentWarning.NSFW, ContentWarning.MIXED, ContentWarning.SAFE) }
+					val entries = warningOptions.map { getString(it.filterTitleResId) }
+					val selectedIndex = warningOptions.indexOf(contentFilter).coerceAtLeast(0)
+					ChoiceDialog(
+						title = getString(R.string.content_filter_all),
+						entries = entries,
+						selectedIndex = selectedIndex,
+						onSelect = { index ->
+							viewModel.setContentFilter(warningOptions[index])
+						},
+						onDismiss = { showContentRatingDialog = false },
+						icon = R.drawable.ic_nsfw,
+					)
+				}
+
+				val visiblePages = remember(pages) {
+					pages.filter { it != ExtensionCatalogPage.Empty }
+				}
+				val showFilters = remember(pages) { shouldShowCatalogFilters(pages) }
+
+				if (visiblePages.isNotEmpty() || showFilters) {
+					Column(
+						verticalArrangement = Arrangement.spacedBy(10.dp),
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 16.dp, vertical = 8.dp),
+					) {
+						if (showFilters) {
+							Row(
+								horizontalArrangement = Arrangement.spacedBy(8.dp),
+								verticalAlignment = Alignment.CenterVertically,
+								modifier = Modifier
+									.fillMaxWidth()
+									.horizontalScroll(rememberScrollState()),
+							) {
+								if (locales.size > 1) {
+									val localeLabel = appliedFilter.locale?.let(::getExternalExtensionLanguageLabel)
+										?: (null as Locale?).getDisplayName(this@SourcesCatalogActivity)
+									TonalFilterPill(
+										selected = appliedFilter.locale != null,
+										label = localeLabel,
+										leadingIconRes = R.drawable.ic_language,
+										onClick = ::openLocalesDialog,
+									)
+								}
+								if (contentTypes.isNotEmpty()) {
+									val catLabel = if (appliedFilter.types.isEmpty()) {
+										stringResource(R.string.categories)
+									} else {
+										"${stringResource(R.string.categories)} (${appliedFilter.types.size})"
+									}
+									TonalFilterPill(
+										selected = appliedFilter.types.isNotEmpty(),
+										label = catLabel,
+										leadingIconRes = R.drawable.ic_tag,
+										onClick = { showCategoriesDialog = true },
+									)
+								}
+								TonalFilterPill(
+									selected = contentFilter != ContentWarning.NSFW,
+									label = stringResource(contentFilter.filterTitleResId),
+									leadingIconRes = R.drawable.ic_nsfw,
+									onClick = { showContentRatingDialog = true },
+								)
+							}
+						}
+
+						if (visiblePages.isNotEmpty()) {
+							val options = visiblePages.map { page ->
+								val label = when (page) {
+									ExtensionCatalogPage.Available -> getString(R.string.installed)
+									is ExtensionCatalogPage.Store -> page.title
+									ExtensionCatalogPage.Empty -> ""
+								}
+								page.id to label
+							}
+							if (options.size <= 3) {
+								PillSegmentedToggle(
+									options = options,
+									selected = selectedPageId,
+									onSelect = { pageId ->
+										selectedPageId = pageId
+										viewModel.selectPage(pageId)
+										val idx = pages.indexOfFirst { it.id == pageId }
+										if (idx >= 0 && viewBinding.pager.currentItem != idx) {
+											viewBinding.pager.setCurrentItem(idx, true)
+										}
+									},
+								)
+							} else {
+								Row(
+									horizontalArrangement = Arrangement.spacedBy(8.dp),
+									modifier = Modifier
+										.fillMaxWidth()
+										.horizontalScroll(rememberScrollState()),
+								) {
+									options.forEach { (pageId, label) ->
+										val isSelected = pageId == selectedPageId
+										val cs = MaterialTheme.colorScheme
+										Surface(
+											onClick = {
+												selectedPageId = pageId
+												viewModel.selectPage(pageId)
+												val idx = pages.indexOfFirst { it.id == pageId }
+												if (idx >= 0 && viewBinding.pager.currentItem != idx) {
+													viewBinding.pager.setCurrentItem(idx, true)
+												}
+											},
+											shape = CircleShape,
+											color = if (isSelected) cs.primary else cs.surfaceContainerHigh,
+											contentColor = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
+										) {
+											Text(
+												text = label,
+												style = MaterialTheme.typography.labelLarge,
+												fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+												maxLines = 1,
+												overflow = TextOverflow.Ellipsis,
+												modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+											)
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
 		pagesAdapter = SourcesCatalogPagesAdapter(
 			extensionActionListener = this,
@@ -188,24 +385,8 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 				updateScrollToTopVisibility()
 			}
 		})
-		TabLayoutMediator(viewBinding.tabs, viewBinding.pager) { tab, position ->
-			when (val page = pagesAdapter.pageAt(position)) {
-				ExtensionCatalogPage.Available -> tab.text = getString(R.string.installed)
-				ExtensionCatalogPage.Empty -> tab.text = ""
-				is ExtensionCatalogPage.Store -> {
-					tab.text = page.title
-					if (shouldShowStoreTabDivider(position, page)) {
-						tab.view.setBackgroundResource(R.drawable.bg_extension_store_tab_separator)
-					}
-				}
-				null -> tab.text = ""
-			}
-		}.attach()
-		viewBinding.chipsFilter.onChipClickListener = this
 		viewModel.pages.observe(this) { pages ->
 			pagesAdapter.submitPages(pages)
-			viewBinding.tabs.isVisible = pages.none { it == ExtensionCatalogPage.Empty }
-			viewBinding.scrollViewChips.isVisible = shouldShowCatalogFilters(pages)
 			val selected = pages.indexOfFirst { it.id == selectedPageId }.let { if (it >= 0) it else 0 }
 			pages.getOrNull(selected)?.let { page ->
 				selectedPageId = page.id
@@ -276,16 +457,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 				.setAction(R.string.action_open) { router.openList(source, null, null) }
 				.show()
 		}
-		combine(
-			viewModel.appliedFilter,
-			viewModel.contentTypes,
-			viewModel.locales,
-			viewModel.contentFilter,
-		) { filter, contentTypes, locales, contentFilter ->
-			CatalogUiState(filter, contentTypes, locales, contentFilter)
-		}.observe(this) {
-			updateFilers(it.filter, it.contentTypes, it.locales, it.contentFilter)
-		}
+		// Filters & tabs are rendered reactively inside composeHeader.
 		addMenuProvider(SourcesCatalogMenuProvider(this, viewModel, this))
 		if (!settings.isShizukuInstallerEnabled && !settings.isPrivateInstallEnabled) {
 			ensureInstallPermissionAccess()
@@ -340,15 +512,6 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			.build()
 	}
 
-	override fun onChipClick(chip: Chip, data: Any?) {
-		when (data) {
-			is ContentType -> viewModel.setContentType(data, !chip.isChecked)
-			FilterChip.CONTENT -> viewModel.cycleContentFilter()
-			FilterChip.LOCALE -> showLocalesMenu(chip)
-			else -> Unit
-		}
-	}
-
 	override fun onExtensionActionClick(item: SourceCatalogItem.Extension) {
 		viewModel.onInstallEntryClick(item)
 	}
@@ -398,71 +561,26 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		viewBinding.textTitleSearch.bindExpandedSearchTitle(ctl, ctl.title ?: title, expanded)
 	}
 
-	private fun updateFilers(
-		appliedFilter: SourcesCatalogFilter,
-		contentTypes: List<ContentType>,
-		locales: Set<String?>,
-		contentFilter: ContentWarning,
-	) {
-		val chips = ArrayList<ChipModel>(contentTypes.size + 2)
-		if (locales.size > 1) {
-			chips += ChipModel(
-				title = appliedFilter.locale?.let(::getExternalExtensionLanguageLabel)
-					?: (null as Locale?).getDisplayName(this),
-				icon = R.drawable.ic_language,
-				isDropdown = true,
-				data = FilterChip.LOCALE,
-			)
-		}
-		// One chip cycling All -> SFW & Mixed -> SFW only; it reads as active whenever something is hidden
-		chips += ChipModel(
-			titleResId = contentFilter.filterTitleResId,
-			icon = R.drawable.ic_nsfw,
-			isChecked = contentFilter != ContentWarning.NSFW,
-			data = FilterChip.CONTENT,
-		)
-		contentTypes.mapTo(chips) { type ->
-			ChipModel(
-				title = getString(type.titleResId),
-				isChecked = type in appliedFilter.types,
-				data = type,
-			)
-		}
-		viewBinding.chipsFilter.setChips(chips)
-	}
-
-	private fun showLocalesMenu(anchor: View) {
+	private fun openLocalesDialog() {
 		val locales = viewModel.locales.value.mapTo(ArrayList(viewModel.locales.value.size)) {
 			it to it?.toLocale()
 		}
 		locales.sortWith(compareBy(nullsFirst(LocaleComparator())) { it.second })
-		val menu = MenuPopup(anchor)
-		for ((i, lc) in locales.withIndex()) {
-			// Labelled through the extension helper, not the Locale: a plugin index declares its language
-			// as a name, and an unresolvable one must show as written rather than as "Various languages".
-			menu.menu.add(Menu.NONE, Menu.NONE, i, lc.first?.let(::getExternalExtensionLanguageLabel) ?: lc.second.getDisplayName(this))
+		val keys = locales.map { it.first }
+		val labels = locales.map { lc ->
+			lc.first?.let(::getExternalExtensionLanguageLabel) ?: lc.second.getDisplayName(this)
 		}
-		menu.setOnMenuItemClickListener {
-			viewModel.setLocale(locales.getOrNull(it.order)?.first)
-			true
-		}
-		menu.show()
+		val currentLocale = viewModel.appliedFilter.value.locale
+		val checkedIndex = keys.indexOf(currentLocale).coerceAtLeast(0)
+		localesDialogState = LocalesDialogState(
+			keys = keys,
+			labels = labels,
+			selectedIndex = checkedIndex,
+		)
 	}
 
 	fun onManageRepoRequested() {
 		router.openExtensionStores()
-	}
-
-	private data class CatalogUiState(
-		val filter: SourcesCatalogFilter,
-		val contentTypes: List<ContentType>,
-		val locales: Set<String?>,
-		val contentFilter: ContentWarning,
-	)
-
-	private enum class FilterChip {
-		LOCALE,
-		CONTENT,
 	}
 
 	private fun updateScrollToTopVisibility() {

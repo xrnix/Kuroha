@@ -93,7 +93,7 @@ class SourcesSettingsFragment : BaseComposeSettingsFragment(R.string.sources_and
 		setContent {
 			KurohaTheme {
 				val enabledCount by viewModel.enabledSourcesCount.collectAsState()
-				val availableCount by viewModel.availableSourcesCount.collectAsState()
+				val installedExtensionsCount by viewModel.installedExtensionsCount.collectAsState()
 				val isLinksEnabled by viewModel.isLinksEnabled.collectAsState()
 				val selectedTypes by viewModel.selectedContentTypes.collectAsState()
 				val selectedLocales by viewModel.selectedLocales.collectAsState()
@@ -120,7 +120,7 @@ class SourcesSettingsFragment : BaseComposeSettingsFragment(R.string.sources_and
 					},
 					onShizukuChanged = ::setShizukuEnabled,
 					enabledCount = enabledCount,
-					availableCount = availableCount,
+					installedExtensionsCount = installedExtensionsCount,
 					isLinksEnabled = isLinksEnabled,
 					onSetLinksEnabled = viewModel::setLinksEnabled,
 					isParsersUpdateSupported = viewModel.isParsersUpdateSupported,
@@ -198,7 +198,7 @@ private fun SourcesScreen(
 	onBrowseSortOrderChanged: (SortOrder) -> Unit,
 	onShizukuChanged: (Boolean) -> Unit,
 	enabledCount: Int,
-	availableCount: Int,
+	installedExtensionsCount: Int,
 	isLinksEnabled: Boolean,
 	onSetLinksEnabled: (Boolean) -> Unit,
 	isParsersUpdateSupported: Boolean,
@@ -253,10 +253,10 @@ private fun SourcesScreen(
 	} else {
 		null
 	}
-	val catalogSubtitle = if (availableCount >= 0) {
-		ctx.resources.getQuantityStringSafe(R.plurals.items, availableCount, availableCount)
+	val catalogSubtitle = if (installedExtensionsCount > 0) {
+		ctx.resources.getQuantityStringSafe(R.plurals.items, installedExtensionsCount, installedExtensionsCount)
 	} else {
-		stringResource(R.string.sources_catalog)
+		stringResource(R.string.no_extensions_installed)
 	}
 
 	val typesSummary = if (selectedTypes.isEmpty()) {

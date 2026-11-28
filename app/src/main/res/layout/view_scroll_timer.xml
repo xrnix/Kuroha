@@ -75,7 +75,8 @@
 			android:paddingHorizontal="16dp"
 			android:singleLine="true"
 			android:text="@string/enable"
-			android:textAppearance="?attr/textAppearanceTitleSmall" />
+			android:textAppearance="?attr/textAppearanceTitleSmall"
+			app:thumbIcon="@drawable/sel_m3e_switch_thumb" />
 
 		<androidx.constraintlayout.widget.ConstraintLayout
 			android:id="@+id/container_speed"
@@ -138,7 +139,8 @@
 			android:paddingHorizontal="16dp"
 			android:singleLine="true"
 			android:text="@string/show_floating_control_button"
-			android:textAppearance="?attr/textAppearanceTitleSmall" />
+			android:textAppearance="?attr/textAppearanceTitleSmall"
+			app:thumbIcon="@drawable/sel_m3e_switch_thumb" />
 	</LinearLayout>
 
 </merge>

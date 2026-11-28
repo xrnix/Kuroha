@@ -54,7 +54,7 @@ abstract class BaseActivity<B : ViewBinding> :
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
 			AppCompatDelegate.setApplicationLocales(entryPoint.settings.appLocales)
 		}
-		super.attachBaseContext(newBase)
+		super.attachBaseContext(applyUiScale(newBase, entryPoint.settings))
 	}
 
 	/**

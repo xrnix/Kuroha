@@ -17,7 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,8 +59,11 @@ import org.koitharu.kotatsu.core.util.ext.getDisplayName
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
 import org.koitharu.kotatsu.settings.compose.MultiChoiceDialog
 import org.koitharu.kotatsu.settings.compose.SettingsSwitch
+import org.koitharu.kotatsu.settings.compose.TonalFilterPill
+import org.koitharu.kotatsu.settings.compose.groupItemShape
 import java.util.Locale
 
 @AndroidEntryPoint
@@ -247,22 +251,12 @@ private fun AddBuiltInSourcesContent(
 
 			Spacer(Modifier.height(10.dp))
 
-			SingleChoiceSegmentedButtonRow(
-				modifier = Modifier
-					.fillMaxWidth()
-					.padding(horizontal = 16.dp),
-			) {
-				val entries = BuiltInFilter.entries
-				entries.forEachIndexed { index, option ->
-					SegmentedButton(
-						selected = statusFilter == option,
-						onClick = { statusFilter = option },
-						shape = SegmentedButtonDefaults.itemShape(index = index, count = entries.size),
-					) {
-						Text(option.label, maxLines = 1)
-					}
-				}
-			}
+			PillSegmentedToggle(
+				options = BuiltInFilter.entries.map { it to it.label },
+				selected = statusFilter,
+				onSelect = { statusFilter = it },
+				modifier = Modifier.padding(horizontal = 16.dp),
+			)
 
 			Spacer(Modifier.height(8.dp))
 
@@ -273,30 +267,18 @@ private fun AddBuiltInSourcesContent(
 					.fillMaxWidth()
 					.padding(horizontal = 16.dp),
 			) {
-				FilterChip(
+				TonalFilterPill(
 					selected = filterTypes.isNotEmpty(),
+					label = categoriesLabel,
+					leadingIconRes = R.drawable.ic_tag,
 					onClick = { showTypesDialog = true },
-					label = { Text(categoriesLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-					leadingIcon = {
-						Icon(
-							painter = painterResource(R.drawable.ic_tag),
-							contentDescription = null,
-							modifier = Modifier.size(16.dp),
-						)
-					},
 					modifier = Modifier.weight(1f),
 				)
-				FilterChip(
+				TonalFilterPill(
 					selected = filterLocales.isNotEmpty(),
+					label = languagesLabel,
+					leadingIconRes = R.drawable.ic_language,
 					onClick = { showLocalesDialog = true },
-					label = { Text(languagesLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-					leadingIcon = {
-						Icon(
-							painter = painterResource(R.drawable.ic_language),
-							contentDescription = null,
-							modifier = Modifier.size(16.dp),
-						)
-					},
 					modifier = Modifier.weight(1f),
 				)
 				if (filterTypes.isNotEmpty() || filterLocales.isNotEmpty()) {
@@ -312,19 +294,19 @@ private fun AddBuiltInSourcesContent(
 				}
 			}
 
-			Spacer(Modifier.height(6.dp))
+			Spacer(Modifier.height(8.dp))
 
 			LazyColumn(
 				contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-				verticalArrangement = Arrangement.spacedBy(6.dp),
+				verticalArrangement = Arrangement.spacedBy(2.dp),
 				modifier = Modifier
 					.fillMaxWidth()
 					.heightIn(min = 240.dp, max = 440.dp),
 			) {
-				items(filtered, key = { it.source.name }) { entry ->
+				itemsIndexed(filtered, key = { _, entry -> entry.source.name }) { index, entry ->
 					Surface(
 						onClick = { onToggle(entry.source, !entry.isEnabled) },
-						shape = RoundedCornerShape(16.dp),
+						shape = groupItemShape(index, filtered.size),
 						color = MaterialTheme.colorScheme.surfaceContainer,
 						modifier = Modifier.fillMaxWidth(),
 					) {

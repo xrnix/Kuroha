@@ -84,15 +84,11 @@ class ScrollTimer @AssistedInject constructor(
 	}
 
 	private fun onSpeedChanged(speed: Float) {
-		if (speed <= 0f) {
-			delayMs = 0L
-			pageSwitchDelay = 0L
-		} else {
-			val speedFactor = 1f - speed
-			delayMs = (MAX_DELAY * speedFactor).roundToLong()
-			pageSwitchDelay = (MAX_SWITCH_DELAY * speedFactor).roundToLong()
-		}
-		if ((job == null) != (delayMs == 0L)) {
+		val effectiveSpeed = if (speed <= 0f) 0.5f else speed.coerceIn(0.01f, 1.0f)
+		val speedFactor = 1f - effectiveSpeed
+		delayMs = (MAX_DELAY * speedFactor).roundToLong().coerceAtLeast(4L)
+		pageSwitchDelay = (MAX_SWITCH_DELAY * speedFactor).roundToLong().coerceAtLeast(300L)
+		if (isRunning.value && job == null) {
 			restartJob()
 		}
 	}
@@ -100,7 +96,7 @@ class ScrollTimer @AssistedInject constructor(
 	private fun restartJob() {
 		job?.cancel()
 		resumeAt = 0L
-		if (!isRunning.value || delayMs == 0L) {
+		if (!isRunning.value) {
 			job = null
 			return
 		}

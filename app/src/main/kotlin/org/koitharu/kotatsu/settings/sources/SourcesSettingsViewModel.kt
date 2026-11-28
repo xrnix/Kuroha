@@ -25,6 +25,7 @@ import org.koitharu.kotatsu.core.util.ext.mapSortedByCount
 import org.koitharu.kotatsu.core.util.ext.sortedWithSafe
 import org.koitharu.kotatsu.core.util.ext.toLocale
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
+import org.koitharu.kotatsu.mihon.MihonExtensionManager
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.util.mapToSet
@@ -37,6 +38,7 @@ class SourcesSettingsViewModel @Inject constructor(
 	private val settings: AppSettings,
 	@ApplicationContext private val context: Context,
 	private val parsersUpdater: ParsersUpdater,
+	extensionManager: MihonExtensionManager,
 ) : BaseViewModel() {
 
 	/** Whether this build, on this phone, takes newer parsers than its own at all. */
@@ -75,6 +77,10 @@ class SourcesSettingsViewModel @Inject constructor(
 	val availableSourcesCount = sourcesRepository.observeAvailableSourcesCount()
 		.withErrorHandling()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, -1)
+
+	val installedExtensionsCount = extensionManager.installedExtensions
+		.map { it.size }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, 0)
 
 	val isLinksEnabled = MutableStateFlow(isLinksEnabled())
 

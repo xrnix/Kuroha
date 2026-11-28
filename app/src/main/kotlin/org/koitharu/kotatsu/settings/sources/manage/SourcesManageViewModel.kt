@@ -46,6 +46,7 @@ data class BuiltInSourceEntry(
 	val localeLabel: String,
 	val contentTypeLabel: String,
 	val isEnabled: Boolean,
+	val isPinned: Boolean = false,
 )
 
 @HiltViewModel
@@ -94,22 +95,26 @@ class SourcesManageViewModel @Inject constructor(
 		}
 	}
 
+	val searchQuery = kotlinx.coroutines.flow.MutableStateFlow("")
+
 	val allBuiltInSources: StateFlow<List<BuiltInSourceEntry>> = combine(
 		listProducer.list,
 		repository.observeEnabledSources(),
-	) { _, _ ->
-		val enabledNames = repository.getEnabledSources().mapTo(HashSet()) { it.name }
+	) { _, enabledList ->
+		val enabledMap = enabledList.associateBy { it.mangaSource.name }
 		repository.allMangaSources
 			.map { source ->
+				val entity = enabledMap[source.name]
 				BuiltInSourceEntry(
 					source = source,
 					title = source.title,
 					localeLabel = source.getLocale()?.getDisplayName(context) ?: context.getString(R.string.various_languages),
 					contentTypeLabel = context.getString(source.contentType.titleResId),
-					isEnabled = source.name in enabledNames,
+					isEnabled = entity != null,
+					isPinned = entity?.isPinned == true,
 				)
 			}
-			.sortedBy { it.title.lowercase() }
+			.sortedWith(compareByDescending<BuiltInSourceEntry> { it.isPinned }.thenBy { it.title.lowercase() })
 	}
 		.flowOn(Dispatchers.Default)
 		.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), emptyList())
@@ -207,7 +212,9 @@ class SourcesManageViewModel @Inject constructor(
 	}
 
 	fun performSearch(query: String?) {
-		listProducer.setQuery(query?.trim().orEmpty())
+		val q = query?.trim().orEmpty()
+		searchQuery.value = q
+		listProducer.setQuery(q)
 	}
 
 	fun onTipClosed(item: SourceConfigItem.Tip) {

@@ -78,6 +78,7 @@ import org.koitharu.kotatsu.core.util.ext.getDisplayName
 import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.core.util.ext.toLocale
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
 
 private enum class EngineFilter { ALL, KOTATSU, MIHON }
 
@@ -353,20 +354,11 @@ private fun SourcePresetEditScreen(
 						EngineFilter.KOTATSU to stringResource(R.string.preset_engine_kotatsu),
 						EngineFilter.MIHON to stringResource(R.string.preset_engine_mihon),
 					)
-					SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-						engineOptions.forEachIndexed { index, (filter, label) ->
-							SegmentedButton(
-								selected = engineFilter == filter,
-								onClick = { engineFilter = filter },
-								shape = SegmentedButtonDefaults.itemShape(
-									index = index,
-									count = engineOptions.size,
-								),
-							) {
-								Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-							}
-						}
-					}
+					PillSegmentedToggle(
+						options = engineOptions,
+						selected = engineFilter,
+						onSelect = { engineFilter = it },
+					)
 
 					if (sortedLocales.isNotEmpty()) {
 						Row(

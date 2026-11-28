@@ -58,6 +58,7 @@ class WelcomeViewModel @Inject constructor(
 	val selectedTheme = MutableStateFlow(settings.theme)
 	val selectedColorScheme = MutableStateFlow(settings.colorScheme)
 	val isAmoledEnabled = MutableStateFlow(settings.isAmoledTheme)
+	val isPrivateInstallEnabled = MutableStateFlow(settings.isPrivateInstallEnabled)
 	val storageSummary = MutableStateFlow<String?>(null)
 	val signedInEmail = MutableStateFlow(syncSettings.accountEmail)
 	val onBackupRestored = MutableEventFlow<RestoreBackupResult>()
@@ -122,6 +123,12 @@ class WelcomeViewModel @Inject constructor(
 		if (isAmoledEnabled.value == isEnabled) return
 		isAmoledEnabled.value = isEnabled
 		settings.setAmoledTheme(isEnabled)
+	}
+
+	fun setPrivateInstallEnabled(isEnabled: Boolean) {
+		if (isPrivateInstallEnabled.value == isEnabled) return
+		isPrivateInstallEnabled.value = isEnabled
+		settings.isPrivateInstallEnabled = isEnabled
 	}
 
 	fun refreshStorageSummary() {

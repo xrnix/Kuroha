@@ -29,7 +29,7 @@ class ChaptersPagesAdapter(
 		when {
 			position == 0 -> tab.setIcon(R.drawable.ic_list).setContentDescription(R.string.chapters)
 			isPages -> tab.setIcon(R.drawable.ic_grid).setContentDescription(R.string.pages)
-			else -> tab.setIcon(R.drawable.ic_bookmark_added).setContentDescription(R.string.bookmarks)
+			else -> tab.setIcon(R.drawable.ic_bookmark).setContentDescription(R.string.bookmarks)
 		}
 	}
 }

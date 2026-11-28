@@ -7,6 +7,7 @@ import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
 import org.koitharu.kotatsu.databinding.ItemExtensionCatalogPageBinding
 import org.koitharu.kotatsu.list.ui.adapter.ListHeaderClickListener
+import org.koitharu.kotatsu.core.ui.list.decor.ConnectedCardItemDecoration
 import org.koitharu.kotatsu.list.ui.adapter.TypedListSpacingDecoration
 import org.koitharu.kotatsu.list.ui.model.ListModel
 
@@ -121,6 +122,7 @@ class SourcesCatalogPagesAdapter(
 			binding.recyclerView.apply {
 				setHasFixedSize(true)
 				addItemDecoration(TypedListSpacingDecoration(context, false))
+				addItemDecoration(ConnectedCardItemDecoration())
 				adapter = catalogAdapter
 				addOnScrollListener(object : RecyclerView.OnScrollListener() {
 					override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {

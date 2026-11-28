@@ -55,6 +55,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
+                android:baselineAligned="false"
                 android:paddingTop="0dp"
                 android:paddingBottom="0dp">
 
@@ -62,15 +63,21 @@
                     android:id="@+id/button_read"
                     style="?attr/detailsReadLeadingButtonStyle"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
                     android:text="@string/read" />
 
                 <Button
                     android:id="@+id/button_read_menu"
                     style="?attr/detailsReadMenuButtonStyle"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
                     android:contentDescription="@string/show_menu"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
                     app:icon="?expandCollapseIndicator"
                     app:toggleCheckedStateOnClick="false" />
 

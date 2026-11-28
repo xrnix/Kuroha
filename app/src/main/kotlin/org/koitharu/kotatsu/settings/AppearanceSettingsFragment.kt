@@ -376,19 +376,11 @@ private fun AppearanceScreen(
 				item { pos ->
 					SliderSettingsItem(
 						title = stringResource(R.string.ui_scale),
-						value = uiScale,
-						valueFrom = 80,
-						valueTo = 120,
-						stepSize = 10,
-						valueLabel = { v ->
-							when {
-								v <= 80 -> ctx.getString(R.string.ui_scale_smallest)
-								v < 100 -> ctx.getString(R.string.ui_scale_smaller)
-								v == 100 -> ctx.getString(R.string.ui_scale_default)
-								v < 120 -> ctx.getString(R.string.ui_scale_larger)
-								else -> ctx.getString(R.string.ui_scale_largest)
-							}
-						},
+						value = uiScale.coerceIn(75, 125),
+						valueFrom = 75,
+						valueTo = 125,
+						stepSize = 0,
+						unitSuffix = "%",
 						onValueChange = { uiScale = it },
 						icon = R.drawable.ic_zoom_in,
 						shape = pos.shape,

@@ -175,6 +175,16 @@ class SourcesCatalogViewModel @Inject constructor(
 		appliedFilter.value = filter.copy(types = types)
 	}
 
+	fun setContentTypes(selected: Set<ContentType>) {
+		val types = EnumSet.noneOf(ContentType::class.java)
+		types.addAll(selected)
+		appliedFilter.value = appliedFilter.value.copy(types = types)
+	}
+
+	fun setContentFilter(warning: ContentWarning) {
+		settings.contentFilter = warning
+	}
+
 	fun hasExternalRepoConfigured(): Boolean = storeManager.stores().isNotEmpty()
 
 	/** All -> SFW & Mixed -> SFW only -> All. */

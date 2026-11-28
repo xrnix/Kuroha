@@ -28,6 +28,7 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.prefs.ColorScheme
 import org.koitharu.kotatsu.core.ui.BaseActivityEntryPoint
+import org.koitharu.kotatsu.core.ui.applyUiScale
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
@@ -72,6 +73,11 @@ class OnboardingActivity : AppCompatActivity() {
 		ActivityResultContracts.StartActivityForResult(),
 	) { refreshPermissionStates() }
 
+	override fun attachBaseContext(newBase: android.content.Context) {
+		val settings = EntryPointAccessors.fromApplication<BaseActivityEntryPoint>(newBase.applicationContext).settings
+		super.attachBaseContext(applyUiScale(newBase, settings))
+	}
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		val settings = EntryPointAccessors.fromApplication<BaseActivityEntryPoint>(applicationContext).settings
 		setTheme(settings.colorScheme.styleResId)
@@ -108,6 +114,7 @@ class OnboardingActivity : AppCompatActivity() {
 				val selectedTheme by viewModel.selectedTheme.collectAsState()
 				val selectedColorScheme by viewModel.selectedColorScheme.collectAsState()
 				val isAmoledEnabled by viewModel.isAmoledEnabled.collectAsState()
+				val isPrivateInstallEnabled by viewModel.isPrivateInstallEnabled.collectAsState()
 				val storageSummary by viewModel.storageSummary.collectAsState()
 				val signedInEmail by viewModel.signedInEmail.collectAsState()
 				val isLoading by viewModel.isLoading.collectAsState()
@@ -118,6 +125,7 @@ class OnboardingActivity : AppCompatActivity() {
 					selectedTheme = selectedTheme,
 					selectedColorScheme = selectedColorScheme,
 					isAmoledEnabled = isAmoledEnabled,
+					isPrivateInstallEnabled = isPrivateInstallEnabled,
 					storageSummary = storageSummary,
 					signedInEmail = signedInEmail,
 					isLoading = isLoading,
@@ -157,6 +165,9 @@ class OnboardingActivity : AppCompatActivity() {
 						onTypeToggle = { type, checked ->
 							viewModel.setTypeChecked(type, checked)
 						},
+						onOpenExtensions = { router.openSourcesCatalog() },
+						onOpenExtensionStores = { router.openExtensionStores() },
+						onPrivateInstallChange = { viewModel.setPrivateInstallEnabled(it) },
 						onSkip = { finishOnboarding() },
 						onFinish = { finishOnboarding() },
 					),
