@@ -21,20 +21,22 @@
 			app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Kotatsu.Cover.Medium"
 			tools:src="@tools:sample/backgrounds/scenic" />
 
-		<!-- Always-visible "Not interested" for Explore. A 24dp disc (bg inset) inside a 36dp touch target. -->
+		<!-- Always-visible "Not interested" M3E tonal chip inside a 36dp touch target. -->
 		<ImageView
 			android:id="@+id/button_dismiss"
 			android:layout_width="36dp"
 			android:layout_height="36dp"
 			android:layout_gravity="top|end"
-			android:background="@drawable/bg_cover_action"
+			android:layout_marginTop="2dp"
+			android:layout_marginEnd="2dp"
+			android:background="@drawable/bg_m3e_cover_chip"
 			android:clickable="true"
 			android:contentDescription="@string/not_interested"
 			android:focusable="true"
 			android:foreground="?selectableItemBackgroundBorderless"
-			android:padding="11dp"
+			android:padding="10dp"
 			android:src="@drawable/ic_thumb_down"
-			app:tint="@android:color/white" />
+			app:tint="?attr/colorPrimary" />
 
 		<TextView
 			android:id="@+id/textView_rank"
@@ -42,14 +44,13 @@
 			android:layout_height="wrap_content"
 			android:layout_gravity="bottom|start"
 			android:layout_marginStart="6dp"
-			android:layout_marginBottom="4dp"
+			android:layout_marginBottom="6dp"
+			android:background="@drawable/bg_m3e_rank_chip"
 			android:includeFontPadding="false"
-			android:shadowColor="#CC000000"
-			android:shadowDx="0"
-			android:shadowDy="1"
-			android:shadowRadius="6"
-			android:textAppearance="?attr/textAppearanceBodyMedium"
-			android:textColor="@android:color/white"
+			android:paddingHorizontal="8dp"
+			android:paddingVertical="3dp"
+			android:textAppearance="?attr/textAppearanceLabelSmall"
+			android:textColor="?attr/colorPrimary"
 			android:textStyle="bold"
 			tools:text="1" />
 

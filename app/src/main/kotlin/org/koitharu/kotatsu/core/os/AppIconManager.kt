@@ -50,12 +50,13 @@ object AppIconManager {
 		ColorScheme.MIKU to intArrayOf(R.mipmap.ic_launcher_miku_light, R.mipmap.ic_launcher_miku_dark, R.mipmap.ic_launcher_miku_oled),
 		ColorScheme.RENA to intArrayOf(R.mipmap.ic_launcher_rena_light, R.mipmap.ic_launcher_rena_dark, R.mipmap.ic_launcher_rena_oled),
 		ColorScheme.FROG to intArrayOf(R.mipmap.ic_launcher_frog_light, R.mipmap.ic_launcher_frog_dark, R.mipmap.ic_launcher_frog_oled),
-		ColorScheme.BLUEBERRY to intArrayOf(R.mipmap.ic_launcher_blueberry_light, R.mipmap.ic_launcher_blueberry_dark, R.mipmap.ic_launcher_blueberry_oled),
 		ColorScheme.SAKURA to intArrayOf(R.mipmap.ic_launcher_sakura_light, R.mipmap.ic_launcher_sakura_dark, R.mipmap.ic_launcher_sakura_oled),
-		ColorScheme.MAMIMI to intArrayOf(R.mipmap.ic_launcher_mamimi_light, R.mipmap.ic_launcher_mamimi_dark, R.mipmap.ic_launcher_mamimi_oled),
 		ColorScheme.KANADE to intArrayOf(R.mipmap.ic_launcher_kanade_light, R.mipmap.ic_launcher_kanade_dark, R.mipmap.ic_launcher_kanade_oled),
 		ColorScheme.ITSUKA to intArrayOf(R.mipmap.ic_launcher_itsuka_light, R.mipmap.ic_launcher_itsuka_dark, R.mipmap.ic_launcher_itsuka_oled),
 		ColorScheme.KUROHA to intArrayOf(R.mipmap.ic_launcher_kuroha_light, R.mipmap.ic_launcher_kuroha_dark, R.mipmap.ic_launcher_kuroha_oled),
+		ColorScheme.SKY to intArrayOf(R.mipmap.ic_launcher_blueberry_light, R.mipmap.ic_launcher_blueberry_dark, R.mipmap.ic_launcher_blueberry_oled),
+		ColorScheme.LIME to intArrayOf(R.mipmap.ic_launcher_frog_light, R.mipmap.ic_launcher_frog_dark, R.mipmap.ic_launcher_frog_oled),
+		ColorScheme.SHANA to intArrayOf(R.mipmap.ic_launcher_rena_light, R.mipmap.ic_launcher_rena_dark, R.mipmap.ic_launcher_rena_oled),
 	)
 
 	/** Chiseled themed icons per scheme, as light / dark / OLED. */
@@ -65,12 +66,13 @@ object AppIconManager {
 		ColorScheme.MIKU to intArrayOf(R.mipmap.ic_launcher_chiseled_miku_light, R.mipmap.ic_launcher_chiseled_miku_dark, R.mipmap.ic_launcher_chiseled_miku_oled),
 		ColorScheme.RENA to intArrayOf(R.mipmap.ic_launcher_chiseled_rena_light, R.mipmap.ic_launcher_chiseled_rena_dark, R.mipmap.ic_launcher_chiseled_rena_oled),
 		ColorScheme.FROG to intArrayOf(R.mipmap.ic_launcher_chiseled_frog_light, R.mipmap.ic_launcher_chiseled_frog_dark, R.mipmap.ic_launcher_chiseled_frog_oled),
-		ColorScheme.BLUEBERRY to intArrayOf(R.mipmap.ic_launcher_chiseled_blueberry_light, R.mipmap.ic_launcher_chiseled_blueberry_dark, R.mipmap.ic_launcher_chiseled_blueberry_oled),
 		ColorScheme.SAKURA to intArrayOf(R.mipmap.ic_launcher_chiseled_sakura_light, R.mipmap.ic_launcher_chiseled_sakura_dark, R.mipmap.ic_launcher_chiseled_sakura_oled),
-		ColorScheme.MAMIMI to intArrayOf(R.mipmap.ic_launcher_chiseled_mamimi_light, R.mipmap.ic_launcher_chiseled_mamimi_dark, R.mipmap.ic_launcher_chiseled_mamimi_oled),
 		ColorScheme.KANADE to intArrayOf(R.mipmap.ic_launcher_chiseled_kanade_light, R.mipmap.ic_launcher_chiseled_kanade_dark, R.mipmap.ic_launcher_chiseled_kanade_oled),
 		ColorScheme.ITSUKA to intArrayOf(R.mipmap.ic_launcher_chiseled_itsuka_light, R.mipmap.ic_launcher_chiseled_itsuka_dark, R.mipmap.ic_launcher_chiseled_itsuka_oled),
 		ColorScheme.KUROHA to intArrayOf(R.mipmap.ic_launcher_chiseled_kuroha_light, R.mipmap.ic_launcher_chiseled_kuroha_dark, R.mipmap.ic_launcher_chiseled_kuroha_oled),
+		ColorScheme.SKY to intArrayOf(R.mipmap.ic_launcher_chiseled_blueberry_light, R.mipmap.ic_launcher_chiseled_blueberry_dark, R.mipmap.ic_launcher_chiseled_blueberry_oled),
+		ColorScheme.LIME to intArrayOf(R.mipmap.ic_launcher_chiseled_frog_light, R.mipmap.ic_launcher_chiseled_frog_dark, R.mipmap.ic_launcher_chiseled_frog_oled),
+		ColorScheme.SHANA to intArrayOf(R.mipmap.ic_launcher_chiseled_rena_light, R.mipmap.ic_launcher_chiseled_rena_dark, R.mipmap.ic_launcher_chiseled_rena_oled),
 	)
 
 	/** Enables the alias the current settings call for and disables all the others. Blocking; call off the main thread. */
@@ -144,11 +146,23 @@ object AppIconManager {
 		else -> DARK
 	}
 
+	private val MANIFEST_THEME_ALIASES = listOf(
+		"DEFAULT", "EXPRESSIVE", "MIKU", "RENA", "FROG",
+		"BLUEBERRY", "SAKURA", "MAMIMI", "KANADE", "ITSUKA", "KUROHA",
+	)
+
+	private fun ColorScheme.manifestAliasKey(): String = when (this) {
+		ColorScheme.SKY -> "BLUEBERRY"
+		ColorScheme.LIME -> "FROG"
+		ColorScheme.SHANA -> "RENA"
+		else -> name
+	}
+
 	private fun aliasName(icon: AppIcon, style: AppIconStyle, scheme: ColorScheme, mode: Int): String {
 		val base = when (icon) {
 			AppIcon.DEFAULT -> arrayOf("DEFAULT_WHITE", "DEFAULT", "DEFAULT_BLACK")[mode]
 			AppIcon.MONO -> if (mode == LIGHT) "MONO_LIGHT" else "MONO"
-			AppIcon.THEMED -> "THEME_${scheme.name}_" + arrayOf("LIGHT", "DARK", "OLED")[mode]
+			AppIcon.THEMED -> "THEME_${scheme.manifestAliasKey()}_" + arrayOf("LIGHT", "DARK", "OLED")[mode]
 			AppIcon.STATIC -> "DEFAULT"
 		}
 		return if (style == AppIconStyle.CHISELED) "CHISELED_$base" else base
@@ -156,7 +170,7 @@ object AppIconManager {
 
 	private fun allAliases(): List<String> {
 		val baseAliases = listOf("DEFAULT", "DEFAULT_WHITE", "DEFAULT_BLACK", "MONO", "MONO_LIGHT") +
-			THEMED.keys.flatMap { scheme -> listOf("LIGHT", "DARK", "OLED").map { "THEME_${scheme.name}_$it" } }
+			MANIFEST_THEME_ALIASES.flatMap { key -> listOf("LIGHT", "DARK", "OLED").map { "THEME_${key}_$it" } }
 		return baseAliases + baseAliases.map { "CHISELED_$it" }
 	}
 }

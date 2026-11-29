@@ -22,10 +22,10 @@
 	<color name="launcher_frog_dark_fg">#A1D39A</color>
 	<color name="launcher_frog_light_bg">#ECEFE6</color>
 	<color name="launcher_frog_light_fg">#3B693A</color>
-	<color name="launcher_blueberry_dark_bg">#211F24</color>
-	<color name="launcher_blueberry_dark_fg">#D3BBFD</color>
-	<color name="launcher_blueberry_light_bg">#F2ECF4</color>
-	<color name="launcher_blueberry_light_fg">#68548D</color>
+	<color name="launcher_blueberry_dark_bg">#0C1720</color>
+	<color name="launcher_blueberry_dark_fg">#8BCEFF</color>
+	<color name="launcher_blueberry_light_bg">#EDF6FF</color>
+	<color name="launcher_blueberry_light_fg">#006399</color>
 	<color name="launcher_sakura_dark_bg">#261D20</color>
 	<color name="launcher_sakura_dark_fg">#FFB1C8</color>
 	<color name="launcher_sakura_light_bg">#FAEAED</color>

@@ -6,14 +6,22 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,10 +101,13 @@ import org.koitharu.kotatsu.filter.ui.model.FilterProperty
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.settings.compose.ColorSchemePickerRow
 import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
+import org.koitharu.kotatsu.settings.compose.SettingsSwitch
 import java.util.Locale
 
 private const val PAGE_COUNT = 5
 private const val SYNC_PAGE = 3
+private val PAGE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val PAGE_TRANSITION_SPEC = tween<Float>(durationMillis = 320, easing = PAGE_EASING)
 private val CARD_SHAPE = RoundedCornerShape(24.dp)
 private val GROUP_TOP_SHAPE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
 private val GROUP_MID_SHAPE = RoundedCornerShape(8.dp)
@@ -171,7 +182,7 @@ fun OnboardingScreen(
 
 	LaunchedEffect(syncStepDone) {
 		if (syncStepDone > 0 && pagerState.currentPage == SYNC_PAGE) {
-			pagerState.animateScrollToPage(SYNC_PAGE + 1)
+			pagerState.animateScrollToPage(SYNC_PAGE + 1, animationSpec = PAGE_TRANSITION_SPEC)
 		}
 	}
 
@@ -193,7 +204,7 @@ fun OnboardingScreen(
 				isBackFromLeftEdge = event.swipeEdge == BackEventCompat.EDGE_LEFT
 				backProgress = event.progress
 			}
-			pagerState.animateScrollToPage(pagerState.currentPage - 1)
+			pagerState.animateScrollToPage(pagerState.currentPage - 1, animationSpec = PAGE_TRANSITION_SPEC)
 		} finally {
 			backProgress = 0f
 		}
@@ -290,7 +301,17 @@ fun OnboardingScreen(
 						.fillMaxWidth(),
 				) { pageIndex ->
 					Box(
-						modifier = Modifier.fillMaxSize(),
+						modifier = Modifier
+							.fillMaxSize()
+							.graphicsLayer {
+								val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+									.absoluteValue
+									.coerceIn(0f, 1f)
+								val scale = 1f - 0.045f * pageOffset
+								scaleX = scale
+								scaleY = scale
+								alpha = 1f - 0.35f * pageOffset
+							},
 						contentAlignment = Alignment.TopCenter,
 					) {
 						val heroIconRes = when (pageIndex) {
@@ -430,23 +451,30 @@ fun OnboardingScreen(
 					horizontalArrangement = Arrangement.SpaceBetween,
 					verticalAlignment = Alignment.CenterVertically,
 				) {
-					if (backEnabled) {
-						FilledTonalIconButton(
-							onClick = {
-								scope.launch {
-									pagerState.animateScrollToPage(pagerState.currentPage - 1)
-								}
-							},
-							modifier = Modifier.size(48.dp),
+					Box(
+						modifier = Modifier.size(48.dp),
+						contentAlignment = Alignment.Center,
+					) {
+						androidx.compose.animation.AnimatedVisibility(
+							visible = backEnabled,
+							enter = fadeIn(tween(200, easing = PAGE_EASING)) + scaleIn(tween(220, easing = PAGE_EASING), initialScale = 0.82f),
+							exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.82f),
 						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_arrow_back),
-								contentDescription = null,
-								modifier = Modifier.size(20.dp),
-							)
+							FilledTonalIconButton(
+								onClick = {
+									scope.launch {
+										pagerState.animateScrollToPage(pagerState.currentPage - 1, animationSpec = PAGE_TRANSITION_SPEC)
+									}
+								},
+								modifier = Modifier.size(48.dp),
+							) {
+								Icon(
+									painter = painterResource(R.drawable.ic_arrow_back),
+									contentDescription = null,
+									modifier = Modifier.size(20.dp),
+								)
+							}
 						}
-					} else {
-						Spacer(Modifier.width(48.dp))
 					}
 
 					Row(
@@ -484,12 +512,14 @@ fun OnboardingScreen(
 								actions.onFinish()
 							} else {
 								scope.launch {
-									pagerState.animateScrollToPage(pagerState.currentPage + 1)
+									pagerState.animateScrollToPage(pagerState.currentPage + 1, animationSpec = PAGE_TRANSITION_SPEC)
 								}
 							}
 						},
 						shape = CircleShape,
-						modifier = Modifier.height(48.dp),
+						modifier = Modifier
+							.height(48.dp)
+							.animateContentSize(tween(240, easing = PAGE_EASING)),
 					) {
 						Text(
 							text = stringResource(
@@ -650,7 +680,7 @@ private fun AppearanceSlide(
 					text = stringResource(R.string.amoled_theme),
 					style = MaterialTheme.typography.titleMedium,
 				)
-				Switch(
+				SettingsSwitch(
 					checked = isAmoledEnabled,
 					onCheckedChange = actions.onAmoledChange,
 				)
@@ -1216,7 +1246,7 @@ private fun SourcesExtensionsSlide(
 									color = cs.onSurfaceVariant,
 								)
 							}
-							Switch(
+							SettingsSwitch(
 								checked = isPrivateInstallEnabled,
 								onCheckedChange = actions.onPrivateInstallChange,
 							)

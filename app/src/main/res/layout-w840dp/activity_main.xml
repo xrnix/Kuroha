@@ -67,6 +67,7 @@
                     android:layout_height="wrap_content"
                     android:paddingStart="@dimen/screen_padding"
                     android:textAppearance="?textAppearanceTitleLarge"
+                    android:textStyle="bold"
                     tools:ignore="RtlSymmetry"
                     tools:text="@string/history" />
 

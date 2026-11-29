@@ -53,8 +53,8 @@ android {
 		applicationId 'kuroha.xrnix.app'
 		minSdk = 26
 		targetSdk = 37
-		versionCode = 2200
-		versionName = '2.2.0'
+		versionCode = 2201
+		versionName = '2.2.1'
 		generatedDensities = []
 		ndk {
 			// ARM only. x86 and x86_64 devices - Intel Chromebooks, emulators, BlueStacks - run these
@@ -133,11 +133,20 @@ android {
 		compose true
 		aidl true
 	}
-	packagingOptions {
+	packaging {
+		jniLibs {
+			useLegacyPackaging = true
+		}
 		resources {
 			excludes += [
 				'META-INF/README.md',
-				'META-INF/NOTICE.md'
+				'META-INF/NOTICE.md',
+				'META-INF/NOTICE*',
+				'META-INF/LICENSE*',
+				'META-INF/INDEX.LIST',
+				'META-INF/DEPENDENCIES',
+				'DebugProbesKt.bin',
+				'kotlin-tooling-metadata.json'
 			]
 		}
 	}
