@@ -228,11 +228,15 @@ abstract class ChaptersPagesViewModel(
 
 	fun markChaptersAsRead(chapterIds: androidx.collection.LongSet) {
 		if (chapterIds.isEmpty()) return
+		// Copy synchronously: ActionMode.finish() clears the live LongSet before Dispatchers.Default runs.
+		val idsCopy = HashSet<Long>(chapterIds.size).apply {
+			chapterIds.forEach { add(it) }
+		}
 		launchJob(Dispatchers.Default) {
 			val manga = mangaDetails.requireValue()
-			val chapters = checkNotNull(manga.chapters[selectedBranch.value])
-			val maxIndex = chapters.indexOfLast { it.id in chapterIds }
-			check(maxIndex in chapters.indices) { "Chapter not found" }
+			val chapters = manga.chapters[selectedBranch.value] ?: manga.allChapters
+			val maxIndex = chapters.indexOfLast { it.id in idsCopy }
+			if (maxIndex !in chapters.indices) return@launchJob
 			val targetIndex = maxIndex + 1
 			if (targetIndex < chapters.size) {
 				historyRepository.addOrUpdate(

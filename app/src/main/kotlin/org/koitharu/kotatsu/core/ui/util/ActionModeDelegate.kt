@@ -1,16 +1,17 @@
 package org.koitharu.kotatsu.core.ui.util
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.ViewGroup
 import android.view.Window
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.ActionBarContextView
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.koitharu.kotatsu.core.util.ext.getThemeColor
@@ -35,18 +36,34 @@ class ActionModeDelegate : OnBackPressedCallback(false) {
 		listeners?.forEach { it.onActionModeStarted(mode) }
 		if (window != null) {
 			val ctx = window.context
-			val actionModeColor = ColorUtils.compositeColors(
-				ContextCompat.getColor(ctx, materialR.color.m3_appbar_overlay_color),
-				ctx.getThemeColor(materialR.attr.colorSurface),
+			val density = ctx.resources.displayMetrics.density
+			val surfaceColor = ctx.getThemeColor(materialR.attr.colorSurfaceContainerHigh)
+			val strokeColor = ColorUtils.setAlphaComponent(
+				ctx.getThemeColor(materialR.attr.colorOutlineVariant),
+				(255 * 0.45f).toInt(),
 			)
 			defaultStatusBarColor = window.statusBarColor
-			window.statusBarColor = actionModeColor
+			window.statusBarColor = Color.TRANSPARENT
 			val insets = ViewCompat.getRootWindowInsets(window.decorView)
 				?.getInsets(WindowInsetsCompat.Type.systemBars()) ?: return
 			window.decorView.findViewById<ActionBarContextView?>(androidx.appcompat.R.id.action_mode_bar)?.apply {
-				setBackgroundColor(actionModeColor)
+				val pill = GradientDrawable().apply {
+					shape = GradientDrawable.RECTANGLE
+					cornerRadius = 28f * density
+					setColor(surfaceColor)
+					setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+				}
+				background = pill
+				clipToOutline = true
+				elevation = 6f * density
+				val hMargin = (12f * density).toInt()
+				val vMargin = (6f * density).toInt()
+				val hPad = (8f * density).toInt()
+				updatePadding(left = hPad, right = hPad)
 				updateLayoutParams<ViewGroup.MarginLayoutParams> {
-					topMargin = insets.top
+					topMargin = insets.top + vMargin
+					leftMargin = insets.left + hMargin
+					rightMargin = insets.right + hMargin
 				}
 			}
 		}
