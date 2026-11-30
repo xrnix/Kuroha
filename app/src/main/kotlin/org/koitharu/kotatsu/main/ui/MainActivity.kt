@@ -215,7 +215,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		viewBinding.navRail?.setOnContinueClickListener { viewModel.openLastReader() }
 		viewBinding.navRail?.setOnContinueLongClickListener { viewModel.openLastDetails() }
 		viewBinding.buttonOverflow.setOnClickListener(this::showMainOverflowMenu)
-		viewBinding.buttonLibraryFilter.setOnClickListener {
+		viewBinding.buttonLibraryFilter?.setOnClickListener {
 			(navigationDelegate.primaryFragment as? FavouritesContainerFragment)?.showFilterSortSheet()
 		}
 		viewBinding.buttonSources.setOnClickListener {
@@ -230,7 +230,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			fragmentManager = supportFragmentManager,
 			settings = settings,
 		)
-		viewBinding.buttonLibraryFilter.isVisible = navigationDelegate.primaryFragment is FavouritesContainerFragment
+		viewBinding.buttonLibraryFilter?.isVisible = navigationDelegate.primaryFragment is FavouritesContainerFragment
 		navigationDelegate.addOnFragmentChangedListener(this)
 		navigationDelegate.onExploreReselected = {
 			if (isSearchFullyShown) {
@@ -517,7 +517,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	}
 
 	private fun adjustAppbar(topFragment: Fragment, transition: MainNavigationDelegate.TabTransition) {
-		viewBinding.buttonLibraryFilter.isVisible = topFragment is FavouritesContainerFragment
+		viewBinding.buttonLibraryFilter?.isVisible = topFragment is FavouritesContainerFragment
 		val favourites = supportFragmentManager
 			.findFragmentByTag(FavouritesContainerFragment::class.java.name) as? FavouritesContainerFragment
 		val explore = supportFragmentManager
