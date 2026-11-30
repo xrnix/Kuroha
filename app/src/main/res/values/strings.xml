@@ -1991,4 +1991,11 @@ Optional — skip it and you appear as anon.</string>
 	<string name="home_start_reading">Reading stats</string>
 	<string name="home_no_random_manga">No manga found to open</string>
 	<string name="theme_name_kuroha">Kuroha</string>
+	<string name="syncyomi">SyncYomi</string>
+	<string name="syncyomi_summary">Self-hosted sync server (protocol v2 / v1)</string>
+	<string name="syncyomi_server_url">Server URL</string>
+	<string name="syncyomi_server_url_hint">http://192.168.1.50:8282</string>
+	<string name="syncyomi_api_key">API key</string>
+	<string name="syncyomi_configure">Configure SyncYomi</string>
+	<string name="syncyomi_disconnect">Disconnect SyncYomi</string>
 </resources>

@@ -126,18 +126,31 @@ abstract class ChaptersPagesViewModel(
 		}
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, emptyList())
 
+	private val isHistoryCompleted = mangaDetails.flatMapLatest {
+		if (it != null) {
+			historyRepository.observeOne(it.id).map { h -> (h?.percent ?: 0f) >= 1f }.withErrorHandling()
+		} else {
+			flowOf(false)
+		}
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, false)
+
 	val chapters = combine(
 		combine(
 			mangaDetails,
-			readingState.map { it?.chapterId ?: 0L }.distinctUntilChanged(),
+			combine(
+				readingState.map { it?.chapterId ?: 0L }.distinctUntilChanged(),
+				isHistoryCompleted,
+				::Pair,
+			),
 			selectedBranch,
 			newChaptersCount,
 			bookmarks,
 			isChaptersInGridView,
 			isDownloadedOnly,
-		) { manga, currentChapterId, branch, news, bookmarks, grid, downloadedOnly ->
+		) { manga, (currentChapterId, isCompleted), branch, news, bookmarks, grid, downloadedOnly ->
 			manga?.mapChapters(
 				currentChapterId = currentChapterId,
+				isCompleted = isCompleted,
 				newCount = news,
 				branch = branch,
 				bookmarks = bookmarks,
@@ -210,6 +223,36 @@ abstract class ChaptersPagesViewModel(
 				percent = percent,
 				force = true,
 			)
+		}
+	}
+
+	fun markChaptersAsRead(chapterIds: androidx.collection.LongSet) {
+		if (chapterIds.isEmpty()) return
+		launchJob(Dispatchers.Default) {
+			val manga = mangaDetails.requireValue()
+			val chapters = checkNotNull(manga.chapters[selectedBranch.value])
+			val maxIndex = chapters.indexOfLast { it.id in chapterIds }
+			check(maxIndex in chapters.indices) { "Chapter not found" }
+			val targetIndex = maxIndex + 1
+			if (targetIndex < chapters.size) {
+				historyRepository.addOrUpdate(
+					manga = manga.toManga(),
+					chapterId = chapters[targetIndex].id,
+					page = 0,
+					scroll = 0,
+					percent = targetIndex / chapters.size.toFloat(),
+					force = true,
+				)
+			} else {
+				historyRepository.addOrUpdate(
+					manga = manga.toManga(),
+					chapterId = chapters.last().id,
+					page = 0,
+					scroll = 0,
+					percent = 1f,
+					force = true,
+				)
+			}
 		}
 	}
 

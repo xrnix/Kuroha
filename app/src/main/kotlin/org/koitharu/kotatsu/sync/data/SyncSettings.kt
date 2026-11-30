@@ -126,6 +126,37 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		remove(KEY_REPLICA_SINCE) // the next sync joins that cloud again
 	}
 
+	var syncYomiServerUrl: String
+		get() = prefs.getString(KEY_SYNCYOMI_URL, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_SYNCYOMI_URL, value.trim().trimEnd('/')) }
+
+	var syncYomiApiKey: String
+		get() = prefs.getString(KEY_SYNCYOMI_API_KEY, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_SYNCYOMI_API_KEY, value.trim()) }
+
+	var syncYomiCursor: Long
+		get() = prefs.getLong(KEY_SYNCYOMI_CURSOR, 0L)
+		set(value) = prefs.edit { putLong(KEY_SYNCYOMI_CURSOR, value) }
+
+	var syncYomiLastSync: Long
+		get() = prefs.getLong(KEY_SYNCYOMI_LAST_SYNC, 0L)
+		set(value) = prefs.edit { putLong(KEY_SYNCYOMI_LAST_SYNC, value) }
+
+	var syncYomiLastError: String?
+		get() = prefs.getString(KEY_SYNCYOMI_LAST_ERROR, null)
+		set(value) = prefs.edit { putString(KEY_SYNCYOMI_LAST_ERROR, value) }
+
+	val isSyncYomiConfigured: Boolean
+		get() = syncYomiServerUrl.isNotBlank() && syncYomiApiKey.isNotBlank()
+
+	fun clearSyncYomi() = prefs.edit {
+		remove(KEY_SYNCYOMI_URL)
+		remove(KEY_SYNCYOMI_API_KEY)
+		remove(KEY_SYNCYOMI_CURSOR)
+		remove(KEY_SYNCYOMI_LAST_SYNC)
+		remove(KEY_SYNCYOMI_LAST_ERROR)
+	}
+
 	companion object {
 
 		private const val PREFS_NAME = "sync"
@@ -144,6 +175,11 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		private const val KEY_SYNCED_CONTENT = "synced_content"
 		private const val KEY_REPLICA_SINCE = "replica_since"
 		private const val KEY_LEGACY_WRITER = "legacy_writer"
+		private const val KEY_SYNCYOMI_URL = "syncyomi_url"
+		private const val KEY_SYNCYOMI_API_KEY = "syncyomi_api_key"
+		private const val KEY_SYNCYOMI_CURSOR = "syncyomi_cursor"
+		private const val KEY_SYNCYOMI_LAST_SYNC = "syncyomi_last_sync"
+		private const val KEY_SYNCYOMI_LAST_ERROR = "syncyomi_last_error"
 
 		private const val KEY_LEGACY_CONFIG_HASH = "config_hash"
 		private const val KEY_LEGACY_DEVICE_ID = "device_id"

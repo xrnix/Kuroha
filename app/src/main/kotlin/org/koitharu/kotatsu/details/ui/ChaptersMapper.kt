@@ -12,6 +12,7 @@ import org.koitharu.kotatsu.parsers.util.mapToSet
 
 fun MangaDetails.mapChapters(
 	currentChapterId: Long,
+	isCompleted: Boolean = false,
 	newCount: Int,
 	branch: String?,
 	bookmarks: List<Bookmark>,
@@ -39,32 +40,40 @@ fun MangaDetails.mapChapters(
 	if (!isDownloadedOnly || local?.manga?.chapters == null) {
 		for (chapter in remoteChapters) {
 			val local = localMap?.remove(chapter.id)
-			if (chapter.id == currentChapterId) {
+			val isCurrentMatch = chapter.id == currentChapterId
+			if (isCurrentMatch && !isCompleted) {
 				isUnread = true
 			}
 			result += (local ?: chapter).toListItem(
-				isCurrent = chapter.id == currentChapterId,
+				isCurrent = isCurrentMatch && !isCompleted,
 				isUnread = isUnread,
 				isNew = isUnread && result.size >= newFrom,
 				isDownloaded = local != null,
 				isBookmarked = chapter.id in bookmarked,
 				isGrid = isGrid,
 			)
+			if (isCurrentMatch && isCompleted) {
+				isUnread = true
+			}
 		}
 	}
 	if (!localMap.isNullOrEmpty()) {
 		for (chapter in localMap.values) {
-			if (chapter.id == currentChapterId) {
+			val isCurrentMatch = chapter.id == currentChapterId
+			if (isCurrentMatch && !isCompleted) {
 				isUnread = true
 			}
 			result += chapter.toListItem(
-				isCurrent = chapter.id == currentChapterId,
+				isCurrent = isCurrentMatch && !isCompleted,
 				isUnread = isUnread,
 				isNew = false,
 				isDownloaded = !isLocal,
 				isBookmarked = chapter.id in bookmarked,
 				isGrid = isGrid,
 			)
+			if (isCurrentMatch && isCompleted) {
+				isUnread = true
+			}
 		}
 	}
 	return result

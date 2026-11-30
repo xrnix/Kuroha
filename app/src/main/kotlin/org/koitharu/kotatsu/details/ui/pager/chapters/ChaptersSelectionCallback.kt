@@ -46,6 +46,7 @@ class ChaptersSelectionCallback(
 		menu.findItem(R.id.action_save).isVisible = canSave
 		menu.findItem(R.id.action_delete).isVisible = canDelete
 		menu.findItem(R.id.action_select_all).isVisible = items.size < allItems.size
+		menu.findItem(R.id.action_mark_read).isVisible = items.isNotEmpty()
 		menu.findItem(R.id.action_mark_current).isVisible = items.size == 1
 		mode?.title = items.size.toString()
 		var hasGap = false
@@ -125,6 +126,17 @@ class ChaptersSelectionCallback(
 					it.chapter.id
 				}
 				controller.addAll(ids)
+				true
+			}
+
+			R.id.action_mark_read -> {
+				val ids = controller.peekCheckedIds()
+				if (ids.isNotEmpty()) {
+					viewModel.markChaptersAsRead(ids)
+				} else {
+					return false
+				}
+				mode?.finish()
 				true
 			}
 

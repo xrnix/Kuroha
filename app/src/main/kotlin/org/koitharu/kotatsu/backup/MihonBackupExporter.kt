@@ -49,6 +49,11 @@ class MihonBackupExporter @Inject constructor(
 		val skippedCount: Int,
 	)
 
+	suspend fun exportProtoBytes(): ByteArray = withContext(Dispatchers.IO) {
+		val (backup, _) = buildBackup()
+		ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
+	}
+
 	suspend fun export(uri: Uri): Report = withContext(Dispatchers.IO) {
 		val (backup, skipped) = buildBackup()
 		val payload = ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)

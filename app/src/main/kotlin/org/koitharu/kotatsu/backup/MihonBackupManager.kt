@@ -179,27 +179,42 @@ class MihonBackupManager @Inject constructor(
 
     suspend fun restoreBackup(uri: Uri, options: Options = Options()): RestoreReport {
         return withContext(Dispatchers.IO) {
-            val backup = decode(uri)
-            val diagnostics = buildDiagnostics(backup, options)
-            db.withTransaction {
-                if (options.libraryEntries) {
-                    val categoryResolver = CategoryResolver(backup.backupCategories)
-                    categoryResolver.prepare(backup.backupManga)
-                    restoreManga(backup, options, diagnostics, categoryResolver)
-                    removeEmptyReadLaterCategory()
-                }
-                if (options.appSettings) {
-                    restorePreferences(backup.backupPreferences)
-                }
-                if (options.sourceSettings) {
-                    restoreSourcePreferences(backup.backupSourcePreferences, diagnostics)
-                }
-                if (options.extensionRepoSettings) {
-                    restoreExtensionRepo(backup.backupExtensionRepo)
-                }
-            }
-            diagnostics.toReport()
+            restoreDecodedBackup(decode(uri), options)
         }
+    }
+
+    suspend fun restoreProtoBytes(bytes: ByteArray, options: Options = Options()): RestoreReport {
+        return withContext(Dispatchers.IO) {
+            val rawBytes = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+                java.util.zip.GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+            } else {
+                bytes
+            }
+            val backup = proto.decodeFromByteArray(MihonBackup.serializer(), rawBytes)
+            restoreDecodedBackup(backup, options)
+        }
+    }
+
+    private suspend fun restoreDecodedBackup(backup: MihonBackup, options: Options): RestoreReport {
+        val diagnostics = buildDiagnostics(backup, options)
+        db.withTransaction {
+            if (options.libraryEntries) {
+                val categoryResolver = CategoryResolver(backup.backupCategories)
+                categoryResolver.prepare(backup.backupManga)
+                restoreManga(backup, options, diagnostics, categoryResolver)
+                removeEmptyReadLaterCategory()
+            }
+            if (options.appSettings) {
+                restorePreferences(backup.backupPreferences)
+            }
+            if (options.sourceSettings) {
+                restoreSourcePreferences(backup.backupSourcePreferences, diagnostics)
+            }
+            if (options.extensionRepoSettings) {
+                restoreExtensionRepo(backup.backupExtensionRepo)
+            }
+        }
+        return diagnostics.toReport()
     }
 
   // The built-in "Read later" category is pre-populated on DB creation and a Mihon backup never

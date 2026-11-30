@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,6 +20,7 @@ import org.koitharu.kotatsu.sync.data.SyncSettings
 import org.koitharu.kotatsu.sync.data.model.SyncContent
 import org.koitharu.kotatsu.sync.domain.GoogleDriveSyncRepository
 import org.koitharu.kotatsu.sync.domain.SyncResult
+import org.koitharu.kotatsu.sync.domain.SyncYomiRepository
 import org.koitharu.kotatsu.sync.work.SyncWorker
 import javax.inject.Inject
 
@@ -34,6 +36,11 @@ data class SyncUiState(
 	val lastSyncTimestamp: Long = 0L,
 	val lastError: String? = null,
 	val isLegacyDeviceActive: Boolean = false,
+	val isSyncYomiConfigured: Boolean = false,
+	val syncYomiServerUrl: String = "",
+	val syncYomiApiKey: String = "",
+	val syncYomiLastSync: Long = 0L,
+	val syncYomiLastError: String? = null,
 )
 
 sealed interface SyncEvent {
@@ -46,12 +53,13 @@ sealed interface SyncEvent {
 class SyncSettingsViewModel @Inject constructor(
 	private val syncSettings: SyncSettings,
 	private val repository: GoogleDriveSyncRepository,
+	private val syncYomiRepository: SyncYomiRepository,
 	private val scheduler: SyncWorker.Scheduler,
 ) : BaseViewModel() {
 
 	val uiState = MutableStateFlow(readState())
 
-	val isSyncing = repository.isSyncing
+	val isSyncing = combine(repository.isSyncing, syncYomiRepository.isSyncing) { drive, yomi -> drive || yomi }
 	val events = MutableEventFlow<SyncEvent>()
 
 	init {
@@ -164,6 +172,40 @@ class SyncSettingsViewModel @Inject constructor(
 		}
 	}
 
+	fun configureSyncYomi(serverUrl: String, apiKey: String) {
+		syncSettings.syncYomiServerUrl = serverUrl
+		syncSettings.syncYomiApiKey = apiKey
+		syncSettings.syncYomiCursor = 0L
+		syncSettings.syncYomiLastError = null
+		refresh()
+		if (syncSettings.isSyncYomiConfigured) {
+			launchJob(Dispatchers.Default) {
+				scheduler.schedule()
+				runSyncYomi(forceFull = true)
+			}
+		}
+	}
+
+	fun syncYomiNow() {
+		if (!syncSettings.isSyncYomiConfigured) return
+		launchJob(Dispatchers.Default) { runSyncYomi(forceFull = false) }
+	}
+
+	fun disconnectSyncYomi() {
+		syncSettings.clearSyncYomi()
+		launchJob(Dispatchers.Default) { scheduler.schedule() }
+		refresh()
+	}
+
+	private suspend fun runSyncYomi(forceFull: Boolean) {
+		when (val result = syncYomiRepository.sync(forceFull = forceFull)) {
+			is SyncResult.Success -> events.call(SyncEvent.Message(R.string.sync_completed))
+			is SyncResult.SignInRequired -> Unit
+			is SyncResult.Error -> events.call(SyncEvent.Error(result.message))
+		}
+		refresh()
+	}
+
 	private fun refresh() {
 		uiState.value = readState()
 	}
@@ -180,6 +222,11 @@ class SyncSettingsViewModel @Inject constructor(
 		lastSyncTimestamp = syncSettings.lastSyncTimestamp,
 		lastError = syncSettings.lastSyncError,
 		isLegacyDeviceActive = System.currentTimeMillis() - syncSettings.legacyWriterSeenAt < LEGACY_NOTICE_MS,
+		isSyncYomiConfigured = syncSettings.isSyncYomiConfigured,
+		syncYomiServerUrl = syncSettings.syncYomiServerUrl,
+		syncYomiApiKey = syncSettings.syncYomiApiKey,
+		syncYomiLastSync = syncSettings.syncYomiLastSync,
+		syncYomiLastError = syncSettings.syncYomiLastError,
 	)
 
 	private companion object {

@@ -32,6 +32,7 @@ import org.koitharu.kotatsu.settings.work.PeriodicWorkScheduler
 import org.koitharu.kotatsu.sync.data.SyncSettings
 import org.koitharu.kotatsu.sync.domain.GoogleDriveSyncRepository
 import org.koitharu.kotatsu.sync.domain.SyncResult
+import org.koitharu.kotatsu.sync.domain.SyncYomiRepository
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -41,20 +42,42 @@ class SyncWorker @AssistedInject constructor(
 	@Assisted context: Context,
 	@Assisted workerParams: WorkerParameters,
 	private val repository: GoogleDriveSyncRepository,
+	private val syncYomiRepository: SyncYomiRepository,
 	private val syncSettings: SyncSettings,
 ) : CoroutineWorker(context, workerParams) {
 
 	override suspend fun doWork(): Result {
-		// Waits for a sync the app may still be running, so changes made right before leaving it go out.
-		return when (val result = repository.sync(force = true)) {
-			is SyncResult.Success -> Result.success()
-			is SyncResult.SignInRequired -> {
-				// Background sync is dead until the user re-consents — say so instead of failing forever.
-				if (syncSettings.isSignedIn) showSignInRequiredNotification()
-				Result.failure()
-			}
+		var retryableFailure = false
+		var hardFailure = false
 
-			is SyncResult.Error -> if (result.retryable && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+		if (syncSettings.isSignedIn) {
+			when (val result = repository.sync(force = true)) {
+				is SyncResult.Success -> Unit
+				is SyncResult.SignInRequired -> {
+					showSignInRequiredNotification()
+					hardFailure = true
+				}
+				is SyncResult.Error -> {
+					if (result.retryable) retryableFailure = true else hardFailure = true
+				}
+			}
+		}
+
+		if (syncSettings.isSyncYomiConfigured) {
+			when (val yomiResult = syncYomiRepository.sync()) {
+				is SyncResult.Success -> Unit
+				is SyncResult.SignInRequired -> hardFailure = true
+				is SyncResult.Error -> {
+					if (yomiResult.retryable) retryableFailure = true else hardFailure = true
+				}
+			}
+		}
+
+		return when {
+			retryableFailure && runAttemptCount < MAX_ATTEMPTS -> Result.retry()
+			hardFailure && !syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured -> Result.failure()
+			hardFailure -> Result.failure()
+			else -> Result.success()
 		}
 	}
 
@@ -111,7 +134,7 @@ class SyncWorker @AssistedInject constructor(
 
 		override suspend fun schedule() {
 			val intervalMinutes = syncSettings.intervalMinutes
-			if (intervalMinutes <= 0 || !syncSettings.isSignedIn) {
+			if (intervalMinutes <= 0 || (!syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured)) {
 				return unschedule()
 			}
 			val request = PeriodicWorkRequestBuilder<SyncWorker>(intervalMinutes.toLong(), TimeUnit.MINUTES)
@@ -124,7 +147,7 @@ class SyncWorker @AssistedInject constructor(
 
 		override suspend fun unschedule() {
 			workManager.cancelUniqueWork(TAG_PERIODIC).await()
-			if (!syncSettings.isSignedIn) {
+			if (!syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured) {
 				workManager.cancelUniqueWork(TAG_SOON).await()
 			}
 		}
