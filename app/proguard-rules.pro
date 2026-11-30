@@ -38,3 +38,10 @@
 -keep class org.koitharu.kotatsu.mihon.compat.** { *; }
 -keep class eu.kanade.tachiyomi.** { *; }
 -keep class rx.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class org.brotli.dec.** { *; }
+-keep class com.squareup.zstd.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-keep class nl.adaptivity.xmlutil.** { *; }
+-keep class org.jsoup.** { *; }

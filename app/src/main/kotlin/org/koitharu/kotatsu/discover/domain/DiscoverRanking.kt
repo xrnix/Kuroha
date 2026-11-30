@@ -145,7 +145,7 @@ object DiscoverRanking {
 
 	/** The order that shows what a source has only just got, if it can show that at all. */
 	fun newestOrder(available: Set<SortOrder>): SortOrder? =
-		listOf(SortOrder.NEWEST, SortOrder.ADDED).firstOrNull { it in available }
+		listOf(SortOrder.NEWEST, SortOrder.ADDED, SortOrder.UPDATED, SortOrder.POPULARITY).firstOrNull { it in available }
 
 	/** The same work on two sources is one entry, whatever punctuation each gives its title. */
 	fun titleKey(title: String): String {

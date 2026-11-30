@@ -44,6 +44,7 @@ import org.koitharu.kotatsu.list.ui.model.MangaListModel
 import org.koitharu.kotatsu.list.ui.model.TipModel
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.core.model.unwrap
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
@@ -148,7 +149,7 @@ class DiscoverViewModel @Inject constructor(
 							repository.observeLike(seed, force).loading().map { section ->
 								seed to section.copy(
 									manga = section.manga.filter { manga ->
-										DiscoverRanking.matchesType(manga, filter.type, (manga.source as? ParserMangaSource)?.contentType)
+										DiscoverRanking.matchesType(manga, filter.type, (manga.source.unwrap() as? ParserMangaSource)?.contentType)
 									},
 								)
 							}

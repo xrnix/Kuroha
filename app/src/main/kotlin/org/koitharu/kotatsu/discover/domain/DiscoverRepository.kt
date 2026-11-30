@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.model.isNsfw
+import org.koitharu.kotatsu.core.model.unwrap
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
@@ -94,7 +95,7 @@ class DiscoverRepository @Inject constructor(
 		}
 		val supported = HashSet<ContentType>()
 		for (source in enabled) {
-			(source as? ParserMangaSource)?.contentType?.let { supported += it }
+			(source.unwrap() as? ParserMangaSource)?.contentType?.let { supported += it }
 		}
 		// Mixed-content sources (like MangaDex) expose additional types in filter options
 		coroutineScope {
@@ -193,7 +194,7 @@ class DiscoverRepository @Inject constructor(
 			val ranks = coroutineScope {
 				val chart = async { chartRanks() }
 				coroutineScope {
-					for (source in chartSources().take(MAX_CATEGORY_SOURCES)) {
+					for (source in chartSources(DiscoverFilter(type = type, genre = category.title)).take(MAX_CATEGORY_SOURCES)) {
 						launch {
 							val list = fetchCategory(source, category, type, known)
 							if (list.isEmpty()) return@launch
@@ -344,7 +345,7 @@ class DiscoverRepository @Inject constructor(
 			.getOrDefault(emptyList())
 		return list.applyReaderFilters().asSequence()
 			.filter { DiscoverRanking.matchesGenre(it, filter.genre) }
-			.filter { DiscoverRanking.matchesType(it, filter.type, (it.source as? ParserMangaSource)?.contentType) }
+			.filter { DiscoverRanking.matchesType(it, filter.type, (it.source.unwrap() as? ParserMangaSource)?.contentType) }
 			.take(MAX_FOR_YOU)
 			.toList()
 	}
@@ -593,7 +594,7 @@ class DiscoverRepository @Inject constructor(
 	 * parsers' default, which also covers mixed catalogues, so that alone counts as an answer for manga.
 	 */
 	private fun MangaSource.servesOnly(type: ContentType): Boolean {
-		val own = (this as? ParserMangaSource)?.contentType ?: return false
+		val own = (unwrap() as? ParserMangaSource)?.contentType ?: return false
 		return own == type
 	}
 
@@ -609,19 +610,52 @@ class DiscoverRepository @Inject constructor(
 	}
 
 	/**
-	 * The sources to query for a chart. When a [filter] type is active, sources dedicated to that type
-	 * come first so they are never crowded out by the [MAX_SOURCES] cap.
+	 * The sources to query for a chart. When a [filter] type or genre is active, sources that expose
+	 * structured tags/types ([ParserMangaSource]) are preferred so Mihon sources (whose
+	 * `getFilterOptions()` is empty) never crowd out the [MAX_SOURCES] cap. Even unfiltered, at least
+	 * half of the slots are reserved for [ParserMangaSource]s when available so `For you` always
+	 * receives tagged recommendations and category rows.
 	 */
 	private suspend fun chartSources(filter: DiscoverFilter = DiscoverFilter()): List<MangaSource> {
 		val all = allEnabledChartSources()
-		val type = filter.type ?: return all.take(MAX_SOURCES)
-		return all.sortedBy { source ->
-			when ((source as? ParserMangaSource)?.contentType) {
-				type -> 0
-				ContentType.MANGA -> 1
-				else -> 2
+		val parsers = all.filter { it.unwrap() is ParserMangaSource }
+		val type = filter.type
+		if (type != null || filter.genre != null) {
+			val pool = parsers.ifEmpty { all }
+			return if (type != null) {
+				pool.sortedBy { source ->
+					when ((source.unwrap() as? ParserMangaSource)?.contentType) {
+						type -> 0
+						ContentType.MANGA -> 1
+						else -> 2
+					}
+				}.take(MAX_SOURCES)
+			} else {
+				pool.take(MAX_SOURCES)
 			}
-		}.take(MAX_SOURCES)
+		}
+		if (parsers.isEmpty()) {
+			return all.take(MAX_SOURCES)
+		}
+		val maxExternal = (MAX_SOURCES / 2).coerceAtLeast(1)
+		val picked = ArrayList<MangaSource>(MAX_SOURCES)
+		var externalCount = 0
+		for (source in all) {
+			if (picked.size >= MAX_SOURCES) break
+			if (source.unwrap() is ParserMangaSource) {
+				picked += source
+			} else if (externalCount < maxExternal) {
+				picked += source
+				externalCount++
+			}
+		}
+		if (picked.size < MAX_SOURCES) {
+			for (source in all) {
+				if (picked.size >= MAX_SOURCES) break
+				if (source !in picked) picked += source
+			}
+		}
+		return picked
 	}
 
 	/**
