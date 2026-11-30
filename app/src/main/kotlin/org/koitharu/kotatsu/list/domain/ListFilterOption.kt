@@ -14,6 +14,7 @@ import org.koitharu.kotatsu.parsers.model.ContentType as MangaContentType
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.MangaTag
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 
 sealed interface ListFilterOption {
 
@@ -51,6 +52,7 @@ sealed interface ListFilterOption {
 
 		COMPLETED(R.string.status_completed, R.drawable.ic_state_finished),
 		ONGOING(R.string.state_ongoing, R.drawable.ic_state_ongoing),
+		UNREAD(R.string.unread, R.drawable.ic_unread),
 		NEW_CHAPTERS(R.string.new_chapters, R.drawable.ic_updated),
 		FAVORITE(R.string.favourites, R.drawable.ic_heart_outline),
 		NSFW(R.string.nsfw, R.drawable.ic_nsfw),
@@ -168,6 +170,30 @@ sealed interface ListFilterOption {
 
 		override val groupKey: String
 			get() = "_content_type"
+	}
+
+	data class TrackingStatus(
+		val status: ScrobblingStatus,
+	) : ListFilterOption {
+
+		override val titleResId: Int
+			get() = when (status) {
+				ScrobblingStatus.PLANNED -> R.string.status_planned
+				ScrobblingStatus.READING -> R.string.status_reading
+				ScrobblingStatus.RE_READING -> R.string.status_re_reading
+				ScrobblingStatus.COMPLETED -> R.string.status_completed
+				ScrobblingStatus.ON_HOLD -> R.string.status_on_hold
+				ScrobblingStatus.DROPPED -> R.string.status_dropped
+			}
+
+		override val iconResId: Int
+			get() = R.drawable.ic_eye_tracking
+
+		override val titleText: CharSequence?
+			get() = null
+
+		override val groupKey: String
+			get() = "_tracking_status"
 	}
 
 	data class Inverted(

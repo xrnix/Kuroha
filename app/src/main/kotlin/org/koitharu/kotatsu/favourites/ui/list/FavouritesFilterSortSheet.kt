@@ -1,0 +1,465 @@
+package org.koitharu.kotatsu.favourites.ui.list
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.os.bundleOf
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+import androidx.fragment.app.viewModels
+import dagger.hilt.android.AndroidEntryPoint
+import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.nav.router
+import org.koitharu.kotatsu.core.prefs.ListMode
+import org.koitharu.kotatsu.core.ui.sheet.BaseAdaptiveSheet
+import org.koitharu.kotatsu.core.ui.sheet.SheetContentPadding
+import org.koitharu.kotatsu.core.ui.sheet.SheetRows
+import org.koitharu.kotatsu.core.util.ext.consume
+import org.koitharu.kotatsu.core.util.ext.sortedByOrdinal
+import org.koitharu.kotatsu.databinding.SheetListModeBinding
+import org.koitharu.kotatsu.list.domain.ListFilterOption
+import org.koitharu.kotatsu.list.domain.ListSortOrder
+import org.koitharu.kotatsu.list.ui.GridColumns
+import org.koitharu.kotatsu.parsers.model.ContentType
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
+import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.PreviewChoiceRow
+import org.koitharu.kotatsu.settings.compose.SettingsGroup
+import org.koitharu.kotatsu.settings.compose.SliderSettingsItem
+import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
+import org.koitharu.kotatsu.settings.compose.listModePreviewOptions
+
+@AndroidEntryPoint
+class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+
+	private val viewModel by viewModels<FavouritesListViewModel>(
+		ownerProducer = { requireParentFragment() },
+	)
+
+	override fun onCreateViewBinding(
+		inflater: LayoutInflater,
+		container: ViewGroup?,
+	) = SheetListModeBinding.inflate(inflater, container, false)
+
+	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+		super.onViewBindingCreated(binding, savedInstanceState)
+		val initialTab = arguments?.getInt(ARG_INITIAL_TAB, TAB_FILTER) ?: TAB_FILTER
+		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+		binding.composeView.setContent {
+			KurohaTheme {
+				SheetRows {
+					SheetContent(initialTab = initialTab.coerceIn(0, 2))
+				}
+			}
+		}
+	}
+
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+		val typeMask = WindowInsetsCompat.Type.systemBars()
+		viewBinding?.scrollView?.updatePadding(
+			bottom = insets.getInsets(typeMask).bottom,
+		)
+		return insets.consume(v, typeMask, bottom = true)
+	}
+
+	@OptIn(ExperimentalMaterial3Api::class)
+	@Composable
+	private fun SheetContent(initialTab: Int) {
+		var selectedTab by remember { mutableIntStateOf(initialTab) }
+		val appliedFilters by viewModel.appliedFilterOptions.collectAsState()
+		val currentSort by viewModel.sortOrder.collectAsState()
+
+		Column(modifier = Modifier.fillMaxWidth()) {
+			PrimaryTabRow(
+				selectedTabIndex = selectedTab,
+				containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+			) {
+				Tab(
+					selected = selectedTab == TAB_FILTER,
+					onClick = { selectedTab = TAB_FILTER },
+					text = {
+						val count = appliedFilters.size
+						Text(
+							text = if (count > 0) {
+								"${stringResource(R.string.filter)} ($count)"
+							} else {
+								stringResource(R.string.filter)
+							},
+						)
+					},
+				)
+				Tab(
+					selected = selectedTab == TAB_SORT,
+					onClick = { selectedTab = TAB_SORT },
+					text = { Text(stringResource(R.string.sort)) },
+				)
+				Tab(
+					selected = selectedTab == TAB_DISPLAY,
+					onClick = { selectedTab = TAB_DISPLAY },
+					text = { Text(stringResource(R.string.display)) },
+				)
+			}
+
+			Column(
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = SheetContentPadding)
+					.padding(top = 12.dp, bottom = 16.dp),
+			) {
+				when (selectedTab) {
+					TAB_FILTER -> FilterTab(appliedFilters = appliedFilters)
+					TAB_SORT -> SortTab(currentSort = currentSort)
+					else -> DisplayTab()
+				}
+			}
+		}
+	}
+
+	@OptIn(ExperimentalLayoutApi::class)
+	@Composable
+	private fun FilterTab(appliedFilters: Set<ListFilterOption>) {
+		var availableOptions by remember { mutableStateOf<List<ListFilterOption>>(emptyList()) }
+		LaunchedEffect(Unit) {
+			availableOptions = viewModel.getAvailableFilterOptions()
+		}
+
+		if (appliedFilters.isNotEmpty()) {
+			Row(
+				modifier = Modifier.fillMaxWidth(),
+				horizontalArrangement = Arrangement.SpaceBetween,
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				Text(
+					text = stringResource(R.string.filter_active),
+					style = MaterialTheme.typography.labelLarge,
+					color = MaterialTheme.colorScheme.primary,
+				)
+				TextButton(onClick = { viewModel.clearFilter() }) {
+					Text(stringResource(R.string.reset))
+				}
+			}
+		}
+
+		FilterSection(
+			title = stringResource(R.string.status),
+			options = listOf(
+				ListFilterOption.Downloaded,
+				ListFilterOption.Macro.UNREAD,
+				ListFilterOption.Macro.NEW_CHAPTERS,
+				ListFilterOption.Macro.ONGOING,
+				ListFilterOption.Macro.COMPLETED,
+			),
+			appliedFilters = appliedFilters,
+		)
+
+		Spacer(modifier = Modifier.height(12.dp))
+
+		FilterSection(
+			title = stringResource(R.string.tracking),
+			options = listOf(
+				ListFilterOption.TrackingStatus(ScrobblingStatus.READING),
+				ListFilterOption.TrackingStatus(ScrobblingStatus.PLANNED),
+				ListFilterOption.TrackingStatus(ScrobblingStatus.COMPLETED),
+				ListFilterOption.TrackingStatus(ScrobblingStatus.ON_HOLD),
+				ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING),
+				ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED),
+			),
+			appliedFilters = appliedFilters,
+		)
+
+		Spacer(modifier = Modifier.height(12.dp))
+
+		FilterSection(
+			title = stringResource(R.string.type),
+			options = listOf(
+				ListFilterOption.ContentType(ContentType.MANGA),
+				ListFilterOption.ContentType(ContentType.MANHWA),
+				ListFilterOption.ContentType(ContentType.MANHUA),
+			),
+			appliedFilters = appliedFilters,
+		)
+
+		val tagOptions = remember(availableOptions) {
+			availableOptions.filterIsInstance<ListFilterOption.TagTitle>()
+		}
+		if (tagOptions.isNotEmpty()) {
+			Spacer(modifier = Modifier.height(12.dp))
+			FilterSection(
+				title = stringResource(R.string.tags),
+				options = tagOptions,
+				appliedFilters = appliedFilters,
+			)
+		}
+
+		val sourceOptions = remember(availableOptions) {
+			availableOptions.filterIsInstance<ListFilterOption.Source>()
+		}
+		if (sourceOptions.isNotEmpty()) {
+			Spacer(modifier = Modifier.height(12.dp))
+			FilterSection(
+				title = stringResource(R.string.sources),
+				options = sourceOptions,
+				appliedFilters = appliedFilters,
+			)
+		}
+	}
+
+	@OptIn(ExperimentalLayoutApi::class)
+	@Composable
+	private fun FilterSection(
+		title: String,
+		options: List<ListFilterOption>,
+		appliedFilters: Set<ListFilterOption>,
+	) {
+		Text(
+			text = title,
+			style = MaterialTheme.typography.titleSmall,
+			fontWeight = FontWeight.SemiBold,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+			modifier = Modifier.padding(bottom = 6.dp),
+		)
+		FlowRow(
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
+			verticalArrangement = Arrangement.spacedBy(4.dp),
+		) {
+			options.forEach { option ->
+				val selected = option in appliedFilters
+				val label = option.titleText?.toString()
+					?: option.titleResId.takeIf { it != 0 }?.let { stringResource(it) }
+					?: ""
+				FilterChip(
+					selected = selected,
+					onClick = { viewModel.toggleFilterOption(option) },
+					label = { Text(label) },
+					leadingIcon = if (option.iconResId != 0) {
+						{
+							Icon(
+								painter = painterResource(option.iconResId),
+								contentDescription = null,
+								modifier = Modifier.size(18.dp),
+							)
+						}
+					} else {
+						null
+					},
+				)
+			}
+		}
+	}
+
+	@Composable
+	private fun SortTab(currentSort: ListSortOrder?) {
+		val orders = remember { ListSortOrder.FAVORITES.sortedByOrdinal() }
+		Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+			orders.forEach { order ->
+				val selected = order == currentSort
+				Surface(
+					color = if (selected) {
+						MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+					} else {
+						MaterialTheme.colorScheme.surfaceContainerLow
+					},
+					shape = RoundedCornerShape(16.dp),
+					modifier = Modifier
+						.fillMaxWidth()
+						.clip(RoundedCornerShape(16.dp))
+						.clickable { viewModel.setSortOrder(order) },
+				) {
+					Row(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 14.dp, vertical = 10.dp),
+						verticalAlignment = Alignment.CenterVertically,
+					) {
+						RadioButton(
+							selected = selected,
+							onClick = null,
+						)
+						Text(
+							text = stringResource(order.titleResId),
+							style = MaterialTheme.typography.bodyLarge,
+							fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+							color = if (selected) {
+								MaterialTheme.colorScheme.onPrimaryContainer
+							} else {
+								MaterialTheme.colorScheme.onSurface
+							},
+							modifier = Modifier.padding(start = 12.dp),
+						)
+					}
+				}
+			}
+		}
+	}
+
+	@Composable
+	private fun DisplayTab() {
+		var mode by remember { mutableStateOf(viewModel.favoritesListMode) }
+		var isTitleOverCover by remember { mutableStateOf(viewModel.isTitleOverCover) }
+		var isGridSpacingIncreased by remember { mutableStateOf(viewModel.isGridSpacingIncreased) }
+		val gridWidth = remember { GridColumns.referenceWidth(resources) }
+		val maxColumns = remember { GridColumns.maxColumns(resources, gridWidth) }
+		var columns by remember {
+			mutableIntStateOf(GridColumns.columnsFor(resources, gridWidth, viewModel.gridSize / 100f))
+		}
+
+		SettingsGroup(title = stringResource(R.string.list_mode)) {
+			item {
+				PreviewChoiceRow(
+					options = listModePreviewOptions(LIST_MODES.map { stringResource(it.second) }),
+					selectedIndex = LIST_MODES.indexOfFirst { it.first == mode }.coerceAtLeast(0),
+					onSelected = { index ->
+						val value = LIST_MODES[index].first
+						mode = value
+						viewModel.favoritesListMode = value
+					},
+				)
+			}
+		}
+
+		val isGridMode = mode == ListMode.GRID
+		SettingsGroup(title = stringResource(R.string.grid)) {
+			item { pos ->
+				SliderSettingsItem(
+					title = stringResource(R.string.grid_size),
+					value = maxColumns + 1 - columns,
+					valueFrom = 1,
+					valueTo = maxColumns,
+					stepSize = 1,
+					valueLabel = { position ->
+						val count = maxColumns + 1 - position
+						resources.getQuantityString(R.plurals.items_per_row, count, count)
+					},
+					onValueChange = { position ->
+						val count = maxColumns + 1 - position
+						if (count != columns) {
+							columns = count
+							viewModel.gridSize = GridColumns.gridSizeFor(resources, gridWidth, count)
+						}
+					},
+					icon = R.drawable.ic_grid,
+					shape = pos.shape,
+					enabled = isGridMode,
+				)
+			}
+			item { pos ->
+				SwitchSettingsItem(
+					title = stringResource(R.string.title_over_cover),
+					checked = isTitleOverCover,
+					onCheckedChange = {
+						isTitleOverCover = it
+						viewModel.isTitleOverCover = it
+					},
+					icon = R.drawable.ic_title,
+					shape = pos.shape,
+					enabled = isGridMode,
+				)
+			}
+			item { pos ->
+				SwitchSettingsItem(
+					title = stringResource(R.string.increase_cover_spacing),
+					checked = isGridSpacingIncreased,
+					onCheckedChange = {
+						isGridSpacingIncreased = it
+						viewModel.isGridSpacingIncreased = it
+					},
+					icon = R.drawable.ic_images,
+					shape = pos.shape,
+					enabled = isGridMode,
+				)
+			}
+		}
+
+		Spacer(modifier = Modifier.height(12.dp))
+		HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+		Spacer(modifier = Modifier.height(8.dp))
+
+		Surface(
+			color = MaterialTheme.colorScheme.surfaceContainerLow,
+			shape = RoundedCornerShape(16.dp),
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(RoundedCornerShape(16.dp))
+				.clickable {
+					dismiss()
+					router.openFavoriteCategories()
+				},
+		) {
+			Row(
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = 16.dp, vertical = 14.dp),
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(12.dp),
+			) {
+				Icon(
+					painter = painterResource(R.drawable.ic_tune),
+					contentDescription = null,
+					tint = MaterialTheme.colorScheme.primary,
+				)
+				Text(
+					text = stringResource(R.string.manage_categories),
+					style = MaterialTheme.typography.bodyLarge,
+					fontWeight = FontWeight.Medium,
+				)
+			}
+		}
+	}
+
+	companion object {
+		const val TAB_FILTER = 0
+		const val TAB_SORT = 1
+		const val TAB_DISPLAY = 2
+		private const val ARG_INITIAL_TAB = "initial_tab"
+
+		private val LIST_MODES = listOf(
+			ListMode.LIST to R.string.compact,
+			ListMode.DETAILED_LIST to R.string.details,
+			ListMode.GRID to R.string.grid,
+		)
+
+		fun newInstance(initialTab: Int = TAB_FILTER) = FavouritesFilterSortSheet().apply {
+			arguments = bundleOf(ARG_INITIAL_TAB to initialTab)
+		}
+	}
+}

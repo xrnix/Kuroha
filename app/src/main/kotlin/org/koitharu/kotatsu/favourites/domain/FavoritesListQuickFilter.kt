@@ -22,9 +22,11 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 
 	override suspend fun getAvailableFilterOptions(): List<ListFilterOption> = buildList {
 		add(ListFilterOption.Downloaded)
+		add(ListFilterOption.Macro.UNREAD)
 		if (settings.isTrackerEnabled) {
 			add(ListFilterOption.Macro.NEW_CHAPTERS)
 		}
+		add(ListFilterOption.Macro.ONGOING)
 		add(ListFilterOption.Macro.COMPLETED)
 		add(ListFilterOption.ContentType(ContentType.MANGA))
 		add(ListFilterOption.ContentType(ContentType.MANHWA))

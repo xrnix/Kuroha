@@ -19,18 +19,27 @@ class MangaListMenuProvider(
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
 		menuInflater.inflate(R.menu.opt_list, menu)
+		if (fragment is FavouritesListFragment) {
+			menu.findItem(R.id.action_list_mode)?.apply {
+				setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+				setIcon(R.drawable.ic_filter_menu)
+			}
+		}
 	}
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
 		R.id.action_list_mode -> {
-			val section: ListConfigSection = when (fragment) {
-				is HistoryListFragment -> ListConfigSection.History
-				is SuggestionsFragment -> ListConfigSection.Suggestions
-				is FavouritesListFragment -> ListConfigSection.Favorites(fragment.categoryId)
-				is UpdatesFragment -> ListConfigSection.Updated
-				else -> ListConfigSection.General
+			if (fragment is FavouritesListFragment) {
+				fragment.showFilterSortSheet()
+			} else {
+				val section: ListConfigSection = when (fragment) {
+					is HistoryListFragment -> ListConfigSection.History
+					is SuggestionsFragment -> ListConfigSection.Suggestions
+					is UpdatesFragment -> ListConfigSection.Updated
+					else -> ListConfigSection.General
+				}
+				fragment.router.showListConfigSheet(section)
 			}
-			fragment.router.showListConfigSheet(section)
 			true
 		}
 

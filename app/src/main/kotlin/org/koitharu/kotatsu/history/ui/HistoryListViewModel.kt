@@ -285,6 +285,7 @@ class HistoryListViewModel @Inject constructor(
 		ListSortOrder.RELEVANCE,
 		ListSortOrder.NEW_CHAPTERS,
 		ListSortOrder.UPDATED,
+		ListSortOrder.TOTAL_CHAPTERS,
 		ListSortOrder.RATING -> null
 	}
 

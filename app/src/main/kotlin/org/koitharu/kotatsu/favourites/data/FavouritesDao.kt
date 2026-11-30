@@ -25,6 +25,7 @@ import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.search.domain.ScreenFilterLog
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_COMPLETED
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 
 @Dao
 abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
@@ -297,6 +298,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
 		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
 		ListSortOrder.UPDATED -> "IFNULL((SELECT last_chapter_date FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
+		ListSortOrder.TOTAL_CHAPTERS -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) DESC"
 
 		else -> throw IllegalArgumentException("Sort order $sortOrder is not supported")
 	}
@@ -321,6 +323,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	override fun getCondition(option: ListFilterOption): String? = when (option) {
 		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = favourites.manga_id AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.ONGOING -> "manga.state = 'ONGOING'"
+		ListFilterOption.Macro.UNREAD -> "NOT EXISTS(SELECT * FROM history WHERE history.manga_id = favourites.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.NEW_CHAPTERS -> "(SELECT chapters_new FROM tracks WHERE tracks.manga_id = favourites.manga_id) > 0"
 		ListFilterOption.Macro.NSFW -> "manga.nsfw = 1"
 		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE favourites.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
@@ -328,7 +331,20 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = favourites.manga_id)"
 		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
 		is ListFilterOption.ContentType -> contentTypeCondition(option)
+		is ListFilterOption.TrackingStatus -> trackingStatusCondition(option.status)
 		else -> null
+	}
+
+	private fun trackingStatusCondition(status: ScrobblingStatus): String {
+		val values = when (status) {
+			ScrobblingStatus.PLANNED -> "'plan_to_read', 'planned', 'planning'"
+			ScrobblingStatus.READING -> "'reading', 'current', 'watching'"
+			ScrobblingStatus.RE_READING -> "'rereading', 'repeating', 'rewatching'"
+			ScrobblingStatus.COMPLETED -> "'completed'"
+			ScrobblingStatus.ON_HOLD -> "'on_hold', 'paused'"
+			ScrobblingStatus.DROPPED -> "'dropped'"
+		}
+		return "EXISTS(SELECT * FROM scrobblings WHERE scrobblings.manga_id = favourites.manga_id AND LOWER(scrobblings.status) IN ($values))"
 	}
 
 	private fun contentTypeCondition(option: ListFilterOption.ContentType): String {

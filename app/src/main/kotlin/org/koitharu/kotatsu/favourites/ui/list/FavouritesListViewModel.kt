@@ -67,6 +67,34 @@ class FavouritesListViewModel @Inject constructor(
 	private val limit = MutableStateFlow(PAGE_SIZE)
 	private val isPaginationReady = AtomicBoolean(false)
 
+	val appliedFilterOptions: StateFlow<Set<ListFilterOption>> = quickFilter.appliedOptions
+
+	suspend fun getAvailableFilterOptions(): List<ListFilterOption> = quickFilter.availableOptions()
+
+	var favoritesListMode: ListMode
+		get() = settings.favoritesListMode
+		set(value) {
+			settings.favoritesListMode = value
+		}
+
+	var gridSize: Int
+		get() = settings.gridSize
+		set(value) {
+			settings.gridSize = value
+		}
+
+	var isTitleOverCover: Boolean
+		get() = settings.isTitleOverCover
+		set(value) {
+			settings.isTitleOverCover = value
+		}
+
+	var isGridSpacingIncreased: Boolean
+		get() = settings.isGridSpacingIncreased
+		set(value) {
+			settings.isGridSpacingIncreased = value
+		}
+
 	override val listMode = settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.favoritesListMode)
 
@@ -139,6 +167,7 @@ class FavouritesListViewModel @Inject constructor(
 
 	fun setSortOrder(order: ListSortOrder) {
 		if (categoryId == NO_ID) {
+			settings.allFavoritesSortOrder = order
 			return
 		}
 		launchJob {
