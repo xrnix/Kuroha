@@ -184,6 +184,11 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 		return x
 	}
 
+	fun showFilterSortSheet(initialTab: Int = org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet.TAB_FILTER) {
+		(findCurrentFragment() as? org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment)
+			?.showFilterSortSheet(initialTab)
+	}
+
 	private fun findCurrentFragment(): Fragment? {
 		return childFragmentManager.findCurrentPagerFragment(
 			viewBinding?.pager ?: return null,
