@@ -53,8 +53,8 @@ android {
 		applicationId 'kuroha.xrnix.app'
 		minSdk = 26
 		targetSdk = 37
-		versionCode = 2202
-		versionName = '2.2.2'
+		versionCode = 2203
+		versionName = '2.2.3'
 		generatedDensities = []
 		ndk {
 			// ARM only. x86 and x86_64 devices - Intel Chromebooks, emulators, BlueStacks - run these
