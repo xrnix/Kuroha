@@ -56,10 +56,10 @@ class FavouritesListViewModel @Inject constructor(
 	private val markAsReadUseCase: MarkAsReadUseCase,
 	quickFilterFactory: FavoritesListQuickFilter.Factory,
 	private val screenSearchQuery: ScreenSearchQuery,
-	settings: AppSettings,
+	private val appSettings: AppSettings,
 	mangaDataRepository: MangaDataRepository,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>,
-) : MangaListViewModel(settings, mangaDataRepository, localStorageChanges), QuickFilterListener {
+) : MangaListViewModel(appSettings, mangaDataRepository, localStorageChanges), QuickFilterListener {
 
 	val categoryId: Long = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
 	private val quickFilter = quickFilterFactory.create(categoryId)
@@ -72,34 +72,34 @@ class FavouritesListViewModel @Inject constructor(
 	suspend fun getAvailableFilterOptions(): List<ListFilterOption> = quickFilter.availableOptions()
 
 	var favoritesListMode: ListMode
-		get() = settings.favoritesListMode
+		get() = appSettings.favoritesListMode
 		set(value) {
-			settings.favoritesListMode = value
+			appSettings.favoritesListMode = value
 		}
 
 	var gridSize: Int
-		get() = settings.gridSize
+		get() = appSettings.gridSize
 		set(value) {
-			settings.gridSize = value
+			appSettings.gridSize = value
 		}
 
 	var isTitleOverCover: Boolean
-		get() = settings.isTitleOverCover
+		get() = appSettings.isTitleOverCover
 		set(value) {
-			settings.isTitleOverCover = value
+			appSettings.isTitleOverCover = value
 		}
 
 	var isGridSpacingIncreased: Boolean
-		get() = settings.isGridSpacingIncreased
+		get() = appSettings.isGridSpacingIncreased
 		set(value) {
-			settings.isGridSpacingIncreased = value
+			appSettings.isGridSpacingIncreased = value
 		}
 
-	override val listMode = settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.favoritesListMode)
+	override val listMode = appSettings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.favoritesListMode)
 
 	val sortOrder: StateFlow<ListSortOrder?> = if (categoryId == NO_ID) {
-		settings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) {
+		appSettings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) {
 			allFavoritesSortOrder
 		}
 	} else {
@@ -167,7 +167,7 @@ class FavouritesListViewModel @Inject constructor(
 
 	fun setSortOrder(order: ListSortOrder) {
 		if (categoryId == NO_ID) {
-			settings.allFavoritesSortOrder = order
+			appSettings.allFavoritesSortOrder = order
 			return
 		}
 		launchJob {
