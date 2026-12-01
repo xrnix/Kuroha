@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.favourites.ui.categories
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -67,6 +68,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.FavouriteCategory
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
+import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.core.util.ext.sortedByOrdinal
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.AllCategoriesListModel
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.CategoryListModel
@@ -86,6 +88,9 @@ class FavouriteCategoriesActivity : AppCompatActivity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
+		viewModel.onError.observeEvent(this) { error ->
+			Toast.makeText(this, error.getDisplayMessage(resources), Toast.LENGTH_SHORT).show()
+		}
 		setContent {
 			KurohaTheme {
 				FavouriteCategoriesScreen()
@@ -102,12 +107,6 @@ class FavouriteCategoriesActivity : AppCompatActivity() {
 
 		var editorState by remember { mutableStateOf<EditorState?>(null) }
 		var deleteTarget by remember { mutableStateOf<FavouriteCategory?>(null) }
-
-		LaunchedEffect(Unit) {
-			viewModel.onError.collect { error ->
-				snackbarHostState.showSnackbar(error.getDisplayMessage(resources))
-			}
-		}
 
 		val allModel = items.filterIsInstance<AllCategoriesListModel>().firstOrNull()
 		val categoryModels = items.filterIsInstance<CategoryListModel>()
