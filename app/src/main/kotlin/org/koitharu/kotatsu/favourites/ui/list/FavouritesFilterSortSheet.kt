@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -414,35 +416,100 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 		Spacer(modifier = Modifier.height(8.dp))
 
-		Surface(
-			color = MaterialTheme.colorScheme.surfaceContainerLow,
-			shape = RoundedCornerShape(16.dp),
-			modifier = Modifier
-				.fillMaxWidth()
-				.clip(RoundedCornerShape(16.dp))
-				.clickable {
-					dismiss()
-					router.openFavoriteCategories()
-				},
+		var showNewCategoryDialog by remember { mutableStateOf(false) }
+
+		Row(
+			modifier = Modifier.fillMaxWidth(),
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
 		) {
-			Row(
+			Surface(
+				color = MaterialTheme.colorScheme.surfaceContainerLow,
+				shape = RoundedCornerShape(16.dp),
 				modifier = Modifier
-					.fillMaxWidth()
-					.padding(horizontal = 16.dp, vertical = 14.dp),
-				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(12.dp),
+					.weight(1f)
+					.clip(RoundedCornerShape(16.dp))
+					.clickable { showNewCategoryDialog = true },
 			) {
-				Icon(
-					painter = painterResource(R.drawable.ic_tune),
-					contentDescription = null,
-					tint = MaterialTheme.colorScheme.primary,
-				)
-				Text(
-					text = stringResource(R.string.manage_categories),
-					style = MaterialTheme.typography.bodyLarge,
-					fontWeight = FontWeight.Medium,
-				)
+				Row(
+					modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(10.dp),
+				) {
+					Icon(
+						painter = painterResource(R.drawable.ic_add),
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.primary,
+					)
+					Text(
+						text = stringResource(R.string.create_category),
+						style = MaterialTheme.typography.bodyMedium,
+						fontWeight = FontWeight.Medium,
+					)
+				}
 			}
+
+			Surface(
+				color = MaterialTheme.colorScheme.surfaceContainerLow,
+				shape = RoundedCornerShape(16.dp),
+				modifier = Modifier
+					.weight(1f)
+					.clip(RoundedCornerShape(16.dp))
+					.clickable {
+						dismiss()
+						router.openFavoriteCategories()
+					},
+			) {
+				Row(
+					modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(10.dp),
+				) {
+					Icon(
+						painter = painterResource(R.drawable.ic_tune),
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.primary,
+					)
+					Text(
+						text = stringResource(R.string.manage_categories),
+						style = MaterialTheme.typography.bodyMedium,
+						fontWeight = FontWeight.Medium,
+					)
+				}
+			}
+		}
+
+		if (showNewCategoryDialog) {
+			var newTitle by remember { mutableStateOf("") }
+			AlertDialog(
+				onDismissRequest = { showNewCategoryDialog = false },
+				title = { Text(stringResource(R.string.create_category)) },
+				text = {
+					OutlinedTextField(
+						value = newTitle,
+						onValueChange = { newTitle = it },
+						label = { Text(stringResource(R.string.name)) },
+						singleLine = true,
+						shape = RoundedCornerShape(16.dp),
+						modifier = Modifier.fillMaxWidth(),
+					)
+				},
+				confirmButton = {
+					TextButton(
+						enabled = newTitle.isNotBlank(),
+						onClick = {
+							viewModel.createCategory(newTitle)
+							showNewCategoryDialog = false
+						},
+					) {
+						Text(stringResource(R.string.save))
+					}
+				},
+				dismissButton = {
+					TextButton(onClick = { showNewCategoryDialog = false }) {
+						Text(stringResource(android.R.string.cancel))
+					}
+				},
+			)
 		}
 	}
 

@@ -45,7 +45,7 @@ class FavouritesContainerViewModel @Inject constructor(
 
 	private fun List<FavouriteCategory>.toUi(showAll: Boolean): List<FavouriteTabModel> {
 		val result = ArrayList<FavouriteTabModel>(size + 3)
-		if (isNotEmpty() && showAll) {
+		if (showAll) {
 			result.add(FavouriteTabModel(NO_ID, null))
 		}
 		mapTo(result) { FavouriteTabModel(it.id, it.title) }

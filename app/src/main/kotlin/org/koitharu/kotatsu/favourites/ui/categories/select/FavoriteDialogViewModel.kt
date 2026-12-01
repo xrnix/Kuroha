@@ -23,6 +23,7 @@ import org.koitharu.kotatsu.core.ui.BaseViewModel
 import org.koitharu.kotatsu.core.util.ext.require
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.favourites.ui.categories.select.model.MangaCategoryItem
+import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingState
@@ -56,6 +57,21 @@ class FavoriteDialogViewModel @Inject constructor(
 			} else {
 				favouritesRepository.removeFromCategory(categoryId, manga.ids())
 			}
+			refreshTrigger.value = Any()
+		}
+	}
+
+	fun createAndAddCategory(title: String) {
+		val trimmed = title.trim()
+		if (trimmed.isEmpty()) return
+		launchJob(Dispatchers.Default) {
+			val category = favouritesRepository.createCategory(
+				title = trimmed,
+				sortOrder = ListSortOrder.NEWEST,
+				isTrackerEnabled = true,
+				isVisibleOnShelf = true,
+			)
+			favouritesRepository.addToCategory(category.id, manga)
 			refreshTrigger.value = Any()
 		}
 	}

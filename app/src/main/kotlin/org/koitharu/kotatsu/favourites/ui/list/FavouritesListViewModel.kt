@@ -175,6 +175,19 @@ class FavouritesListViewModel @Inject constructor(
 		}
 	}
 
+	fun createCategory(title: String) {
+		val trimmed = title.trim()
+		if (trimmed.isEmpty()) return
+		launchJob(Dispatchers.Default) {
+			repository.createCategory(
+				title = trimmed,
+				sortOrder = ListSortOrder.NEWEST,
+				isTrackerEnabled = true,
+				isVisibleOnShelf = true,
+			)
+		}
+	}
+
 	fun requestMoreItems() {
 		if (isPaginationReady.compareAndSet(true, false)) {
 			limit.value += PAGE_SIZE
