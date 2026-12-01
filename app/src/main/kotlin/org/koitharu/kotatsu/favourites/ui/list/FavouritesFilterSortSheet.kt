@@ -7,18 +7,17 @@ import android.view.ViewGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,10 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.bundleOf
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.fragment.app.viewModels
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
+import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.ListMode
 import org.koitharu.kotatsu.core.ui.sheet.BaseAdaptiveSheet
 import org.koitharu.kotatsu.core.ui.sheet.SheetContentPadding
@@ -59,6 +60,7 @@ import org.koitharu.kotatsu.core.ui.sheet.SheetRows
 import org.koitharu.kotatsu.core.util.ext.consume
 import org.koitharu.kotatsu.core.util.ext.sortedByOrdinal
 import org.koitharu.kotatsu.databinding.SheetListModeBinding
+import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.GridColumns
@@ -70,13 +72,19 @@ import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SliderSettingsItem
 import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
 import org.koitharu.kotatsu.settings.compose.listModePreviewOptions
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
-	private val viewModel by viewModels<FavouritesListViewModel>(
-		ownerProducer = { requireParentFragment() },
-	)
+	@Inject
+	lateinit var settings: AppSettings
+
+	@Inject
+	lateinit var favouritesRepository: FavouritesRepository
+
+	private val listViewModel: FavouritesListViewModel?
+		get() = (parentFragment as? FavouritesListFragment)?.viewModel
 
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
@@ -108,8 +116,9 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	@Composable
 	private fun SheetContent(initialTab: Int) {
 		var selectedTab by remember { mutableIntStateOf(initialTab) }
-		val appliedFilters by viewModel.appliedFilterOptions.collectAsState()
-		val currentSort by viewModel.sortOrder.collectAsState()
+		val vm = listViewModel
+		val appliedFilters = vm?.appliedFilterOptions?.collectAsState()?.value ?: emptySet()
+		val currentSort = vm?.sortOrder?.collectAsState()?.value
 
 		Column(modifier = Modifier.fillMaxWidth()) {
 			PrimaryTabRow(
@@ -149,20 +158,32 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					.padding(top = 12.dp, bottom = 16.dp),
 			) {
 				when (selectedTab) {
-					TAB_FILTER -> FilterTab(appliedFilters = appliedFilters)
-					TAB_SORT -> SortTab(currentSort = currentSort)
-					else -> DisplayTab()
+					TAB_FILTER -> FilterTab(vm = vm, appliedFilters = appliedFilters)
+					TAB_SORT -> SortTab(vm = vm, currentSort = currentSort)
+					else -> DisplayTab(vm = vm)
 				}
 			}
 		}
 	}
 
-	@OptIn(ExperimentalLayoutApi::class)
 	@Composable
-	private fun FilterTab(appliedFilters: Set<ListFilterOption>) {
+	private fun FilterTab(
+		vm: FavouritesListViewModel?,
+		appliedFilters: Set<ListFilterOption>,
+	) {
+		if (vm == null) {
+			Text(
+				text = stringResource(R.string.no_filters_available),
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+				modifier = Modifier.padding(vertical = 12.dp),
+			)
+			return
+		}
+
 		var availableOptions by remember { mutableStateOf<List<ListFilterOption>>(emptyList()) }
-		LaunchedEffect(Unit) {
-			availableOptions = viewModel.getAvailableFilterOptions()
+		LaunchedEffect(vm) {
+			availableOptions = vm.getAvailableFilterOptions()
 		}
 
 		if (appliedFilters.isNotEmpty()) {
@@ -176,13 +197,13 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					style = MaterialTheme.typography.labelLarge,
 					color = MaterialTheme.colorScheme.primary,
 				)
-				TextButton(onClick = { viewModel.clearFilter() }) {
+				TextButton(onClick = { vm.clearFilter() }) {
 					Text(stringResource(R.string.reset))
 				}
 			}
 		}
 
-		FilterSection(
+		FilterCheckSection(
 			title = stringResource(R.string.status),
 			options = listOf(
 				ListFilterOption.Downloaded,
@@ -192,11 +213,12 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				ListFilterOption.Macro.COMPLETED,
 			),
 			appliedFilters = appliedFilters,
+			onToggle = vm::toggleFilterOption,
 		)
 
-		Spacer(modifier = Modifier.height(12.dp))
+		Spacer(modifier = Modifier.height(10.dp))
 
-		FilterSection(
+		FilterCheckSection(
 			title = stringResource(R.string.tracking),
 			options = listOf(
 				ListFilterOption.TrackingStatus(ScrobblingStatus.READING),
@@ -207,11 +229,12 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED),
 			),
 			appliedFilters = appliedFilters,
+			onToggle = vm::toggleFilterOption,
 		)
 
-		Spacer(modifier = Modifier.height(12.dp))
+		Spacer(modifier = Modifier.height(10.dp))
 
-		FilterSection(
+		FilterCheckSection(
 			title = stringResource(R.string.type),
 			options = listOf(
 				ListFilterOption.ContentType(ContentType.MANGA),
@@ -219,17 +242,19 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				ListFilterOption.ContentType(ContentType.MANHUA),
 			),
 			appliedFilters = appliedFilters,
+			onToggle = vm::toggleFilterOption,
 		)
 
 		val tagOptions = remember(availableOptions) {
 			availableOptions.filterIsInstance<ListFilterOption.TagTitle>()
 		}
 		if (tagOptions.isNotEmpty()) {
-			Spacer(modifier = Modifier.height(12.dp))
-			FilterSection(
+			Spacer(modifier = Modifier.height(10.dp))
+			FilterCheckSection(
 				title = stringResource(R.string.tags),
 				options = tagOptions,
 				appliedFilters = appliedFilters,
+				onToggle = vm::toggleFilterOption,
 			)
 		}
 
@@ -237,112 +262,135 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			availableOptions.filterIsInstance<ListFilterOption.Source>()
 		}
 		if (sourceOptions.isNotEmpty()) {
-			Spacer(modifier = Modifier.height(12.dp))
-			FilterSection(
+			Spacer(modifier = Modifier.height(10.dp))
+			FilterCheckSection(
 				title = stringResource(R.string.sources),
 				options = sourceOptions,
 				appliedFilters = appliedFilters,
+				onToggle = vm::toggleFilterOption,
 			)
 		}
 	}
 
-	@OptIn(ExperimentalLayoutApi::class)
 	@Composable
-	private fun FilterSection(
+	private fun FilterCheckSection(
 		title: String,
 		options: List<ListFilterOption>,
 		appliedFilters: Set<ListFilterOption>,
+		onToggle: (ListFilterOption) -> Unit,
 	) {
 		Text(
 			text = title,
 			style = MaterialTheme.typography.titleSmall,
 			fontWeight = FontWeight.SemiBold,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-			modifier = Modifier.padding(bottom = 6.dp),
+			color = MaterialTheme.colorScheme.primary,
+			modifier = Modifier.padding(vertical = 4.dp),
 		)
-		FlowRow(
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
-			verticalArrangement = Arrangement.spacedBy(4.dp),
-		) {
+		Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
 			options.forEach { option ->
 				val selected = option in appliedFilters
 				val label = option.titleText?.toString()
 					?: option.titleResId.takeIf { it != 0 }?.let { stringResource(it) }
 					?: ""
-				FilterChip(
-					selected = selected,
-					onClick = { viewModel.toggleFilterOption(option) },
-					label = { Text(label) },
-					leadingIcon = if (option.iconResId != 0) {
-						{
-							Icon(
-								painter = painterResource(option.iconResId),
-								contentDescription = null,
-								modifier = Modifier.size(18.dp),
-							)
-						}
-					} else {
-						null
-					},
-				)
-			}
-		}
-	}
-
-	@Composable
-	private fun SortTab(currentSort: ListSortOrder?) {
-		val orders = remember { ListSortOrder.FAVORITES.sortedByOrdinal() }
-		Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-			orders.forEach { order ->
-				val selected = order == currentSort
-				Surface(
-					color = if (selected) {
-						MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-					} else {
-						MaterialTheme.colorScheme.surfaceContainerLow
-					},
-					shape = RoundedCornerShape(16.dp),
+				Row(
 					modifier = Modifier
 						.fillMaxWidth()
-						.clip(RoundedCornerShape(16.dp))
-						.clickable { viewModel.setSortOrder(order) },
+						.heightIn(min = 46.dp)
+						.clip(RoundedCornerShape(14.dp))
+						.clickable { onToggle(option) }
+						.padding(horizontal = 4.dp),
+					verticalAlignment = Alignment.CenterVertically,
 				) {
-					Row(
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(horizontal = 14.dp, vertical = 10.dp),
-						verticalAlignment = Alignment.CenterVertically,
-					) {
-						RadioButton(
-							selected = selected,
-							onClick = null,
-						)
-						Text(
-							text = stringResource(order.titleResId),
-							style = MaterialTheme.typography.bodyLarge,
-							fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-							color = if (selected) {
-								MaterialTheme.colorScheme.onPrimaryContainer
+					Checkbox(
+						checked = selected,
+						onCheckedChange = null,
+					)
+					if (option.iconResId != 0) {
+						Icon(
+							painter = painterResource(option.iconResId),
+							contentDescription = null,
+							tint = if (selected) {
+								MaterialTheme.colorScheme.primary
 							} else {
-								MaterialTheme.colorScheme.onSurface
+								MaterialTheme.colorScheme.onSurfaceVariant
 							},
-							modifier = Modifier.padding(start = 12.dp),
+							modifier = Modifier
+								.padding(start = 8.dp)
+								.size(18.dp),
 						)
 					}
+					Text(
+						text = label,
+						style = MaterialTheme.typography.bodyLarge,
+						color = if (selected) {
+							MaterialTheme.colorScheme.primary
+						} else {
+							MaterialTheme.colorScheme.onSurface
+						},
+						modifier = Modifier.padding(start = 10.dp),
+					)
 				}
 			}
 		}
 	}
 
 	@Composable
-	private fun DisplayTab() {
-		var mode by remember { mutableStateOf(viewModel.favoritesListMode) }
-		var isTitleOverCover by remember { mutableStateOf(viewModel.isTitleOverCover) }
-		var isGridSpacingIncreased by remember { mutableStateOf(viewModel.isGridSpacingIncreased) }
+	private fun SortTab(
+		vm: FavouritesListViewModel?,
+		currentSort: ListSortOrder?,
+	) {
+		if (vm == null) {
+			Text(
+				text = stringResource(R.string.sort_order),
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+				modifier = Modifier.padding(vertical = 12.dp),
+			)
+			return
+		}
+		val orders = remember { ListSortOrder.FAVORITES.sortedByOrdinal() }
+		Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+			orders.forEach { order ->
+				val selected = order == currentSort
+				Row(
+					modifier = Modifier
+						.fillMaxWidth()
+						.heightIn(min = 48.dp)
+						.clip(RoundedCornerShape(14.dp))
+						.clickable { vm.setSortOrder(order) }
+						.padding(horizontal = 4.dp),
+					verticalAlignment = Alignment.CenterVertically,
+				) {
+					RadioButton(
+						selected = selected,
+						onClick = null,
+					)
+					Text(
+						text = stringResource(order.titleResId),
+						style = MaterialTheme.typography.bodyLarge,
+						fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+						color = if (selected) {
+							MaterialTheme.colorScheme.primary
+						} else {
+							MaterialTheme.colorScheme.onSurface
+						},
+						modifier = Modifier.padding(start = 10.dp),
+					)
+				}
+			}
+		}
+	}
+
+	@Composable
+	private fun DisplayTab(vm: FavouritesListViewModel?) {
+		val scope = rememberCoroutineScope()
+		var mode by remember { mutableStateOf(settings.favoritesListMode) }
+		var isTitleOverCover by remember { mutableStateOf(settings.isTitleOverCover) }
+		var isGridSpacingIncreased by remember { mutableStateOf(settings.isGridSpacingIncreased) }
 		val gridWidth = remember { GridColumns.referenceWidth(resources) }
 		val maxColumns = remember { GridColumns.maxColumns(resources, gridWidth) }
 		var columns by remember {
-			mutableIntStateOf(GridColumns.columnsFor(resources, gridWidth, viewModel.gridSize / 100f))
+			mutableIntStateOf(GridColumns.columnsFor(resources, gridWidth, settings.gridSize / 100f))
 		}
 
 		SettingsGroup(title = stringResource(R.string.list_mode)) {
@@ -353,7 +401,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					onSelected = { index ->
 						val value = LIST_MODES[index].first
 						mode = value
-						viewModel.favoritesListMode = value
+						settings.favoritesListMode = value
 					},
 				)
 			}
@@ -376,7 +424,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 						val count = maxColumns + 1 - position
 						if (count != columns) {
 							columns = count
-							viewModel.gridSize = GridColumns.gridSizeFor(resources, gridWidth, count)
+							settings.gridSize = GridColumns.gridSizeFor(resources, gridWidth, count)
 						}
 					},
 					icon = R.drawable.ic_grid,
@@ -390,7 +438,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					checked = isTitleOverCover,
 					onCheckedChange = {
 						isTitleOverCover = it
-						viewModel.isTitleOverCover = it
+						settings.isTitleOverCover = it
 					},
 					icon = R.drawable.ic_title,
 					shape = pos.shape,
@@ -403,7 +451,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					checked = isGridSpacingIncreased,
 					onCheckedChange = {
 						isGridSpacingIncreased = it
-						viewModel.isGridSpacingIncreased = it
+						settings.isGridSpacingIncreased = it
 					},
 					icon = R.drawable.ic_images,
 					shape = pos.shape,
@@ -497,7 +545,19 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					TextButton(
 						enabled = newTitle.isNotBlank(),
 						onClick = {
-							viewModel.createCategory(newTitle)
+							val trimmed = newTitle.trim()
+							if (vm != null) {
+								vm.createCategory(trimmed)
+							} else {
+								scope.launch {
+									favouritesRepository.createCategory(
+										title = trimmed,
+										sortOrder = ListSortOrder.NEWEST,
+										isTrackerEnabled = true,
+										isVisibleOnShelf = true,
+									)
+								}
+							}
 							showNewCategoryDialog = false
 						},
 					) {

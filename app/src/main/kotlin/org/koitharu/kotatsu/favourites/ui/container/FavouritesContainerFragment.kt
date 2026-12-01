@@ -187,7 +187,13 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 	fun showFilterSortSheet(initialTab: Int = org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet.TAB_FILTER) {
 		when (val current = findCurrentFragment()) {
 			is org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment -> current.showFilterSortSheet(initialTab)
-			else -> router.showListConfigSheet(org.koitharu.kotatsu.list.ui.config.ListConfigSection.General)
+			else -> {
+				val tag = "FavouritesFilterSortSheet"
+				if (childFragmentManager.findFragmentByTag(tag) == null) {
+					org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet.newInstance(initialTab)
+						.show(childFragmentManager, tag)
+				}
+			}
 		}
 	}
 

@@ -18,13 +18,10 @@ class MangaListMenuProvider(
 ) : MenuProvider {
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-		menuInflater.inflate(R.menu.opt_list, menu)
 		if (fragment is FavouritesListFragment) {
-			menu.findItem(R.id.action_list_mode)?.apply {
-				setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-				setIcon(R.drawable.ic_filter_menu)
-			}
+			return
 		}
+		menuInflater.inflate(R.menu.opt_list, menu)
 	}
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {

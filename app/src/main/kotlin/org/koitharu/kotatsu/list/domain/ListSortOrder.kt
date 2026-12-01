@@ -22,6 +22,8 @@ enum class ListSortOrder(
 	LONG_AGO_READ(R.string.long_ago_read),
 	UPDATED(R.string.updated),
 	TOTAL_CHAPTERS(R.string.total_chapters),
+	REMAINING_CHAPTERS(R.string.remaining_chapters),
+	TRACKING_STATUS(R.string.tracking_status),
 	;
 
 	fun isGroupingSupported() = this == LAST_READ || this == NEWEST || this == PROGRESS
@@ -53,6 +55,8 @@ enum class ListSortOrder(
 			LONG_AGO_READ,
 			UPDATED,
 			TOTAL_CHAPTERS,
+			REMAINING_CHAPTERS,
+			TRACKING_STATUS,
 		)
 		val SUGGESTIONS: Set<ListSortOrder> = EnumSet.of(RELEVANCE)
 
