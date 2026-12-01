@@ -115,10 +115,21 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	@OptIn(ExperimentalMaterial3Api::class)
 	@Composable
 	private fun SheetContent(initialTab: Int) {
-		var selectedTab by remember { mutableIntStateOf(initialTab) }
 		val vm = listViewModel
-		val appliedFilters = vm?.appliedFilterOptions?.collectAsState()?.value ?: emptySet()
-		val currentSort = vm?.sortOrder?.collectAsState()?.value
+		if (vm == null) {
+			Column(
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = SheetContentPadding)
+					.padding(top = 12.dp, bottom = 16.dp),
+			) {
+				DisplayTab(vm = null)
+			}
+			return
+		}
+		var selectedTab by remember { mutableIntStateOf(initialTab) }
+		val appliedFilters = vm.appliedFilterOptions.collectAsState().value
+		val currentSort = vm.sortOrder.collectAsState().value
 
 		Column(modifier = Modifier.fillMaxWidth()) {
 			PrimaryTabRow(
