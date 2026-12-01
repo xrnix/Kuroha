@@ -185,8 +185,10 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 	}
 
 	fun showFilterSortSheet(initialTab: Int = org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet.TAB_FILTER) {
-		(findCurrentFragment() as? org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment)
-			?.showFilterSortSheet(initialTab)
+		when (val current = findCurrentFragment()) {
+			is org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment -> current.showFilterSortSheet(initialTab)
+			else -> router.showListConfigSheet(org.koitharu.kotatsu.list.ui.config.ListConfigSection.General)
+		}
 	}
 
 	private fun findCurrentFragment(): Fragment? {
