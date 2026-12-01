@@ -45,6 +45,8 @@ class FavouritesListFragment : MangaListFragment() {
 			.show(childFragmentManager, TAG_FILTER_SORT_SHEET)
 	}
 
+	internal fun getListViewModel(): FavouritesListViewModel = viewModel
+
 	override fun onCreateActionMode(
 		controller: ListSelectionController,
 		menuInflater: MenuInflater,

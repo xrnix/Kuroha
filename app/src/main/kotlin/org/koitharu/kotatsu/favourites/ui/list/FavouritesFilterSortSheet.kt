@@ -84,7 +84,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	lateinit var favouritesRepository: FavouritesRepository
 
 	private val listViewModel: FavouritesListViewModel?
-		get() = (parentFragment as? FavouritesListFragment)?.viewModel
+		get() = (parentFragment as? FavouritesListFragment)?.getListViewModel()
 
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
