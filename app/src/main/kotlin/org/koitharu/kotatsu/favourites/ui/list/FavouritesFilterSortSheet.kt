@@ -373,10 +373,34 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
 			modifier = Modifier.padding(bottom = 8.dp),
 		)
-		val orders = remember { ListSortOrder.FAVORITES.sortedByOrdinal() }
+
+		data class SortGroup(
+			val labelRes: Int,
+			val primary: ListSortOrder,
+			val reverse: ListSortOrder? = null,
+			val primaryDir: String = "",
+			val reverseDir: String = "",
+		)
+
+		val groups = remember {
+			listOf(
+				SortGroup(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A"),
+				SortGroup(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "Newest", "Oldest"),
+				SortGroup(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "Recent", "Oldest"),
+				SortGroup(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "Most", "Fewest"),
+				SortGroup(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "Most", "Fewest"),
+				SortGroup(R.string.tracking_status, ListSortOrder.TRACKING_STATUS),
+				SortGroup(R.string.by_rating, ListSortOrder.RATING),
+				SortGroup(R.string.new_chapters, ListSortOrder.NEW_CHAPTERS),
+				SortGroup(R.string.updated, ListSortOrder.UPDATED),
+			)
+		}
+
 		Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-			orders.forEach { order ->
-				val selected = order == currentSort
+			groups.forEach { group ->
+				val isPrimary = currentSort == group.primary
+				val isReverse = group.reverse != null && currentSort == group.reverse
+				val selected = isPrimary || isReverse
 				Surface(
 					color = if (selected) {
 						MaterialTheme.colorScheme.primaryContainer
@@ -387,30 +411,55 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					modifier = Modifier
 						.fillMaxWidth()
 						.clip(RoundedCornerShape(16.dp))
-						.clickable { vm.setSortOrder(order) },
+						.clickable {
+							val next = when {
+								!selected -> group.primary
+								group.reverse == null -> group.primary
+								isPrimary -> group.reverse
+								else -> group.primary
+							}
+							vm.setSortOrder(next)
+						},
 				) {
 					Row(
 						modifier = Modifier
 							.fillMaxWidth()
 							.heightIn(min = 48.dp)
-							.padding(horizontal = 10.dp),
+							.padding(horizontal = 12.dp),
 						verticalAlignment = Alignment.CenterVertically,
+						horizontalArrangement = Arrangement.SpaceBetween,
 					) {
-						RadioButton(
-							selected = selected,
-							onClick = null,
-						)
-						Text(
-							text = stringResource(order.titleResId),
-							style = MaterialTheme.typography.bodyLarge,
-							fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-							color = if (selected) {
-								MaterialTheme.colorScheme.onPrimaryContainer
-							} else {
-								MaterialTheme.colorScheme.onSurface
-							},
-							modifier = Modifier.padding(start = 10.dp),
-						)
+						Row(verticalAlignment = Alignment.CenterVertically) {
+							RadioButton(
+								selected = selected,
+								onClick = null,
+							)
+							Text(
+								text = stringResource(group.labelRes),
+								style = MaterialTheme.typography.bodyLarge,
+								fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+								color = if (selected) {
+									MaterialTheme.colorScheme.onPrimaryContainer
+								} else {
+									MaterialTheme.colorScheme.onSurface
+								},
+								modifier = Modifier.padding(start = 10.dp),
+							)
+						}
+						if (selected && group.reverse != null) {
+							Surface(
+								color = MaterialTheme.colorScheme.primary,
+								shape = RoundedCornerShape(50),
+							) {
+								Text(
+									text = if (isReverse) group.reverseDir else group.primaryDir,
+									style = MaterialTheme.typography.labelMedium,
+									fontWeight = FontWeight.SemiBold,
+									color = MaterialTheme.colorScheme.onPrimary,
+									modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+								)
+							}
+						}
 					}
 				}
 			}

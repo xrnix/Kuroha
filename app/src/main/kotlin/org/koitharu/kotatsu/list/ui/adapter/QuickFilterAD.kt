@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -88,13 +88,21 @@ fun quickFilterAD(
 						)
 					}
 				}
-				items(
+				itemsIndexed(
 					items = currentItems,
-					key = { chip ->
-						(chip.data as? ListFilterOption)?.let { "${it.groupKey}:${it.titleResId}:${it.titleText}" }
-							?: chip.hashCode()
+					key = { index, chip ->
+						val optKey = when (val opt = chip.data as? ListFilterOption) {
+							is ListFilterOption.Source -> "source:${opt.mangaSource.name}"
+							is ListFilterOption.Tag -> "tag:${opt.tagId}"
+							is ListFilterOption.TagTitle -> "tag_title:${opt.titleText}"
+							is ListFilterOption.ContentType -> "type:${opt.contentType.name}"
+							is ListFilterOption.TrackingStatus -> "tracking:${opt.status.name}"
+							null -> "chip:${chip.hashCode()}"
+							else -> "${opt.groupKey}:${opt.titleResId}:${opt.titleText}"
+						}
+						"$index:$optKey"
 					},
-				) { chip ->
+				) { _, chip ->
 					val label = chip.title?.toString()
 						?: chip.titleResId.takeIf { it != 0 }?.let { stringResource(it) }
 						?: ""

@@ -48,22 +48,13 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 			return@buildList
 		}
 		add(ListFilterOption.All)
-		add(ListFilterOption.Downloaded)
 		add(ListFilterOption.Macro.UNREAD)
+		add(ListFilterOption.Downloaded)
 		if (settings.isTrackerEnabled) {
 			add(ListFilterOption.Macro.NEW_CHAPTERS)
 		}
 		add(ListFilterOption.Macro.ONGOING)
 		add(ListFilterOption.Macro.COMPLETED)
-		add(ListFilterOption.ContentType(ContentType.MANGA))
-		add(ListFilterOption.ContentType(ContentType.MANHWA))
-		add(ListFilterOption.ContentType(ContentType.MANHUA))
-		repository.findPopularTagTitles(categoryId, 3).mapTo(this) {
-			ListFilterOption.TagTitle(it)
-		}
-		repository.findPopularSources(categoryId, 3).mapTo(this) {
-			ListFilterOption.Source(it)
-		}
 	}
 
 	@AssistedFactory
