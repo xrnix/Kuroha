@@ -19,7 +19,7 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 ) : MangaListQuickFilter(settings) {
 
 	override val isAlwaysShown: Boolean
-		get() = categoryId == ID_TRACKING
+		get() = true
 
 	init {
 		if (categoryId != ID_TRACKING) {
@@ -47,6 +47,7 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED))
 			return@buildList
 		}
+		add(ListFilterOption.All)
 		add(ListFilterOption.Downloaded)
 		add(ListFilterOption.Macro.UNREAD)
 		if (settings.isTrackerEnabled) {

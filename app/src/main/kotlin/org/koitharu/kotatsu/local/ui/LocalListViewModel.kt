@@ -114,10 +114,15 @@ class LocalListViewModel @Inject constructor(
 	}
 
 	override fun toggleFilterOption(option: ListFilterOption) {
-		if (option is ListFilterOption.Tag) {
-			val tag = option.tag
-			val isSelected = tag in filterCoordinator.snapshot().listFilter.tags
-			filterCoordinator.toggleTag(option.tag, !isSelected)
+		when (option) {
+			is ListFilterOption.All -> clearFilter()
+			is ListFilterOption.Tag -> {
+				val tag = option.tag
+				val isSelected = tag in filterCoordinator.snapshot().listFilter.tags
+				filterCoordinator.toggleTag(option.tag, !isSelected)
+			}
+
+			else -> Unit
 		}
 	}
 
@@ -161,15 +166,16 @@ class LocalListViewModel @Inject constructor(
 	private suspend fun createFilterHeader(maxCount: Int): QuickFilter? {
 		val appliedTags = filterCoordinator.snapshot().listFilter.tags
 		val availableTags = repository.getFilterOptions().availableTags
-		if (appliedTags.isEmpty() && availableTags.size < 3) {
+		if (appliedTags.isEmpty() && availableTags.isEmpty()) {
 			return null
 		}
-		val result = ArrayList<ChipsView.ChipModel>(minOf(availableTags.size, maxCount))
+		val result = ArrayList<ChipsView.ChipModel>(minOf(availableTags.size, maxCount) + 1)
+		result.add(ListFilterOption.All.toChipModel(isChecked = appliedTags.isEmpty()))
 		appliedTags.mapTo(result) { tag ->
 			ListFilterOption.Tag(tag).toChipModel(isChecked = true)
 		}
 		for (tag in availableTags) {
-			if (result.size >= maxCount) {
+			if (result.size >= maxCount + 1) {
 				break
 			}
 			if (tag in appliedTags) {
