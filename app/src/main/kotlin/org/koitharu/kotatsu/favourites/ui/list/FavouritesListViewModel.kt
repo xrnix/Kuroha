@@ -26,6 +26,7 @@ import org.koitharu.kotatsu.core.util.ext.call
 import org.koitharu.kotatsu.core.util.ext.flattenLatest
 import org.koitharu.kotatsu.favourites.domain.FavoritesListQuickFilter
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
 import org.koitharu.kotatsu.history.domain.MarkAsReadUseCase
 import org.koitharu.kotatsu.list.domain.ListFilterOption
@@ -98,7 +99,7 @@ class FavouritesListViewModel @Inject constructor(
 	override val listMode = appSettings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.favoritesListMode)
 
-	val sortOrder: StateFlow<ListSortOrder?> = if (categoryId == NO_ID) {
+	val sortOrder: StateFlow<ListSortOrder?> = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		appSettings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) {
 			allFavoritesSortOrder
 		}
@@ -130,7 +131,21 @@ class FavouritesListViewModel @Inject constructor(
 	override fun setFilterOption(option: ListFilterOption, isApplied: Boolean) =
 		quickFilter.setFilterOption(option, isApplied)
 
-	override fun toggleFilterOption(option: ListFilterOption) = quickFilter.toggleFilterOption(option)
+	override fun toggleFilterOption(option: ListFilterOption) {
+		when {
+			option is ListFilterOption.All -> quickFilter.clearFilter()
+			categoryId == ID_TRACKING && option is ListFilterOption.TrackingStatus -> {
+				if (option in quickFilter.appliedOptions.value) {
+					quickFilter.clearFilter()
+				} else {
+					quickFilter.clearFilter()
+					quickFilter.setFilterOption(option, true)
+				}
+			}
+
+			else -> quickFilter.toggleFilterOption(option)
+		}
+	}
 
 	override fun clearFilter() {
 		screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
@@ -166,7 +181,7 @@ class FavouritesListViewModel @Inject constructor(
 	}
 
 	fun setSortOrder(order: ListSortOrder) {
-		if (categoryId == NO_ID) {
+		if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 			appSettings.allFavoritesSortOrder = order
 			return
 		}
@@ -212,7 +227,7 @@ class FavouritesListViewModel @Inject constructor(
 		return result
 	}
 
-	private fun observeFavorites() = if (categoryId == NO_ID) {
+	private fun observeFavorites() = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		combine(
 			sortOrder.filterNotNull(),
 			quickFilter.appliedOptions.combineWithSettings(),
@@ -220,7 +235,7 @@ class FavouritesListViewModel @Inject constructor(
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { order, filters, limit, searchQuery ->
 			isPaginationReady.set(false)
-			repository.observeAll(order, filters, limit, searchQuery)
+			repository.observeAll(categoryId, order, filters, limit, searchQuery)
 		}.flattenLatest()
 	} else {
 		combine(
@@ -243,10 +258,10 @@ class FavouritesListViewModel @Inject constructor(
 		EmptyState(
 			icon = R.drawable.ic_empty_favourites,
 			textPrimary = R.string.text_empty_holder_primary,
-			textSecondary = if (categoryId == NO_ID) {
-				R.string.you_have_not_favourites_yet
-			} else {
-				R.string.favourites_category_empty
+			textSecondary = when (categoryId) {
+				NO_ID -> R.string.you_have_not_favourites_yet
+				ID_TRACKING -> R.string.scrobbling_empty_hint
+				else -> R.string.favourites_category_empty
 			},
 			actionStringRes = 0,
 		)

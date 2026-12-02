@@ -23,7 +23,6 @@ import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.favourites.domain.model.Cover
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.AllCategoriesListModel
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.CategoryListModel
-import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingState
@@ -38,13 +37,6 @@ class FavouritesCategoriesViewModel @Inject constructor(
 	private var commitJob: Job? = null
 	private val isActionsEnabled = MutableStateFlow(true)
 
-	val isTrackerSectionVisible: Boolean
-		get() = settings.isTrackerEnabled && AppSettings.TRACK_FAVOURITES in settings.trackSources
-
-	val defaultCategoryId = settings.observeAsFlow(AppSettings.KEY_DEFAULT_FAVOURITE_CATEGORY) {
-		defaultFavouriteCategoryId
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.defaultFavouriteCategoryId)
-
 	val content = combine(
 		repository.observeCategoriesWithCovers(),
 		observeAllCategories(),
@@ -57,69 +49,7 @@ class FavouritesCategoriesViewModel @Inject constructor(
 
 	fun deleteCategories(ids: Set<Long>) {
 		launchJob(Dispatchers.Default) {
-			if (repository.defaultCategoryId in ids) {
-				repository.defaultCategoryId = 0L
-			}
 			repository.removeCategories(ids)
-		}
-	}
-
-	fun deleteCategory(id: Long) = deleteCategories(setOf(id))
-
-	fun setDefaultCategory(id: Long) {
-		repository.defaultCategoryId = if (repository.defaultCategoryId == id) 0L else id
-	}
-
-	fun createCategory(
-		title: String,
-		sortOrder: ListSortOrder,
-		isTrackerEnabled: Boolean,
-		isVisibleInLibrary: Boolean,
-	) {
-		val trimmed = title.trim()
-		if (trimmed.isEmpty()) return
-		launchJob(Dispatchers.Default) {
-			repository.createCategory(
-				title = trimmed,
-				sortOrder = sortOrder,
-				isTrackerEnabled = isTrackerEnabled,
-				isVisibleOnShelf = isVisibleInLibrary,
-			)
-		}
-	}
-
-	fun updateCategory(
-		id: Long,
-		title: String,
-		sortOrder: ListSortOrder,
-		isTrackerEnabled: Boolean,
-		isVisibleInLibrary: Boolean,
-	) {
-		val trimmed = title.trim()
-		if (trimmed.isEmpty()) return
-		launchJob(Dispatchers.Default) {
-			repository.updateCategory(
-				id = id,
-				title = trimmed,
-				sortOrder = sortOrder,
-				isTrackerEnabled = isTrackerEnabled,
-				isVisibleOnShelf = isVisibleInLibrary,
-			)
-		}
-	}
-
-	fun moveCategory(id: Long, delta: Int) {
-		val currentIds = content.value
-			.filterIsInstance<CategoryListModel>()
-			.map { it.category.id }
-			.toMutableList()
-		val index = currentIds.indexOf(id)
-		val target = index + delta
-		if (index < 0 || target !in currentIds.indices) return
-		currentIds.removeAt(index)
-		currentIds.add(target, id)
-		launchJob(Dispatchers.Default) {
-			repository.reorderCategories(currentIds)
 		}
 	}
 

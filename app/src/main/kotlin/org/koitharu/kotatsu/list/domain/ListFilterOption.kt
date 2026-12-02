@@ -30,6 +30,21 @@ sealed interface ListFilterOption {
 
 	fun getIconData(): Any? = null
 
+	data object All : ListFilterOption {
+
+		override val titleResId: Int
+			get() = R.string.download_filter_all
+
+		override val iconResId: Int
+			get() = 0
+
+		override val titleText: CharSequence?
+			get() = null
+
+		override val groupKey: String
+			get() = "_all"
+	}
+
 	data object Downloaded : ListFilterOption {
 
 		override val titleResId: Int

@@ -17,10 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -97,7 +95,6 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 		) {
 			val categories = content.filterIsInstance<MangaCategoryItem>()
 			categories.forEachIndexed { index, item -> CategoryRow(item, index, categories.size) }
-			InlineCreateCategoryRow()
 			QuickAddNote()
 			content.forEach { model ->
 				when (model) {
@@ -155,46 +152,6 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 			)
 			if (isTracked) RowIcon(R.drawable.ic_notification)
 			if (isHidden) RowIcon(R.drawable.ic_eye_off)
-		}
-	}
-
-	@Composable
-	private fun InlineCreateCategoryRow() {
-		var isExpanded by remember { mutableStateOf(false) }
-		var title by remember { mutableStateOf("") }
-		Spacer(Modifier.height(8.dp))
-		if (!isExpanded) {
-			ExpressivePillButton(
-				text = stringResource(R.string.create_category),
-				icon = painterResource(R.drawable.ic_add),
-				primary = false,
-				onClick = { isExpanded = true },
-			)
-		} else {
-			Row(
-				modifier = Modifier.fillMaxWidth(),
-				verticalAlignment = Alignment.CenterVertically,
-			) {
-				OutlinedTextField(
-					value = title,
-					onValueChange = { title = it },
-					label = { Text(stringResource(R.string.create_category)) },
-					singleLine = true,
-					shape = RoundedCornerShape(16.dp),
-					modifier = Modifier.weight(1f),
-				)
-				Spacer(Modifier.width(8.dp))
-				TextButton(
-					enabled = title.isNotBlank(),
-					onClick = {
-						viewModel.createAndAddCategory(title)
-						title = ""
-						isExpanded = false
-					},
-				) {
-					Text(stringResource(R.string.save))
-				}
-			}
 		}
 	}
 

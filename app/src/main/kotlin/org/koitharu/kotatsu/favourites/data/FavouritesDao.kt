@@ -113,10 +113,10 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			.where("deleted_at = 0")
 			.let { if (searchQuery.isEmpty()) it else it.where(searchCondition(searchQuery)) }
 			.where(
-				if (categoryId != 0L) {
-					"category_id = $categoryId"
-				} else {
-					"(SELECT show_in_lib FROM favourite_categories WHERE favourite_categories.category_id = favourites.category_id) = 1"
+				when (categoryId) {
+					0L -> "(SELECT show_in_lib FROM favourite_categories WHERE favourite_categories.category_id = favourites.category_id) = 1"
+					-4L -> "EXISTS(SELECT 1 FROM scrobblings WHERE scrobblings.manga_id = favourites.manga_id)"
+					else -> "category_id = $categoryId"
 				},
 			)
 			.filters(filterOptions)

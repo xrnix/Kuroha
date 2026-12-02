@@ -1,25 +1,105 @@
 package org.koitharu.kotatsu.list.ui.adapter
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegateViewBinding
 import org.koitharu.kotatsu.core.ui.widgets.ChipsView
+import org.koitharu.kotatsu.core.util.ext.HapticEffect
+import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.databinding.ItemQuickFilterBinding
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.QuickFilter
+import org.koitharu.kotatsu.settings.compose.KurohaTheme
 
 fun quickFilterAD(
 	listener: QuickFilterClickListener,
 ) = adapterDelegateViewBinding<QuickFilter, ListModel, ItemQuickFilterBinding>(
-	{ layoutInflater, parent -> ItemQuickFilterBinding.inflate(layoutInflater, parent, false) }
+	{ layoutInflater, parent -> ItemQuickFilterBinding.inflate(layoutInflater, parent, false) },
 ) {
+	var currentItems by mutableStateOf<List<ChipsView.ChipModel>>(emptyList())
 
-	binding.chipsTags.onChipClickListener = ChipsView.OnChipClickListener { chip, data ->
-		if (data is ListFilterOption) {
-			listener.onFilterOptionClick(data)
+	binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+	binding.composeView.setContent {
+		KurohaTheme {
+			val colors = MaterialTheme.colorScheme
+			val haptic = rememberHapticEffect()
+			LazyRow(
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+				contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(bottom = 2.dp),
+			) {
+				items(
+					items = currentItems,
+					key = { chip ->
+						(chip.data as? ListFilterOption)?.let { "${it.groupKey}:${it.titleResId}:${it.titleText}" }
+							?: chip.hashCode()
+					},
+				) { chip ->
+					val label = chip.title?.toString()
+						?: chip.titleResId.takeIf { it != 0 }?.let { stringResource(it) }
+						?: ""
+					FilterChip(
+						selected = chip.isChecked,
+						onClick = {
+							haptic(HapticEffect.CONFIRM)
+							(chip.data as? ListFilterOption)?.let(listener::onFilterOptionClick)
+						},
+						label = {
+							Text(
+								text = if (chip.counter > 0) "$label (${chip.counter})" else label,
+								fontWeight = if (chip.isChecked) FontWeight.SemiBold else FontWeight.Normal,
+							)
+						},
+						leadingIcon = if (chip.icon != 0) {
+							{
+								Icon(
+									painter = painterResource(chip.icon),
+									contentDescription = null,
+									modifier = Modifier.size(18.dp),
+								)
+							}
+						} else {
+							null
+						},
+						shape = RoundedCornerShape(50),
+						colors = FilterChipDefaults.filterChipColors(
+							containerColor = colors.surfaceContainer,
+							labelColor = colors.onSurfaceVariant,
+							selectedContainerColor = colors.primary,
+							selectedLabelColor = colors.onPrimary,
+							selectedLeadingIconColor = colors.onPrimary,
+						),
+						border = null,
+					)
+				}
+			}
 		}
 	}
 
 	bind {
-		binding.chipsTags.setChips(item.items)
+		currentItems = item.items
 	}
 }

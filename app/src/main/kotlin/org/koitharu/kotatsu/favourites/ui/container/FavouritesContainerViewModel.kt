@@ -44,11 +44,12 @@ class FavouritesContainerViewModel @Inject constructor(
 	val isEmpty = kotlinx.coroutines.flow.MutableStateFlow(false)
 
 	private fun List<FavouriteCategory>.toUi(showAll: Boolean): List<FavouriteTabModel> {
-		val result = ArrayList<FavouriteTabModel>(size + 3)
+		val result = ArrayList<FavouriteTabModel>(size + 4)
 		if (showAll) {
 			result.add(FavouriteTabModel(NO_ID, null))
 		}
 		mapTo(result) { FavouriteTabModel(it.id, it.title) }
+		result.add(FavouriteTabModel(ID_TRACKING, null))
 		result.add(FavouriteTabModel(ID_LOCAL, null))
 		result.add(FavouriteTabModel(ID_BOOKMARKS, null))
 		return result
@@ -57,6 +58,7 @@ class FavouritesContainerViewModel @Inject constructor(
 	companion object {
 		const val ID_LOCAL = -2L
 		const val ID_BOOKMARKS = -3L
+		const val ID_TRACKING = -4L
 	}
 
 	fun hide(categoryId: Long) {

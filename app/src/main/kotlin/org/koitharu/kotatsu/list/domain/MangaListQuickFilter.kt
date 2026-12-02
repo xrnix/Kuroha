@@ -47,14 +47,22 @@ abstract class MangaListQuickFilter(
 		appliedFilter.value = emptySet()
 	}
 
+	protected open val isAlwaysShown: Boolean
+		get() = false
+
+	protected open fun isOptionChecked(
+		option: ListFilterOption,
+		selectedOptions: Set<ListFilterOption>,
+	): Boolean = option in selectedOptions
+
 	suspend fun filterItem(
 		selectedOptions: Set<ListFilterOption>,
 	): QuickFilter? {
-		if (!settings.isQuickFilterEnabled) {
+		if (!isAlwaysShown && !settings.isQuickFilterEnabled) {
 			return null
 		}
 		val availableOptions = availableFilterOptions.getOrNull()?.map { option ->
-			option.toChipModel(isChecked = option in selectedOptions)
+			option.toChipModel(isChecked = isOptionChecked(option, selectedOptions))
 		}.orEmpty()
 		return if (availableOptions.isNotEmpty()) {
 			QuickFilter(availableOptions)

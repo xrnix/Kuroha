@@ -41,6 +41,7 @@ class FavouritesContainerAdapter(fragment: Fragment) : FragmentStateAdapter(frag
 		return when (item.id) {
 			FavouritesContainerViewModel.ID_LOCAL -> LocalListFragment()
 			FavouritesContainerViewModel.ID_BOOKMARKS -> AllBookmarksFragment()
+			FavouritesContainerViewModel.ID_TRACKING -> FavouritesListFragment.newInstance(FavouritesContainerViewModel.ID_TRACKING)
 			else -> FavouritesListFragment.newInstance(item.id)
 		}
 	}
