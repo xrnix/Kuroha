@@ -36,14 +36,14 @@ class FavouritesListFragment : MangaListFragment() {
 	override fun onEmptyActionClick() = viewModel.clearFilter()
 
 	override fun onFilterClick(view: View?) {
-		showFilterSortSheet(FavouritesFilterSortSheet.TAB_FILTER)
+		showFilterSortSheet(FavouritesFilterSortSheet.TAB_SORT)
 	}
 
 	override fun onSortChipClick() {
 		showFilterSortSheet(FavouritesFilterSortSheet.TAB_SORT)
 	}
 
-	fun showFilterSortSheet(initialTab: Int = FavouritesFilterSortSheet.TAB_FILTER) {
+	fun showFilterSortSheet(initialTab: Int = FavouritesFilterSortSheet.TAB_SORT) {
 		if (childFragmentManager.findFragmentByTag(TAG_FILTER_SORT_SHEET) != null) return
 		FavouritesFilterSortSheet.newInstance(initialTab)
 			.show(childFragmentManager, TAG_FILTER_SORT_SHEET)

@@ -94,7 +94,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
-		val initialTab = arguments?.getInt(ARG_INITIAL_TAB, TAB_FILTER) ?: TAB_FILTER
+		val initialTab = arguments?.getInt(ARG_INITIAL_TAB, TAB_SORT) ?: TAB_SORT
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
 			KurohaTheme {
@@ -138,6 +138,11 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
 			) {
 				Tab(
+					selected = selectedTab == TAB_SORT,
+					onClick = { selectedTab = TAB_SORT },
+					text = { Text(stringResource(R.string.sort)) },
+				)
+				Tab(
 					selected = selectedTab == TAB_FILTER,
 					onClick = { selectedTab = TAB_FILTER },
 					text = {
@@ -150,11 +155,6 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 							},
 						)
 					},
-				)
-				Tab(
-					selected = selectedTab == TAB_SORT,
-					onClick = { selectedTab = TAB_SORT },
-					text = { Text(stringResource(R.string.sort)) },
 				)
 				Tab(
 					selected = selectedTab == TAB_DISPLAY,
@@ -170,8 +170,8 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					.padding(top = 12.dp, bottom = 16.dp),
 			) {
 				when (selectedTab) {
-					TAB_FILTER -> FilterTab(vm = vm, appliedFilters = appliedFilters)
 					TAB_SORT -> SortTab(vm = vm, currentSort = currentSort)
+					TAB_FILTER -> FilterTab(vm = vm, appliedFilters = appliedFilters)
 					else -> DisplayTab(vm = vm)
 				}
 			}
@@ -243,45 +243,6 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			appliedFilters = appliedFilters,
 			onToggle = vm::toggleFilterOption,
 		)
-
-		Spacer(modifier = Modifier.height(10.dp))
-
-		FilterCheckSection(
-			title = stringResource(R.string.type),
-			options = listOf(
-				ListFilterOption.ContentType(ContentType.MANGA),
-				ListFilterOption.ContentType(ContentType.MANHWA),
-				ListFilterOption.ContentType(ContentType.MANHUA),
-			),
-			appliedFilters = appliedFilters,
-			onToggle = vm::toggleFilterOption,
-		)
-
-		val tagOptions = remember(availableOptions) {
-			availableOptions.filterIsInstance<ListFilterOption.TagTitle>()
-		}
-		if (tagOptions.isNotEmpty()) {
-			Spacer(modifier = Modifier.height(10.dp))
-			FilterCheckSection(
-				title = stringResource(R.string.tags),
-				options = tagOptions,
-				appliedFilters = appliedFilters,
-				onToggle = vm::toggleFilterOption,
-			)
-		}
-
-		val sourceOptions = remember(availableOptions) {
-			availableOptions.filterIsInstance<ListFilterOption.Source>()
-		}
-		if (sourceOptions.isNotEmpty()) {
-			Spacer(modifier = Modifier.height(10.dp))
-			FilterCheckSection(
-				title = stringResource(R.string.sources),
-				options = sourceOptions,
-				appliedFilters = appliedFilters,
-				onToggle = vm::toggleFilterOption,
-			)
-		}
 	}
 
 	@Composable
@@ -659,8 +620,8 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	}
 
 	companion object {
-		const val TAB_FILTER = 0
-		const val TAB_SORT = 1
+		const val TAB_SORT = 0
+		const val TAB_FILTER = 1
 		const val TAB_DISPLAY = 2
 		private const val ARG_INITIAL_TAB = "initial_tab"
 
@@ -670,7 +631,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			ListMode.GRID to R.string.grid,
 		)
 
-		fun newInstance(initialTab: Int = TAB_FILTER) = FavouritesFilterSortSheet().apply {
+		fun newInstance(initialTab: Int = TAB_SORT) = FavouritesFilterSortSheet().apply {
 			arguments = bundleOf(ARG_INITIAL_TAB to initialTab)
 		}
 	}

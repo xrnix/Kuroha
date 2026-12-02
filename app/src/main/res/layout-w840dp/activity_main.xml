@@ -115,7 +115,7 @@
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:visibility="gone"
-                    app:icon="@drawable/ic_filter_menu"
+                    app:icon="@drawable/ic_sort"
                     app:iconSize="24dp"
                     app:iconPadding="0dp"
                     app:iconGravity="textStart"

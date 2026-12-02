@@ -19,13 +19,7 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 ) : MangaListQuickFilter(settings) {
 
 	override val isAlwaysShown: Boolean
-		get() = true
-
-	init {
-		if (categoryId != ID_TRACKING) {
-			setFilterOption(ListFilterOption.Downloaded, !networkState.value)
-		}
-	}
+		get() = false
 
 	override fun isOptionChecked(
 		option: ListFilterOption,
