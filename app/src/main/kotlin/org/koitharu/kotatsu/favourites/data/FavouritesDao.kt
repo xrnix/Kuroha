@@ -18,14 +18,18 @@ import org.intellij.lang.annotations.Language
 import org.koitharu.kotatsu.core.db.MangaQueryBuilder
 import org.koitharu.kotatsu.core.db.sourceCondition
 import org.koitharu.kotatsu.core.db.TABLE_FAVOURITES
+import org.koitharu.kotatsu.core.db.entity.ChapterEntity
 import org.koitharu.kotatsu.core.db.entity.MangaWithTags
 import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
 import org.koitharu.kotatsu.favourites.domain.model.Cover
+import org.koitharu.kotatsu.history.data.HistoryEntity
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.search.domain.ScreenFilterLog
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_COMPLETED
+import org.koitharu.kotatsu.scrobbling.common.data.ScrobblingEntity
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
+import org.koitharu.kotatsu.tracker.data.TrackEntity
 
 @Dao
 abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
@@ -259,7 +263,15 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	abstract suspend fun upsert(entity: FavouriteEntity)
 
 	@Transaction
-	@RawQuery(observedEntities = [FavouriteEntity::class])
+	@RawQuery(
+		observedEntities = [
+			FavouriteEntity::class,
+			HistoryEntity::class,
+			TrackEntity::class,
+			ScrobblingEntity::class,
+			ChapterEntity::class,
+		],
+	)
 	protected abstract fun observeAllImpl(query: SupportSQLiteQuery): Flow<List<FavouriteManga>>
 
 	@RawQuery
@@ -299,7 +311,9 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
 		ListSortOrder.UPDATED -> "IFNULL((SELECT last_chapter_date FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
 		ListSortOrder.TOTAL_CHAPTERS -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) DESC"
+		ListSortOrder.TOTAL_CHAPTERS_ASC -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) ASC, manga.title ASC"
 		ListSortOrder.REMAINING_CHAPTERS -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) DESC"
+		ListSortOrder.REMAINING_CHAPTERS_ASC -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) ASC, manga.title ASC"
 		ListSortOrder.TRACKING_STATUS -> "CASE LOWER(IFNULL((SELECT status FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id LIMIT 1), '')) WHEN 'reading' THEN 1 WHEN 'current' THEN 1 WHEN 'watching' THEN 1 WHEN 'rereading' THEN 2 WHEN 'repeating' THEN 2 WHEN 'rewatching' THEN 2 WHEN 'plan_to_read' THEN 3 WHEN 'planned' THEN 3 WHEN 'planning' THEN 3 WHEN 'on_hold' THEN 4 WHEN 'paused' THEN 4 WHEN 'completed' THEN 5 WHEN 'dropped' THEN 6 ELSE 7 END ASC, manga.title ASC"
 
 		else -> throw IllegalArgumentException("Sort order $sortOrder is not supported")

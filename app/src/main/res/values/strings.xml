@@ -49,7 +49,13 @@
     <string name="by_rating">Rating</string>
     <string name="sort_order">Sorting order</string>
     <string name="remaining_chapters">Remaining chapters</string>
+    <string name="remaining_chapters_asc">Remaining chapters (fewest)</string>
+    <string name="total_chapters_asc">Total chapters (fewest)</string>
     <string name="tracking_status">Tracking status</string>
+    <string name="filter_and_sort">Filter &amp; sort</string>
+    <string name="sort_chip_label">Sort: %1$s</string>
+    <string name="sort_applies_all">Applies to All &amp; Tracking tabs</string>
+    <string name="sort_applies_category">Applies to this category</string>
     <string name="filter">Filter</string>
     <string name="sort">Sort</string>
     <string name="display">Display</string>

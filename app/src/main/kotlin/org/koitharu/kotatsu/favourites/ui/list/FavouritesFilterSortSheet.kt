@@ -61,6 +61,7 @@ import org.koitharu.kotatsu.core.util.ext.consume
 import org.koitharu.kotatsu.core.util.ext.sortedByOrdinal
 import org.koitharu.kotatsu.databinding.SheetListModeBinding
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.GridColumns
@@ -359,34 +360,58 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			)
 			return
 		}
+		val scopeLabelRes = if (vm.categoryId == FavouritesListFragment.NO_ID ||
+			vm.categoryId == FavouritesContainerViewModel.ID_TRACKING
+		) {
+			R.string.sort_applies_all
+		} else {
+			R.string.sort_applies_category
+		}
+		Text(
+			text = stringResource(scopeLabelRes),
+			style = MaterialTheme.typography.labelMedium,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+			modifier = Modifier.padding(bottom = 8.dp),
+		)
 		val orders = remember { ListSortOrder.FAVORITES.sortedByOrdinal() }
-		Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+		Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
 			orders.forEach { order ->
 				val selected = order == currentSort
-				Row(
+				Surface(
+					color = if (selected) {
+						MaterialTheme.colorScheme.primaryContainer
+					} else {
+						MaterialTheme.colorScheme.surfaceContainerLow
+					},
+					shape = RoundedCornerShape(16.dp),
 					modifier = Modifier
 						.fillMaxWidth()
-						.heightIn(min = 48.dp)
-						.clip(RoundedCornerShape(14.dp))
-						.clickable { vm.setSortOrder(order) }
-						.padding(horizontal = 4.dp),
-					verticalAlignment = Alignment.CenterVertically,
+						.clip(RoundedCornerShape(16.dp))
+						.clickable { vm.setSortOrder(order) },
 				) {
-					RadioButton(
-						selected = selected,
-						onClick = null,
-					)
-					Text(
-						text = stringResource(order.titleResId),
-						style = MaterialTheme.typography.bodyLarge,
-						fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-						color = if (selected) {
-							MaterialTheme.colorScheme.primary
-						} else {
-							MaterialTheme.colorScheme.onSurface
-						},
-						modifier = Modifier.padding(start = 10.dp),
-					)
+					Row(
+						modifier = Modifier
+							.fillMaxWidth()
+							.heightIn(min = 48.dp)
+							.padding(horizontal = 10.dp),
+						verticalAlignment = Alignment.CenterVertically,
+					) {
+						RadioButton(
+							selected = selected,
+							onClick = null,
+						)
+						Text(
+							text = stringResource(order.titleResId),
+							style = MaterialTheme.typography.bodyLarge,
+							fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+							color = if (selected) {
+								MaterialTheme.colorScheme.onPrimaryContainer
+							} else {
+								MaterialTheme.colorScheme.onSurface
+							},
+							modifier = Modifier.padding(start = 10.dp),
+						)
+					}
 				}
 			}
 		}

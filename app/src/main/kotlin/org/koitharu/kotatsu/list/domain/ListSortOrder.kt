@@ -22,7 +22,9 @@ enum class ListSortOrder(
 	LONG_AGO_READ(R.string.long_ago_read),
 	UPDATED(R.string.updated),
 	TOTAL_CHAPTERS(R.string.total_chapters),
+	TOTAL_CHAPTERS_ASC(R.string.total_chapters_asc),
 	REMAINING_CHAPTERS(R.string.remaining_chapters),
+	REMAINING_CHAPTERS_ASC(R.string.remaining_chapters_asc),
 	TRACKING_STATUS(R.string.tracking_status),
 	;
 
@@ -55,7 +57,9 @@ enum class ListSortOrder(
 			LONG_AGO_READ,
 			UPDATED,
 			TOTAL_CHAPTERS,
+			TOTAL_CHAPTERS_ASC,
 			REMAINING_CHAPTERS,
+			REMAINING_CHAPTERS_ASC,
 			TRACKING_STATUS,
 		)
 		val SUGGESTIONS: Set<ListSortOrder> = EnumSet.of(RELEVANCE)

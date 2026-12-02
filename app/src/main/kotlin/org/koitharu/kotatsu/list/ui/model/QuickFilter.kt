@@ -1,10 +1,12 @@
 package org.koitharu.kotatsu.list.ui.model
 
 import org.koitharu.kotatsu.core.ui.widgets.ChipsView
+import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.ListModelDiffCallback
 
 data class QuickFilter(
 	val items: List<ChipsView.ChipModel>,
+	val sortOrder: ListSortOrder? = null,
 ) : ListModel {
 
 	override fun areItemsTheSame(other: ListModel): Boolean = other is QuickFilter

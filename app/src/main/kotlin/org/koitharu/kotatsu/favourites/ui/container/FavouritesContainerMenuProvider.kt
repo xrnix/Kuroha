@@ -6,9 +6,11 @@ import android.view.MenuItem
 import androidx.core.view.MenuProvider
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.AppRouter
+import org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet
 
 class FavouritesContainerMenuProvider(
 	private val router: AppRouter,
+	private val fragment: FavouritesContainerFragment,
 ) : MenuProvider {
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
@@ -17,6 +19,10 @@ class FavouritesContainerMenuProvider(
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
 		when (menuItem.itemId) {
+			R.id.action_filter_sort -> {
+				fragment.showFilterSortSheet(FavouritesFilterSortSheet.TAB_SORT)
+			}
+
 			R.id.action_manage -> {
 				router.openFavoriteCategories()
 			}

@@ -23,11 +23,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegateViewBinding
+import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.ui.widgets.ChipsView
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.databinding.ItemQuickFilterBinding
 import org.koitharu.kotatsu.list.domain.ListFilterOption
+import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.QuickFilter
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
@@ -38,6 +40,7 @@ fun quickFilterAD(
 	{ layoutInflater, parent -> ItemQuickFilterBinding.inflate(layoutInflater, parent, false) },
 ) {
 	var currentItems by mutableStateOf<List<ChipsView.ChipModel>>(emptyList())
+	var currentSortOrder by mutableStateOf<ListSortOrder?>(null)
 
 	binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 	binding.composeView.setContent {
@@ -51,6 +54,40 @@ fun quickFilterAD(
 					.fillMaxWidth()
 					.padding(bottom = 2.dp),
 			) {
+				currentSortOrder?.let { sortOrder ->
+					item(key = "sort_order_chip") {
+						FilterChip(
+							selected = true,
+							onClick = {
+								haptic(HapticEffect.CONFIRM)
+								listener.onSortChipClick()
+							},
+							label = {
+								Text(
+									text = stringResource(
+										R.string.sort_chip_label,
+										stringResource(sortOrder.titleResId),
+									),
+									fontWeight = FontWeight.SemiBold,
+								)
+							},
+							leadingIcon = {
+								Icon(
+									painter = painterResource(R.drawable.ic_sort),
+									contentDescription = null,
+									modifier = Modifier.size(18.dp),
+								)
+							},
+							shape = RoundedCornerShape(50),
+							colors = FilterChipDefaults.filterChipColors(
+								selectedContainerColor = colors.secondaryContainer,
+								selectedLabelColor = colors.onSecondaryContainer,
+								selectedLeadingIconColor = colors.onSecondaryContainer,
+							),
+							border = null,
+						)
+					}
+				}
 				items(
 					items = currentItems,
 					key = { chip ->
@@ -101,5 +138,6 @@ fun quickFilterAD(
 
 	bind {
 		currentItems = item.items
+		currentSortOrder = item.sortOrder
 	}
 }

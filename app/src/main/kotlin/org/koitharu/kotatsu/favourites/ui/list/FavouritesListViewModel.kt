@@ -113,9 +113,10 @@ class FavouritesListViewModel @Inject constructor(
 		observeFavorites(),
 		quickFilter.appliedOptions,
 		observeListModeWithTriggers(),
+		sortOrder,
 		refreshTrigger,
-	) { list, filters, mode, _ ->
-		list.mapList(mode, filters)
+	) { list, filters, mode, order, _ ->
+		list.mapList(mode, filters, order)
 	}.distinctUntilChanged().onEach {
 		isPaginationReady.set(true)
 	}.catch {
@@ -209,7 +210,11 @@ class FavouritesListViewModel @Inject constructor(
 		}
 	}
 
-	private suspend fun List<Manga>.mapList(mode: ListMode, filters: Set<ListFilterOption>): List<ListModel> {
+	private suspend fun List<Manga>.mapList(
+		mode: ListMode,
+		filters: Set<ListFilterOption>,
+		order: ListSortOrder?,
+	): List<ListModel> {
 		if (isEmpty()) {
 			// A text filter counts as a filter: the "no favourites yet" copy would otherwise suggest the
 			// list is empty rather than that nothing matched.
@@ -217,12 +222,12 @@ class FavouritesListViewModel @Inject constructor(
 			return if (!hasFilters) {
 				listOf(getEmptyState(hasFilters = false))
 			} else {
-				listOfNotNull(quickFilter.filterItem(filters), getEmptyState(hasFilters = true))
+				listOfNotNull(quickFilter.filterItem(filters, order), getEmptyState(hasFilters = true))
 			}
 		}
 		val pinnedIds = repository.getPinnedIds(categoryId)
 		val result = ArrayList<ListModel>(size + 1)
-		quickFilter.filterItem(filters)?.let(result::add)
+		quickFilter.filterItem(filters, order)?.let(result::add)
 		mangaListMapper.toListModelList(result, this, mode, MangaListMapper.NO_FAVORITE, pinnedIds)
 		return result
 	}

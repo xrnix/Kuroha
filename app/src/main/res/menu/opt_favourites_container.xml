@@ -3,6 +3,11 @@
 	xmlns:android="http://schemas.android.com/apk/res/android">
 
 	<item
+		android:id="@+id/action_filter_sort"
+		android:orderInCategory="40"
+		android:title="@string/filter_and_sort" />
+
+	<item
 		android:id="@+id/action_manage"
 		android:orderInCategory="48"
 		android:title="@string/favourites_categories"

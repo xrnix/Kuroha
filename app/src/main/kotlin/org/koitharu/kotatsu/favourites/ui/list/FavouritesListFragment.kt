@@ -39,6 +39,10 @@ class FavouritesListFragment : MangaListFragment() {
 		showFilterSortSheet(FavouritesFilterSortSheet.TAB_FILTER)
 	}
 
+	override fun onSortChipClick() {
+		showFilterSortSheet(FavouritesFilterSortSheet.TAB_SORT)
+	}
+
 	fun showFilterSortSheet(initialTab: Int = FavouritesFilterSortSheet.TAB_FILTER) {
 		if (childFragmentManager.findFragmentByTag(TAG_FILTER_SORT_SHEET) != null) return
 		FavouritesFilterSortSheet.newInstance(initialTab)
