@@ -57,7 +57,6 @@ abstract class MangaListQuickFilter(
 
 	suspend fun filterItem(
 		selectedOptions: Set<ListFilterOption>,
-		sortOrder: ListSortOrder? = null,
 	): QuickFilter? {
 		if (!isAlwaysShown && !settings.isQuickFilterEnabled) {
 			return null
@@ -65,8 +64,8 @@ abstract class MangaListQuickFilter(
 		val availableOptions = availableFilterOptions.getOrNull()?.map { option ->
 			option.toChipModel(isChecked = isOptionChecked(option, selectedOptions))
 		}.orEmpty()
-		return if (availableOptions.isNotEmpty() || sortOrder != null) {
-			QuickFilter(availableOptions, sortOrder)
+		return if (availableOptions.isNotEmpty()) {
+			QuickFilter(availableOptions)
 		} else {
 			null
 		}
