@@ -19,8 +19,8 @@ class FavouritesContainerMenuProvider(
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
 		when (menuItem.itemId) {
-			R.id.action_filter_sort -> {
-				fragment.showFilterSortSheet(FavouritesFilterSortSheet.TAB_SORT)
+			R.id.action_display -> {
+				fragment.showFilterSortSheet(FavouritesFilterSortSheet.TAB_DISPLAY)
 			}
 
 			R.id.action_manage -> {

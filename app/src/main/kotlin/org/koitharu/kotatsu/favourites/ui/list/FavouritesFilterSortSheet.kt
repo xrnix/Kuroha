@@ -113,68 +113,16 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		return insets.consume(v, typeMask, bottom = true)
 	}
 
-	@OptIn(ExperimentalMaterial3Api::class)
 	@Composable
 	private fun SheetContent(initialTab: Int) {
 		val vm = listViewModel
-		if (vm == null) {
-			Column(
-				modifier = Modifier
-					.fillMaxWidth()
-					.padding(horizontal = SheetContentPadding)
-					.padding(top = 12.dp, bottom = 16.dp),
-			) {
-				DisplayTab(vm = null)
-			}
-			return
-		}
-		var selectedTab by remember { mutableIntStateOf(initialTab) }
-		val appliedFilters = vm.appliedFilterOptions.collectAsState().value
-		val currentSort = vm.sortOrder.collectAsState().value
-
-		Column(modifier = Modifier.fillMaxWidth()) {
-			PrimaryTabRow(
-				selectedTabIndex = selectedTab,
-				containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-			) {
-				Tab(
-					selected = selectedTab == TAB_SORT,
-					onClick = { selectedTab = TAB_SORT },
-					text = { Text(stringResource(R.string.sort)) },
-				)
-				Tab(
-					selected = selectedTab == TAB_FILTER,
-					onClick = { selectedTab = TAB_FILTER },
-					text = {
-						val count = appliedFilters.size
-						Text(
-							text = if (count > 0) {
-								"${stringResource(R.string.filter)} ($count)"
-							} else {
-								stringResource(R.string.filter)
-							},
-						)
-					},
-				)
-				Tab(
-					selected = selectedTab == TAB_DISPLAY,
-					onClick = { selectedTab = TAB_DISPLAY },
-					text = { Text(stringResource(R.string.display)) },
-				)
-			}
-
-			Column(
-				modifier = Modifier
-					.fillMaxWidth()
-					.padding(horizontal = SheetContentPadding)
-					.padding(top = 12.dp, bottom = 16.dp),
-			) {
-				when (selectedTab) {
-					TAB_SORT -> SortTab(vm = vm, currentSort = currentSort)
-					TAB_FILTER -> FilterTab(vm = vm, appliedFilters = appliedFilters)
-					else -> DisplayTab(vm = vm)
-				}
-			}
+		Column(
+			modifier = Modifier
+				.fillMaxWidth()
+				.padding(horizontal = SheetContentPadding)
+				.padding(top = 12.dp, bottom = 16.dp),
+		) {
+			DisplayTab(vm = vm)
 		}
 	}
 

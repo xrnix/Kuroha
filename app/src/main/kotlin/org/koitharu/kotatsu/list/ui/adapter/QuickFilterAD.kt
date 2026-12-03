@@ -40,7 +40,7 @@ fun quickFilterAD(
 	{ layoutInflater, parent -> ItemQuickFilterBinding.inflate(layoutInflater, parent, false) },
 ) {
 	var currentItems by mutableStateOf<List<ChipsView.ChipModel>>(emptyList())
-	var currentSortOrder by mutableStateOf<ListSortOrder?>(null)
+	var currentSortChips by mutableStateOf<List<QuickFilter.SortChipModel>>(emptyList())
 
 	binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 	binding.composeView.setContent {
@@ -54,39 +54,38 @@ fun quickFilterAD(
 					.fillMaxWidth()
 					.padding(bottom = 2.dp),
 			) {
-				currentSortOrder?.let { sortOrder ->
-					item(key = "sort_order_chip") {
-						FilterChip(
-							selected = true,
-							onClick = {
-								haptic(HapticEffect.CONFIRM)
-								listener.onSortChipClick()
-							},
-							label = {
-								Text(
-									text = stringResource(
-										R.string.sort_chip_label,
-										stringResource(sortOrder.titleResId),
-									),
-									fontWeight = FontWeight.SemiBold,
-								)
-							},
-							leadingIcon = {
-								Icon(
-									painter = painterResource(R.drawable.ic_sort),
-									contentDescription = null,
-									modifier = Modifier.size(18.dp),
-								)
-							},
-							shape = RoundedCornerShape(50),
-							colors = FilterChipDefaults.filterChipColors(
-								selectedContainerColor = colors.secondaryContainer,
-								selectedLabelColor = colors.onSecondaryContainer,
-								selectedLeadingIconColor = colors.onSecondaryContainer,
-							),
-							border = null,
-						)
+				itemsIndexed(
+					items = currentSortChips,
+					key = { index, chip -> "sort:$index:${chip.primary.name}" },
+				) { _, chip ->
+					val baseLabel = stringResource(chip.labelResId)
+					val label = when {
+						chip.isReverseSelected && chip.reverseDir.isNotEmpty() -> "$baseLabel · ${chip.reverseDir}"
+						chip.isPrimarySelected && chip.primaryDir.isNotEmpty() -> "$baseLabel · ${chip.primaryDir}"
+						else -> baseLabel
 					}
+					FilterChip(
+						selected = chip.isSelected,
+						onClick = {
+							haptic(HapticEffect.CONFIRM)
+							listener.onSortOptionClick(chip.nextOrder())
+						},
+						label = {
+							Text(
+								text = label,
+								fontWeight = if (chip.isSelected) FontWeight.SemiBold else FontWeight.Normal,
+							)
+						},
+						shape = RoundedCornerShape(50),
+						colors = FilterChipDefaults.filterChipColors(
+							containerColor = colors.surfaceContainer,
+							labelColor = colors.onSurfaceVariant,
+							selectedContainerColor = colors.primary,
+							selectedLabelColor = colors.onPrimary,
+							selectedLeadingIconColor = colors.onPrimary,
+						),
+						border = null,
+					)
 				}
 				itemsIndexed(
 					items = currentItems,
@@ -146,6 +145,6 @@ fun quickFilterAD(
 
 	bind {
 		currentItems = item.items
-		currentSortOrder = item.sortOrder
+		currentSortChips = item.sortChips
 	}
 }
