@@ -143,6 +143,21 @@ class FavouriteCategoriesActivity :
 		viewModel.setSpecialCategoryVisible(id, isChecked)
 	}
 
+	override fun onSpecialItemClick(id: Long, view: View) {
+		if (selectionController.onItemClick(id)) {
+			return
+		}
+		if (id == 0L) {
+			router.openFavorites()
+		} else {
+			viewModel.toggleSpecialCategoryVisible(id)
+		}
+	}
+
+	override fun onSpecialItemLongClick(id: Long, view: View): Boolean {
+		return selectionController.onItemLongClick(view, id)
+	}
+
 	override fun onDragHandleTouch(holder: RecyclerView.ViewHolder): Boolean {
 		reorderHelper.startDrag(holder)
 		return true

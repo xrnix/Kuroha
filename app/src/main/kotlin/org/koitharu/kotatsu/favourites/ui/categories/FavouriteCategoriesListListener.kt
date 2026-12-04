@@ -12,4 +12,8 @@ interface FavouriteCategoriesListListener : OnListItemClickListener<FavouriteCat
 	fun onEditClick(item: FavouriteCategory, view: View)
 
 	fun onShowAllClick(id: Long, isChecked: Boolean)
+
+	fun onSpecialItemClick(id: Long, view: View)
+
+	fun onSpecialItemLongClick(id: Long, view: View): Boolean
 }

@@ -12,6 +12,7 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.ui.list.decor.AbstractSelectionItemDecoration
 import org.koitharu.kotatsu.core.util.ext.getItem
 import org.koitharu.kotatsu.core.util.ext.getThemeColor
+import org.koitharu.kotatsu.favourites.ui.categories.adapter.AllCategoriesListModel
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.CategoryListModel
 import androidx.appcompat.R as appcompatR
 import com.google.android.material.R as materialR
@@ -36,8 +37,9 @@ class CategoriesSelectionDecoration(context: Context) : AbstractSelectionItemDec
 
 	override fun getItemId(parent: RecyclerView, child: View): Long {
 		val holder = parent.getChildViewHolder(child) ?: return RecyclerView.NO_ID
-		val item = holder.getItem(CategoryListModel::class.java) ?: return RecyclerView.NO_ID
-		return item.category.id
+		holder.getItem(CategoryListModel::class.java)?.let { return it.category.id }
+		holder.getItem(AllCategoriesListModel::class.java)?.let { return it.id }
+		return RecyclerView.NO_ID
 	}
 
 	override fun onDrawForeground(

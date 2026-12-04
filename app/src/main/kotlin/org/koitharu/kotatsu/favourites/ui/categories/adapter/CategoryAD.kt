@@ -63,15 +63,22 @@ fun allCategoriesAD(
 ) = adapterDelegateViewBinding<AllCategoriesListModel, ListModel, ItemCategoriesAllBinding>(
 	{ inflater, parent -> ItemCategoriesAllBinding.inflate(inflater, parent, false) },
 ) {
-	val eventListener = OnClickListener { v ->
-		if (v.id == R.id.imageView_visible) {
-			clickListener.onShowAllClick(item.id, !item.isVisible)
-		} else {
-			clickListener.onItemClick(null, v)
+	val eventListener = object : OnClickListener, OnLongClickListener {
+		override fun onClick(v: View) {
+			if (v.id == R.id.imageView_visible) {
+				clickListener.onShowAllClick(item.id, !item.isVisible)
+			} else {
+				clickListener.onSpecialItemClick(item.id, v)
+			}
+		}
+
+		override fun onLongClick(v: View): Boolean {
+			return clickListener.onSpecialItemLongClick(item.id, v)
 		}
 	}
 
 	itemView.setOnClickListener(eventListener)
+	itemView.setOnLongClickListener(eventListener)
 	binding.imageViewVisible.setOnClickListener(eventListener)
 
 	bind {

@@ -216,7 +216,7 @@ class SearchSuggestionViewModel @Inject constructor(
 			}
 		}
 		listOfNotNull(
-			if (input.screenScope != SearchSuggestionScope.ALL) {
+			if (input.screenScope != SearchSuggestionScope.ALL && input.screenScope != SearchSuggestionScope.FAVOURITES) {
 				async { listOf(SearchSuggestionItem.Scope(scopeChips(input))) }
 			} else {
 				null

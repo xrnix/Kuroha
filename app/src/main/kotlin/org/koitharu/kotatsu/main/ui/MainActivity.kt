@@ -101,6 +101,7 @@ import org.koitharu.kotatsu.search.domain.ScreenSearchQuery
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionItemCallback
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionListenerImpl
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionMenuProvider
+import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScope
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionViewModel
 import org.koitharu.kotatsu.search.ui.suggestion.adapter.SearchSuggestionAdapter
 import javax.inject.Inject
@@ -236,6 +237,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			}
 		}
 		navigationDelegate.onCreate(this, savedInstanceState)
+		updateSearchScope(navigationDelegate.primaryFragment)
 		viewBinding.textViewTitle?.let { tv ->
 			navigationDelegate.observeTitle().observe(this) { tv.text = it }
 		}
@@ -294,10 +296,24 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	) {
 		adjustFabVisibility(topFragment = fragment)
 		adjustAppbar(topFragment = fragment, transition = transition)
+		updateSearchScope(fragment)
 		if (fromUser) {
 			actionModeDelegate.finishActionMode()
 			viewBinding.appbar.setExpanded(true)
 		}
+	}
+
+	private fun updateSearchScope(fragment: Fragment?) {
+		val isLibrary = fragment is FavouritesContainerFragment
+		val scope = when (fragment) {
+			is FavouritesContainerFragment -> SearchSuggestionScope.FAVOURITES
+			is HistoryListFragment -> SearchSuggestionScope.HISTORY
+			else -> SearchSuggestionScope.ALL
+		}
+		searchSuggestionViewModel.setScope(scope)
+		val hintRes = if (isLibrary) R.string.search_library else R.string.search_manga
+		viewBinding.searchBar.hint = getString(hintRes)
+		viewBinding.searchView.hint = getString(hintRes)
 	}
 
 	override fun onSupportNavigateUp(): Boolean {
@@ -634,7 +650,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 				isFilterActive = { activeScreenFilter.isNotEmpty() },
 				onClear = {
 					viewBinding.searchView.setText("")
-					searchSuggestionViewModel.setScoped(false)
+					if (searchSuggestionViewModel.currentScope == SearchSuggestionScope.FAVOURITES) {
+						screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
+					} else {
+						searchSuggestionViewModel.setScoped(false)
+					}
 				},
 			),
 		)

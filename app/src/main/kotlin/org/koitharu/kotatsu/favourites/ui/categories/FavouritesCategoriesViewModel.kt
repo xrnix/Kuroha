@@ -58,7 +58,24 @@ class FavouritesCategoriesViewModel @Inject constructor(
 
 	fun deleteCategories(ids: Set<Long>) {
 		launchJob(Dispatchers.Default) {
-			repository.removeCategories(ids)
+			val customIds = ids.filter { it > 0L }
+			if (customIds.isNotEmpty()) {
+				repository.removeCategories(customIds)
+			}
+			for (id in ids) {
+				if (id <= 0L) {
+					setSpecialCategoryVisible(id, false)
+				}
+			}
+		}
+	}
+
+	fun toggleSpecialCategoryVisible(id: Long) {
+		when (id) {
+			FavouritesContainerViewModel.ID_TRACKING -> settings.isTrackingTabVisible = !settings.isTrackingTabVisible
+			FavouritesContainerViewModel.ID_LOCAL -> settings.isLocalTabVisible = !settings.isLocalTabVisible
+			FavouritesContainerViewModel.ID_BOOKMARKS -> settings.isBookmarksTabVisible = !settings.isBookmarksTabVisible
+			else -> settings.isAllFavouritesVisible = !settings.isAllFavouritesVisible
 		}
 	}
 
@@ -89,13 +106,24 @@ class FavouritesCategoriesViewModel @Inject constructor(
 	fun setIsVisible(ids: Set<Long>, isVisible: Boolean) {
 		launchJob(Dispatchers.Default) {
 			for (id in ids) {
-				repository.updateCategory(id, isVisible)
+				if (id > 0L) {
+					repository.updateCategory(id, isVisible)
+				} else {
+					setSpecialCategoryVisible(id, isVisible)
+				}
 			}
 		}
 	}
 
 	fun setActionsEnabled(value: Boolean) {
 		isActionsEnabled.value = value
+	}
+
+	fun getSpecialCategories(ids: LongSet): List<AllCategoriesListModel> {
+		val items = content.requireValue()
+		return items.mapNotNull { item ->
+			(item as? AllCategoriesListModel)?.takeIf { it.id in ids }
+		}
 	}
 
 	fun getCategories(ids: LongSet): ArrayList<FavouriteCategory> {

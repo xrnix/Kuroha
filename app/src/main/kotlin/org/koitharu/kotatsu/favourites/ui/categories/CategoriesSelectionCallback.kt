@@ -28,11 +28,20 @@ class CategoriesSelectionCallback(
 	}
 
 	override fun onPrepareActionMode(controller: ListSelectionController, mode: ActionMode?, menu: Menu): Boolean {
-		val categories = viewModel.getCategories(controller.peekCheckedIds())
-		var canShow = categories.isNotEmpty()
+		val checked = controller.peekCheckedIds()
+		val categories = viewModel.getCategories(checked)
+		val specials = viewModel.getSpecialCategories(checked)
+		var canShow = categories.isNotEmpty() || specials.isNotEmpty()
 		var canHide = canShow
 		for (cat in categories) {
 			if (cat.isVisibleInLibrary) {
+				canShow = false
+			} else {
+				canHide = false
+			}
+		}
+		for (sp in specials) {
+			if (sp.isVisible) {
 				canShow = false
 			} else {
 				canHide = false
