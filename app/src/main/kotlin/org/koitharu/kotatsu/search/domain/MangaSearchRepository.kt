@@ -143,11 +143,20 @@ class MangaSearchRepository @Inject constructor(
 		limit: Int,
 		sectionIds: Set<Long>,
 	): List<Manga> {
-		if (query.isEmpty()) {
-			return emptyList()
-		}
 		if (sectionIds.isEmpty()) {
-			return getMangaSuggestion(query, limit, null, SearchSuggestionScope.FAVOURITES)
+			val items = if (query.isEmpty()) {
+				db.getFavouritesDao()
+					.observeAll(0L, ListSortOrder.NEWEST, emptySet(), limit, "")
+					.first()
+					.map { it.toManga() }
+			} else {
+				return getMangaSuggestion(query, limit, null, SearchSuggestionScope.FAVOURITES)
+			}
+			return if (settings.isNsfwContentDisabled) {
+				items.filterNot { it.isNsfw }
+			} else {
+				items
+			}
 		}
 		val merged = LinkedHashMap<Long, Manga>()
 		for (sectionId in sectionIds) {
@@ -160,7 +169,8 @@ class MangaSearchRepository @Inject constructor(
 				ID_BOOKMARKS -> db.getBookmarksDao().observe().first().keys
 					.map { it.toManga() }
 					.filter {
-						it.title.contains(query, ignoreCase = true) ||
+						query.isEmpty() ||
+							it.title.contains(query, ignoreCase = true) ||
 							it.altTitles.any { alt -> alt.contains(query, ignoreCase = true) }
 					}
 
@@ -174,9 +184,12 @@ class MangaSearchRepository @Inject constructor(
 				merged.putIfAbsent(manga.id, manga)
 			}
 		}
-		return merged.values
-			.sortedBy { it.title.levenshteinDistance(query) }
-			.take(limit)
+		val values = merged.values
+		return if (query.isEmpty()) {
+			values.take(limit)
+		} else {
+			values.sortedBy { it.title.levenshteinDistance(query) }.take(limit)
+		}
 	}
 
 	suspend fun getMangaSuggestion(query: String, limit: Int, source: MangaSource?): List<Manga> = when {

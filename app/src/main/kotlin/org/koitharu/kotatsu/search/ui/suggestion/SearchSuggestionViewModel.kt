@@ -33,8 +33,9 @@ import org.koitharu.kotatsu.search.domain.ScreenSearchQuery
 import org.koitharu.kotatsu.search.ui.suggestion.model.SearchSuggestionItem
 import javax.inject.Inject
 
-private const val DEBOUNCE_TIMEOUT = 300L
+private const val DEBOUNCE_TIMEOUT = 150L
 private const val MAX_MANGA_ITEMS = 12
+private const val MAX_LIBRARY_MANGA_ITEMS = 30
 private const val MAX_QUERY_ITEMS = 16
 private const val MAX_HINTS_ITEMS = 3
 private const val MAX_AUTHORS_ITEMS = 2
@@ -219,9 +220,7 @@ class SearchSuggestionViewModel @Inject constructor(
 					add(SearchSuggestionItem.Scope(chips))
 				}
 				if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
-					if (searchQuery.isNotEmpty()) {
-						addAll(getLibraryManga(searchQuery, input.selectedLibrarySections))
-					}
+					addAll(getLibraryManga(searchQuery, input.selectedLibrarySections))
 					return@buildList
 				}
 				if (isFavouritesKeyword && !input.areListsExpanded) {
@@ -417,7 +416,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		searchQuery: String,
 		sectionIds: Set<Long>,
 	): List<SearchSuggestionItem> = runCatchingCancellable {
-		val manga = repository.getLibraryMangaSuggestion(searchQuery, MAX_MANGA_ITEMS, sectionIds)
+		val manga = repository.getLibraryMangaSuggestion(searchQuery, MAX_LIBRARY_MANGA_ITEMS, sectionIds)
 		if (manga.isEmpty()) {
 			emptyList()
 		} else {
