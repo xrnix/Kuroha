@@ -60,8 +60,8 @@ fun quickFilterAD(
 				) { _, chip ->
 					val baseLabel = stringResource(chip.labelResId)
 					val label = when {
-						chip.isReverseSelected && chip.reverseDir.isNotEmpty() -> "$baseLabel · ${chip.reverseDir}"
-						chip.isPrimarySelected && chip.primaryDir.isNotEmpty() -> "$baseLabel · ${chip.primaryDir}"
+						chip.isReverseSelected && chip.reverseDir.isNotEmpty() -> "$baseLabel ${chip.reverseDir}"
+						chip.isPrimarySelected && chip.primaryDir.isNotEmpty() -> "$baseLabel ${chip.primaryDir}"
 						else -> baseLabel
 					}
 					FilterChip(

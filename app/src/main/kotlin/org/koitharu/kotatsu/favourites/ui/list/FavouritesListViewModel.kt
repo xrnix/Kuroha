@@ -239,15 +239,14 @@ class FavouritesListViewModel @Inject constructor(
 	}
 
 	private fun buildSortChips(current: ListSortOrder?): List<QuickFilter.SortChipModel> = listOf(
-		sortChip(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "Newest", "Oldest", current),
+		sortChip(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑", current),
 		sortChip(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A", current),
-		sortChip(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "Recent", "Oldest", current),
-		sortChip(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "Most", "Fewest", current),
-		sortChip(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "Most", "Fewest", current),
+		sortChip(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑", current),
+		sortChip(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑", current),
+		sortChip(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑", current),
 		sortChip(R.string.tracking_status, ListSortOrder.TRACKING_STATUS, null, "", "", current),
-		sortChip(R.string.by_rating, ListSortOrder.RATING, null, "", "", current),
-		sortChip(R.string.new_chapters, ListSortOrder.NEW_CHAPTERS, null, "", "", current),
 		sortChip(R.string.updated, ListSortOrder.UPDATED, null, "", "", current),
+		sortChip(R.string.by_rating, ListSortOrder.RATING, null, "", "", current),
 	)
 
 	private fun sortChip(

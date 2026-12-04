@@ -19,7 +19,7 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 ) : MangaListQuickFilter(settings) {
 
 	override val isAlwaysShown: Boolean
-		get() = false
+		get() = categoryId == ID_TRACKING
 
 	override fun isOptionChecked(
 		option: ListFilterOption,
