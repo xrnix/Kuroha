@@ -119,9 +119,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		query.value = newQuery
 		// Typing again is a new intent; collapse back to the single entry.
 		areListsExpanded.value = false
-		if (screenScope.value == SearchSuggestionScope.FAVOURITES) {
-			screenSearchQuery.set(SearchSuggestionScope.FAVOURITES, newQuery)
-		} else if (isScoped.value && newQuery.isEmpty()) {
+		if (screenScope.value != SearchSuggestionScope.FAVOURITES && isScoped.value && newQuery.isEmpty()) {
 			// In filter mode an empty bar means an unfiltered screen. Without this the filter is only
 			// ever written on submit, so clearing the text leaves the old one applied and it reappears
 			// in the bar the next time this screen is shown.
@@ -418,11 +416,27 @@ class SearchSuggestionViewModel @Inject constructor(
 		searchQuery: String,
 		sectionIds: Set<Long>,
 	): List<SearchSuggestionItem> = runCatchingCancellable {
-		val manga = repository.getLibraryMangaSuggestion(searchQuery, MAX_LIBRARY_MANGA_ITEMS, sectionIds)
-		if (manga.isEmpty()) {
-			emptyList()
+		val sections = repository.getLibrarySearchSections(searchQuery, sectionIds)
+		if (sections.isEmpty()) {
+			if (searchQuery.isNotBlank()) {
+				listOf(SearchSuggestionItem.Text(R.string.nothing_found, null))
+			} else {
+				emptyList()
+			}
 		} else {
-			listOf(SearchSuggestionItem.MangaList(manga, isGrid = true))
+			buildList(sections.size * 2) {
+				for (section in sections) {
+					add(
+						SearchSuggestionItem.Text(
+							textResId = 0,
+							error = null,
+							titleText = "${section.title} · ${section.items.size}",
+							sectionId = section.id,
+						),
+					)
+					add(SearchSuggestionItem.MangaList(section.items, sectionId = section.id))
+				}
+			}
 		}
 	}.getOrElse { e ->
 		e.printStackTraceDebug()

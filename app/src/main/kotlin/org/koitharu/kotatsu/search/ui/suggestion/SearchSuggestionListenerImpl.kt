@@ -35,6 +35,10 @@ class SearchSuggestionListenerImpl(
 	}
 
 	override fun onQueryClick(query: String, kind: SearchKind, submit: Boolean) {
+		if (viewModel.currentScope == SearchSuggestionScope.FAVOURITES) {
+			viewModel.onQueryChanged(query)
+			return
+		}
 		if (viewModel.isScopedSearch.value) {
 			// Filtering a screen, not starting a search: apply the text to the list underneath and step
 			// out of the way instead of navigating anywhere. The bar keeps the text so it stays obvious

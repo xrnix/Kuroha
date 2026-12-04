@@ -19,6 +19,7 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
 import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_BOOKMARKS
 import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_LOCAL
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.parsers.model.ContentType
@@ -138,58 +139,95 @@ class MangaSearchRepository @Inject constructor(
 			.toList()
 	}
 
-	suspend fun getLibraryMangaSuggestion(
+	data class LibrarySearchSection(
+		val id: Long,
+		val title: String,
+		val items: List<Manga>,
+	)
+
+	suspend fun getLibrarySearchSections(
 		query: String,
-		limit: Int,
-		sectionIds: Set<Long>,
-	): List<Manga> {
-		if (sectionIds.isEmpty()) {
-			val items = if (query.isEmpty()) {
-				db.getFavouritesDao()
-					.observeAll(0L, ListSortOrder.NEWEST, emptySet(), limit, "")
-					.first()
-					.map { it.toManga() }
+		selectedSectionIds: Set<Long>,
+		perSectionLimit: Int = 20,
+	): List<LibrarySearchSection> {
+		val trimmed = query.trim()
+		val match: (Manga) -> Boolean = { manga ->
+			if (settings.isNsfwContentDisabled && manga.isNsfw) {
+				false
+			} else if (trimmed.isEmpty()) {
+				true
 			} else {
-				return getMangaSuggestion(query, limit, null, SearchSuggestionScope.FAVOURITES)
+				manga.title.contains(trimmed, ignoreCase = true) ||
+					manga.altTitles.any { it.contains(trimmed, ignoreCase = true) } ||
+					manga.authors.any { it.contains(trimmed, ignoreCase = true) } ||
+					manga.tags.any { it.title.contains(trimmed, ignoreCase = true) } ||
+					manga.source.getTitle(context).contains(trimmed, ignoreCase = true)
 			}
-			return if (settings.isNsfwContentDisabled) {
-				items.filterNot { it.isNsfw }
+		}
+		fun List<Manga>.filterAndRank(): List<Manga> {
+			val filtered = filter(match)
+			return if (trimmed.isEmpty()) {
+				filtered.take(perSectionLimit)
 			} else {
-				items
+				filtered.sortedBy { it.title.levenshteinDistance(trimmed) }.take(perSectionLimit)
 			}
 		}
-		val merged = LinkedHashMap<Long, Manga>()
-		for (sectionId in sectionIds) {
-			val items = when (sectionId) {
-				ID_LOCAL -> db.getFavouritesDao()
-					.observeAll(0L, ListSortOrder.NEWEST, setOf(ListFilterOption.Downloaded), limit, query)
-					.first()
-					.map { it.toManga() }
 
-				ID_BOOKMARKS -> db.getBookmarksDao().observe().first().keys
-					.map { it.toManga() }
-					.filter {
-						query.isEmpty() ||
-							it.title.contains(query, ignoreCase = true) ||
-							it.altTitles.any { alt -> alt.contains(query, ignoreCase = true) }
-					}
+		val categories = getAllCategories().filter { it.isVisibleInLibrary }
+		val includeAll = selectedSectionIds.isEmpty()
+		val sections = ArrayList<LibrarySearchSection>()
 
-				else -> db.getFavouritesDao()
-					.observeAll(sectionId, ListSortOrder.NEWEST, emptySet(), limit, query)
-					.first()
-					.map { it.toManga() }
-			}
-			for (manga in items) {
-				if (settings.isNsfwContentDisabled && manga.isNsfw) continue
-				merged.putIfAbsent(manga.id, manga)
+		for (cat in categories) {
+			if (!includeAll && cat.id !in selectedSectionIds) continue
+			val items = db.getFavouritesDao().findAll(cat.id)
+				.map { it.toManga() }
+				.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(cat.id, cat.title, items))
 			}
 		}
-		val values = merged.values
-		return if (query.isEmpty()) {
-			values.take(limit)
-		} else {
-			values.sortedBy { it.title.levenshteinDistance(query) }.take(limit)
+
+		if (categories.isEmpty() && includeAll) {
+			val items = db.getFavouritesDao().findAll()
+				.map { it.toManga() }
+				.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), items))
+			}
 		}
+
+		if ((includeAll && settings.isTrackingTabVisible) || ID_TRACKING in selectedSectionIds) {
+			val items = db.getFavouritesDao()
+				.observeAll(ID_TRACKING, ListSortOrder.NEWEST, emptySet(), 500, "")
+				.first()
+				.map { it.toManga() }
+				.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(ID_TRACKING, context.getString(R.string.tracking), items))
+			}
+		}
+
+		if ((includeAll && settings.isLocalTabVisible) || ID_LOCAL in selectedSectionIds) {
+			val items = db.getFavouritesDao()
+				.observeAll(0L, ListSortOrder.NEWEST, setOf(ListFilterOption.Downloaded), 500, "")
+				.first()
+				.map { it.toManga() }
+				.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(ID_LOCAL, context.getString(R.string.on_device), items))
+			}
+		}
+
+		if ((includeAll && settings.isBookmarksTabVisible) || ID_BOOKMARKS in selectedSectionIds) {
+			val items = db.getBookmarksDao().observe().first().keys
+				.map { it.toManga() }
+				.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(ID_BOOKMARKS, context.getString(R.string.bookmarks), items))
+			}
+		}
+
+		return sections
 	}
 
 	suspend fun getMangaSuggestion(query: String, limit: Int, source: MangaSource?): List<Manga> = when {

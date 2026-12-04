@@ -13,11 +13,11 @@ sealed interface SearchSuggestionItem : ListModel {
 
 	data class MangaList(
 		val items: List<Manga>,
-		val isGrid: Boolean = false,
+		val sectionId: Long = 0L,
 	) : SearchSuggestionItem {
 
 		override fun areItemsTheSame(other: ListModel): Boolean {
-			return other is MangaList
+			return other is MangaList && other.sectionId == sectionId
 		}
 	}
 
@@ -143,10 +143,14 @@ sealed interface SearchSuggestionItem : ListModel {
 	data class Text(
 		@StringRes val textResId: Int,
 		val error: Throwable?,
+		val titleText: String? = null,
+		val sectionId: Long = 0L,
 	) : SearchSuggestionItem {
 
 		override fun areItemsTheSame(other: ListModel): Boolean = other is Text
 			&& textResId == other.textResId
+			&& titleText == other.titleText
+			&& sectionId == other.sectionId
 			&& error?.javaClass == other.error?.javaClass
 			&& error?.message == other.error?.message
 	}

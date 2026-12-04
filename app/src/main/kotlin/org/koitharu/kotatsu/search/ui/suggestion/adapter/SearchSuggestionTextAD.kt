@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.search.ui.suggestion.adapter
 
+import android.graphics.Typeface
 import android.widget.TextView
 import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegate
 import org.koitharu.kotatsu.R
@@ -19,10 +20,21 @@ fun searchSuggestionTextAD() = adapterDelegate<SearchSuggestionItem.Text, Search
 			0,
 			0,
 		)
-		if (item.textResId != 0) {
-			tv.setText(item.textResId)
-		} else {
-			tv.text = item.error?.getDisplayMessage(tv.resources)
+		when {
+			item.titleText != null -> {
+				tv.setTypeface(tv.typeface, Typeface.BOLD)
+				tv.text = item.titleText
+			}
+
+			item.textResId != 0 -> {
+				tv.setTypeface(null, Typeface.NORMAL)
+				tv.setText(item.textResId)
+			}
+
+			else -> {
+				tv.setTypeface(null, Typeface.NORMAL)
+				tv.text = item.error?.getDisplayMessage(tv.resources)
+			}
 		}
 	}
 }
