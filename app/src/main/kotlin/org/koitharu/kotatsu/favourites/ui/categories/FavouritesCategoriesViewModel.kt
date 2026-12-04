@@ -88,6 +88,12 @@ class FavouritesCategoriesViewModel @Inject constructor(
 		}
 	}
 
+	fun getLibrarySortChips(): Set<String> = settings.librarySortChips
+
+	fun setLibrarySortChips(chips: Set<String>) {
+		settings.librarySortChips = chips
+	}
+
 	fun isEmpty(): Boolean = content.value.none { it is CategoryListModel }
 
 	fun saveOrder(snapshot: List<ListModel>) {

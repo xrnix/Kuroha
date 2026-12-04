@@ -147,11 +147,48 @@ class FavouriteCategoriesActivity :
 		if (selectionController.onItemClick(id)) {
 			return
 		}
-		if (id == 0L) {
-			router.openFavorites()
-		} else {
-			viewModel.toggleSpecialCategoryVisible(id)
+		when (id) {
+			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS ->
+				router.openBookmarks()
+
+			else -> router.openFavorites()
 		}
+	}
+
+	override fun onSpecialEditClick(id: Long, view: View) {
+		if (selectionController.onItemClick(id)) {
+			return
+		}
+		val titleRes = when (id) {
+			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING -> R.string.tracking
+			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL -> R.string.on_device
+			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS -> R.string.bookmarks
+			else -> R.string.all_favourites
+		}
+		val chipOrders = listOf(
+			org.koitharu.kotatsu.list.domain.ListSortOrder.NEWEST to R.string.order_added,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.ALPHABETIC to R.string.by_name,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.LAST_READ to R.string.last_read,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.REMAINING_CHAPTERS to R.string.remaining_chapters,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.TOTAL_CHAPTERS to R.string.total_chapters,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.TRACKING_STATUS to R.string.tracking_status,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.UPDATED to R.string.updated,
+			org.koitharu.kotatsu.list.domain.ListSortOrder.RATING to R.string.by_rating,
+		)
+		val labels = chipOrders.map { getString(it.second) }.toTypedArray()
+		val current = viewModel.getLibrarySortChips().toMutableSet()
+		val checked = BooleanArray(chipOrders.size) { i -> chipOrders[i].first.name in current }
+		com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+			.setTitle("${getString(titleRes)} — ${getString(R.string.top_sort_chips)}")
+			.setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+				val key = chipOrders[which].first.name
+				if (isChecked) current.add(key) else current.remove(key)
+			}
+			.setNegativeButton(android.R.string.cancel, null)
+			.setPositiveButton(R.string.save) { _, _ ->
+				viewModel.setLibrarySortChips(current)
+			}
+			.show()
 	}
 
 	override fun onSpecialItemLongClick(id: Long, view: View): Boolean {

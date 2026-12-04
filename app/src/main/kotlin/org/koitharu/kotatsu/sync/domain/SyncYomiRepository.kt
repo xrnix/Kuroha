@@ -53,7 +53,15 @@ class SyncYomiRepository @Inject constructor(
 	}
 
 	private suspend fun runSyncInternal(forceFull: Boolean): SyncResult {
-		val baseUrl = syncSettings.syncYomiServerUrl.trim().trimEnd('/')
+		val rawUrl = syncSettings.syncYomiServerUrl.trim().trimEnd('/')
+		val baseUrl = if (rawUrl.isNotEmpty() &&
+			!rawUrl.startsWith("http://", ignoreCase = true) &&
+			!rawUrl.startsWith("https://", ignoreCase = true)
+		) {
+			"http://$rawUrl"
+		} else {
+			rawUrl
+		}
 		val apiKey = syncSettings.syncYomiApiKey.trim()
 		if (baseUrl.isEmpty() || apiKey.isEmpty()) {
 			return SyncResult.Error("SyncYomi URL and API key are required", retryable = false)

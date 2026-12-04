@@ -112,9 +112,6 @@ class SyncSettingsFragment : BaseComposeSettingsFragment(R.string.google_drive_s
 					onContentChange = viewModel::setEnabledContent,
 					onToggleEmailHidden = viewModel::setEmailHidden,
 					onDeleteData = viewModel::deleteAllData,
-					onConfigureSyncYomi = viewModel::configureSyncYomi,
-					onSyncYomiNow = viewModel::syncYomiNow,
-					onDisconnectSyncYomi = viewModel::disconnectSyncYomi,
 				)
 			}
 		}
@@ -165,13 +162,9 @@ private fun SyncScreen(
 	onContentChange: (Set<String>) -> Unit,
 	onToggleEmailHidden: (Boolean) -> Unit,
 	onDeleteData: () -> Unit,
-	onConfigureSyncYomi: (String, String) -> Unit,
-	onSyncYomiNow: () -> Unit,
-	onDisconnectSyncYomi: () -> Unit,
 ) {
 	val colors = CategoryPalette.forKey("sync")
 	var showDeleteConfirm by remember { mutableStateOf(false) }
-	var showSyncYomiDialog by remember { mutableStateOf(false) }
 
 	val freqValues = listOf("0", "360", "720", "1440", "10080")
 	val freqEntries = listOf(
@@ -324,100 +317,7 @@ private fun SyncScreen(
 				}
 			}
 		}
-		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
-		item {
-			SettingsGroup(title = stringResource(R.string.syncyomi)) {
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.syncyomi_configure),
-						subtitle = if (state.isSyncYomiConfigured) {
-							state.syncYomiServerUrl
-						} else {
-							stringResource(R.string.syncyomi_summary)
-						},
-						icon = R.drawable.ic_sync,
-						shape = pos.shape,
-						onClick = { showSyncYomiDialog = true },
-					)
-				}
-				if (state.isSyncYomiConfigured) {
-					item { pos ->
-						val yomiSubtitle = when {
-							isSyncing -> stringResource(R.string.sync_syncing)
-							state.syncYomiLastError != null -> state.syncYomiLastError
-							state.syncYomiLastSync > 0L -> stringResource(
-								R.string.sync_last,
-								DateUtils.getRelativeTimeSpanString(state.syncYomiLastSync).toString(),
-							)
-							else -> stringResource(R.string.sync_never)
-						}
-						ActionSettingsItem(
-							title = stringResource(R.string.sync_now),
-							subtitle = yomiSubtitle,
-							icon = R.drawable.ic_sync_alt,
-							shape = pos.shape,
-							enabled = !isSyncing,
-							onClick = onSyncYomiNow,
-						)
-					}
-					item { pos ->
-						ActionSettingsItem(
-							title = stringResource(R.string.syncyomi_disconnect),
-							icon = R.drawable.ic_delete,
-							shape = pos.shape,
-							enabled = !isSyncing,
-							onClick = onDisconnectSyncYomi,
-						)
-					}
-				}
-			}
-		}
 		item { Spacer(Modifier.height(24.dp).fillMaxWidth()) }
-	}
-
-	if (showSyncYomiDialog) {
-		var urlInput by remember { mutableStateOf(state.syncYomiServerUrl) }
-		var keyInput by remember { mutableStateOf(state.syncYomiApiKey) }
-		AlertDialog(
-			onDismissRequest = { showSyncYomiDialog = false },
-			title = { Text(stringResource(R.string.syncyomi)) },
-			text = {
-				Column {
-					OutlinedTextField(
-						value = urlInput,
-						onValueChange = { urlInput = it },
-						label = { Text(stringResource(R.string.syncyomi_server_url)) },
-						placeholder = { Text(stringResource(R.string.syncyomi_server_url_hint)) },
-						singleLine = true,
-						modifier = Modifier.fillMaxWidth(),
-					)
-					Spacer(Modifier.height(12.dp))
-					OutlinedTextField(
-						value = keyInput,
-						onValueChange = { keyInput = it },
-						label = { Text(stringResource(R.string.syncyomi_api_key)) },
-						singleLine = true,
-						modifier = Modifier.fillMaxWidth(),
-					)
-				}
-			},
-			confirmButton = {
-				TextButton(
-					onClick = {
-						showSyncYomiDialog = false
-						onConfigureSyncYomi(urlInput, keyInput)
-					},
-					enabled = urlInput.isNotBlank() && keyInput.isNotBlank(),
-				) {
-					Text(stringResource(R.string.save))
-				}
-			},
-			dismissButton = {
-				TextButton(onClick = { showSyncYomiDialog = false }) {
-					Text(stringResource(android.R.string.cancel))
-				}
-			},
-		)
 	}
 
 	if (showDeleteConfirm) {

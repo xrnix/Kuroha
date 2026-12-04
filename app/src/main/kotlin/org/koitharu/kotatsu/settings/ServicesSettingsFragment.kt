@@ -1,6 +1,10 @@
 package org.koitharu.kotatsu.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
+import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,8 +14,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import org.koitharu.kotatsu.settings.compose.SettingsSwitch
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.fragment.app.viewModels
+import org.koitharu.kotatsu.core.util.ext.observeEvent
+import org.koitharu.kotatsu.settings.compose.SettingsSwitch
+import org.koitharu.kotatsu.sync.ui.SyncEvent
+import org.koitharu.kotatsu.sync.ui.SyncSettingsViewModel
+import org.koitharu.kotatsu.sync.ui.SyncUiState
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -64,6 +77,7 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 	@Inject
 	lateinit var scrobblerAuthHelper: ScrobblerAuthHelper
 
+	private val syncViewModel by viewModels<SyncSettingsViewModel>()
 	private val scrobblerSummary = MutableStateFlow<Map<ScrobblerService, String?>>(emptyMap())
 
 	override fun onCreateView(
@@ -75,8 +89,15 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 		setContent {
 			KurohaTheme {
 				val summaries by scrobblerSummary.asStateFlow().collectAsState()
+				val syncState by syncViewModel.uiState.collectAsState()
+				val isSyncing by syncViewModel.isSyncing.collectAsState(initial = false)
 				ServicesScreen(
 					scrobblerSummaries = summaries,
+					syncState = syncState,
+					isSyncing = isSyncing,
+					onConfigureSyncYomi = syncViewModel::configureSyncYomi,
+					onSyncYomiNow = syncViewModel::syncYomiNow,
+					onDisconnectSyncYomi = syncViewModel::disconnectSyncYomi,
 					onOpenSuggestions = {
 						(activity as? SettingsActivity)?.openFragment(
 							SuggestionsSettingsFragment::class.java,
@@ -94,6 +115,35 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 						)
 					},
 				)
+			}
+		}
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		syncViewModel.events.observeEvent(viewLifecycleOwner) { event ->
+			when (event) {
+				is SyncEvent.Message ->
+					Snackbar.make(requireView(), event.resId, Snackbar.LENGTH_SHORT).show()
+
+				is SyncEvent.Error -> {
+					val message = event.message ?: getString(R.string.sync_error)
+					showConfirmDialog(
+						context = requireContext(),
+						icon = R.drawable.ic_sync_problem,
+						title = getString(R.string.sync_error),
+						message = message,
+						secondaryLabel = "Copy",
+						onSecondary = {
+							val clipboard = requireContext()
+								.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+							clipboard.setPrimaryClip(ClipData.newPlainText("sync error", message))
+						},
+						onConfirm = {},
+					)
+				}
+
+				else -> Unit
 			}
 		}
 	}
@@ -167,11 +217,17 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 @Composable
 private fun ServicesScreen(
 	scrobblerSummaries: Map<ScrobblerService, String?>,
+	syncState: SyncUiState,
+	isSyncing: Boolean,
+	onConfigureSyncYomi: (String, String) -> Unit,
+	onSyncYomiNow: () -> Unit,
+	onDisconnectSyncYomi: () -> Unit,
 	onOpenSuggestions: () -> Unit,
 	onOpenStatistics: () -> Unit,
 	onScrobblerClick: (ScrobblerService) -> Unit,
 	onOpenDiscord: () -> Unit,
 ) {
+	var showSyncYomiDialog by remember { mutableStateOf(false) }
 	var suggestionsEnabled by rememberBooleanPref(AppSettings.KEY_SUGGESTIONS, false)
 	var relatedManga by rememberBooleanPref(AppSettings.KEY_RELATED_MANGA, true)
 	var statsEnabled by rememberBooleanPref(AppSettings.KEY_STATS_ENABLED, true)
@@ -326,6 +382,54 @@ private fun ServicesScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			SettingsGroup(title = stringResource(R.string.syncyomi)) {
+				item { pos ->
+					ActionSettingsItem(
+						title = stringResource(R.string.syncyomi_configure),
+						subtitle = if (syncState.isSyncYomiConfigured) {
+							syncState.syncYomiServerUrl
+						} else {
+							stringResource(R.string.syncyomi_summary)
+						},
+						icon = R.drawable.ic_sync,
+						shape = pos.shape,
+						onClick = { showSyncYomiDialog = true },
+					)
+				}
+				if (syncState.isSyncYomiConfigured) {
+					item { pos ->
+						val yomiSubtitle = when {
+							isSyncing -> stringResource(R.string.sync_syncing)
+							!syncState.syncYomiLastError.isNullOrBlank() -> syncState.syncYomiLastError
+							syncState.syncYomiLastSync > 0L -> stringResource(
+								R.string.sync_last,
+								DateUtils.getRelativeTimeSpanString(syncState.syncYomiLastSync).toString(),
+							)
+							else -> stringResource(R.string.sync_never)
+						}
+						ActionSettingsItem(
+							title = stringResource(R.string.sync_now),
+							subtitle = yomiSubtitle,
+							icon = R.drawable.ic_sync_alt,
+							shape = pos.shape,
+							enabled = !isSyncing,
+							onClick = onSyncYomiNow,
+						)
+					}
+					item { pos ->
+						ActionSettingsItem(
+							title = stringResource(R.string.syncyomi_disconnect),
+							icon = R.drawable.ic_delete,
+							shape = pos.shape,
+							enabled = !isSyncing,
+							onClick = onDisconnectSyncYomi,
+						)
+					}
+				}
+			}
+		}
+		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
+		item {
 			SettingsGroup(title = "External") {
 				item { pos ->
 					NavigationSettingsItem(
@@ -340,6 +444,51 @@ private fun ServicesScreen(
 			}
 		}
 		item { Spacer(Modifier.height(24.dp).fillMaxWidth()) }
+	}
+
+	if (showSyncYomiDialog) {
+		var urlInput by remember { mutableStateOf(syncState.syncYomiServerUrl) }
+		var keyInput by remember { mutableStateOf(syncState.syncYomiApiKey) }
+		AlertDialog(
+			onDismissRequest = { showSyncYomiDialog = false },
+			title = { Text(stringResource(R.string.syncyomi)) },
+			text = {
+				Column {
+					OutlinedTextField(
+						value = urlInput,
+						onValueChange = { urlInput = it },
+						label = { Text(stringResource(R.string.syncyomi_server_url)) },
+						placeholder = { Text(stringResource(R.string.syncyomi_server_url_hint)) },
+						singleLine = true,
+						modifier = Modifier.fillMaxWidth(),
+					)
+					Spacer(Modifier.height(12.dp))
+					OutlinedTextField(
+						value = keyInput,
+						onValueChange = { keyInput = it },
+						label = { Text(stringResource(R.string.syncyomi_api_key)) },
+						singleLine = true,
+						modifier = Modifier.fillMaxWidth(),
+					)
+				}
+			},
+			confirmButton = {
+				TextButton(
+					onClick = {
+						showSyncYomiDialog = false
+						onConfigureSyncYomi(urlInput, keyInput)
+					},
+					enabled = urlInput.isNotBlank() && keyInput.isNotBlank(),
+				) {
+					Text(stringResource(R.string.save))
+				}
+			},
+			dismissButton = {
+				TextButton(onClick = { showSyncYomiDialog = false }) {
+					Text(stringResource(android.R.string.cancel))
+				}
+			},
+		)
 	}
 }
 

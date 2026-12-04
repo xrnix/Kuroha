@@ -65,10 +65,10 @@ fun allCategoriesAD(
 ) {
 	val eventListener = object : OnClickListener, OnLongClickListener {
 		override fun onClick(v: View) {
-			if (v.id == R.id.imageView_visible) {
-				clickListener.onShowAllClick(item.id, !item.isVisible)
-			} else {
-				clickListener.onSpecialItemClick(item.id, v)
+			when (v.id) {
+				R.id.imageView_visible -> clickListener.onShowAllClick(item.id, !item.isVisible)
+				R.id.imageView_edit -> clickListener.onSpecialEditClick(item.id, v)
+				else -> clickListener.onSpecialItemClick(item.id, v)
 			}
 		}
 
@@ -79,6 +79,7 @@ fun allCategoriesAD(
 
 	itemView.setOnClickListener(eventListener)
 	itemView.setOnLongClickListener(eventListener)
+	binding.imageViewEdit.setOnClickListener(eventListener)
 	binding.imageViewVisible.setOnClickListener(eventListener)
 
 	bind {
@@ -94,6 +95,7 @@ fun allCategoriesAD(
 		} else {
 			getString(R.string.show_on_shelf)
 		}
+		binding.imageViewEdit.isVisible = item.isActionsEnabled
 		binding.imageViewVisible.isVisible = item.isActionsEnabled
 		binding.imageViewVisible.setImageResource(
 			if (item.isVisible) {
