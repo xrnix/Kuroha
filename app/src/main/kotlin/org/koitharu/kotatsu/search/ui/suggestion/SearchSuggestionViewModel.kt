@@ -130,7 +130,7 @@ class SearchSuggestionViewModel @Inject constructor(
 			// Leaving a screen drops its narrowing, and its filter, with it.
 			screenSearchQuery.clear(screenScope.value)
 			screenScope.value = value
-			isScoped.value = false
+			isScoped.value = value == SearchSuggestionScope.FAVOURITES
 			screenSearchQuery.setActiveScope(value)
 		}
 	}

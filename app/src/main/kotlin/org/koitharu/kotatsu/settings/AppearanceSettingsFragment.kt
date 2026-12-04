@@ -231,7 +231,7 @@ private fun AppearanceScreen(
 
 	// Same names as the display options sheet on the lists themselves.
 	val listModeEntries = remember {
-		listOf(R.string.compact, R.string.details, R.string.grid, R.string.cover_only).map(ctx::getString)
+		listOf(R.string.compact, R.string.details, R.string.grid).map(ctx::getString)
 	}
 	val listModeValues = remember { ListMode.entries.names().toList() }
 	val badgeEntries = remember { ctx.resources.getStringArray(R.array.list_badges).toList() }
@@ -265,6 +265,9 @@ private fun AppearanceScreen(
 	var hideStatusBar by rememberBooleanPref(AppSettings.KEY_HIDE_STATUS_BAR, false)
 	var locale by rememberStringPref(AppSettings.KEY_APP_LOCALE, "")
 	var listMode by rememberStringPref(AppSettings.KEY_LIST_MODE, ListMode.GRID.name)
+	var favoritesListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_FAVORITES, listMode)
+	var historyListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_HISTORY, listMode)
+	var suggestionsListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_SUGGESTIONS, listMode)
 	var gridSize by rememberIntPref(AppSettings.KEY_GRID_SIZE, 100)
 	val gridWidth = remember { GridColumns.referenceWidth(ctx.resources) }
 	val maxGridColumns = remember { GridColumns.maxColumns(ctx.resources, gridWidth) }
@@ -417,8 +420,14 @@ private fun AppearanceScreen(
 					PreviewChoiceSettingsItem(
 						title = stringResource(R.string.list_mode),
 						options = listModePreviewOptions(listModeEntries),
-						selectedIndex = listModeValues.indexOf(listMode),
-						onSelected = { listMode = listModeValues[it] },
+						selectedIndex = listModeValues.indexOf(listMode).coerceAtLeast(0),
+						onSelected = { idx ->
+							val modeName = listModeValues[idx]
+							listMode = modeName
+							favoritesListMode = modeName
+							historyListMode = modeName
+							suggestionsListMode = modeName
+						},
 						icon = R.drawable.ic_list,
 						shape = pos.shape,
 					)
