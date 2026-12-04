@@ -424,7 +424,7 @@ class SearchSuggestionViewModel @Inject constructor(
 				emptyList()
 			}
 		} else {
-			buildList(sections.size * 2) {
+			buildList<SearchSuggestionItem>(sections.size * 2) {
 				for (section in sections) {
 					add(
 						SearchSuggestionItem.Text(
