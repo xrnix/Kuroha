@@ -17,7 +17,10 @@ fun searchSuggestionScopeAD(
 ) {
 
 	binding.chipsGenres.onChipClickListener = ChipsView.OnChipClickListener { _, data ->
-		listener.onScopeChanged(data as? Boolean ?: return@OnChipClickListener)
+		when (data) {
+			is Boolean -> listener.onScopeChanged(data)
+			is Long -> listener.onLibrarySectionChipClick(data)
+		}
 	}
 
 	bind {

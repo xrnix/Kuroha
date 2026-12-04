@@ -7,6 +7,7 @@ import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.core.db.MangaDatabase
@@ -16,6 +17,10 @@ import org.koitharu.kotatsu.core.db.entity.toMangaTag
 import org.koitharu.kotatsu.core.db.entity.toMangaTagsList
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_BOOKMARKS
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_LOCAL
+import org.koitharu.kotatsu.list.domain.ListFilterOption
+import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.core.model.getTitle
@@ -130,6 +135,47 @@ class MangaSearchRepository @Inject constructor(
 			.map { it.toManga() }
 			.sortedBy { it.title.levenshteinDistance(query) }
 			.toList()
+	}
+
+	suspend fun getLibraryMangaSuggestion(
+		query: String,
+		limit: Int,
+		sectionIds: Set<Long>,
+	): List<Manga> {
+		if (query.isEmpty()) {
+			return emptyList()
+		}
+		if (sectionIds.isEmpty()) {
+			return getMangaSuggestion(query, limit, null, SearchSuggestionScope.FAVOURITES)
+		}
+		val merged = LinkedHashMap<Long, Manga>()
+		for (sectionId in sectionIds) {
+			val items = when (sectionId) {
+				ID_LOCAL -> db.getFavouritesDao()
+					.observeAll(0L, ListSortOrder.NEWEST, setOf(ListFilterOption.Downloaded), limit, query)
+					.first()
+					.map { it.manga.toManga() }
+
+				ID_BOOKMARKS -> db.getBookmarksDao().observe().first().keys
+					.map { it.toManga() }
+					.filter {
+						it.title.contains(query, ignoreCase = true) ||
+							it.altTitles.any { alt -> alt.contains(query, ignoreCase = true) }
+					}
+
+				else -> db.getFavouritesDao()
+					.observeAll(sectionId, ListSortOrder.NEWEST, emptySet(), limit, query)
+					.first()
+					.map { it.manga.toManga() }
+			}
+			for (manga in items) {
+				if (settings.isNsfwContentDisabled && manga.isNsfw) continue
+				merged.putIfAbsent(manga.id, manga)
+			}
+		}
+		return merged.values
+			.sortedBy { it.title.levenshteinDistance(query) }
+			.take(limit)
 	}
 
 	suspend fun getMangaSuggestion(query: String, limit: Int, source: MangaSource?): List<Manga> = when {

@@ -26,6 +26,10 @@ class SearchSuggestionListenerImpl(
 		viewModel.setScoped(isScoped)
 	}
 
+	override fun onLibrarySectionChipClick(sectionId: Long) {
+		viewModel.toggleLibrarySection(sectionId)
+	}
+
 	override fun onMangaClick(manga: Manga) {
 		router.openDetails(manga)
 	}

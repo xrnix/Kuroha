@@ -71,6 +71,9 @@ class SearchSuggestionViewModel @Inject constructor(
 	/** Set by tapping the "favourites" entry; shows every list until the query changes. */
 	private val areListsExpanded = MutableStateFlow(false)
 
+	/** Selected Library section IDs when searching inside Library; empty means All. */
+	private val selectedLibrarySections = MutableStateFlow<Set<Long>>(emptySet())
+
 	/** Whether the bar is currently filtering one screen rather than searching everywhere. */
 	val isScopedSearch: StateFlow<Boolean>
 		get() = isScoped
@@ -93,6 +96,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		screenScope,
 		isScoped,
 		areListsExpanded,
+		selectedLibrarySections,
 	) { values ->
 		@Suppress("UNCHECKED_CAST")
 		SuggestionInput(
@@ -102,6 +106,7 @@ class SearchSuggestionViewModel @Inject constructor(
 			screenScope = values[4] as SearchSuggestionScope,
 			isScoped = values[5] as Boolean,
 			areListsExpanded = values[6] as Boolean,
+			selectedLibrarySections = values[7] as Set<Long>,
 		)
 	}.mapLatest { input ->
 		buildSearchSuggestion(input)
@@ -131,11 +136,28 @@ class SearchSuggestionViewModel @Inject constructor(
 			screenSearchQuery.clear(screenScope.value)
 			screenScope.value = value
 			isScoped.value = value == SearchSuggestionScope.FAVOURITES
+			selectedLibrarySections.value = emptySet()
 			screenSearchQuery.setActiveScope(value)
 		}
 	}
 
+	fun toggleLibrarySection(sectionId: Long) {
+		if (sectionId == 0L) {
+			selectedLibrarySections.value = emptySet()
+			return
+		}
+		val current = selectedLibrarySections.value.toMutableSet()
+		if (!current.add(sectionId)) {
+			current.remove(sectionId)
+		}
+		selectedLibrarySections.value = current
+	}
+
 	fun setScoped(value: Boolean) {
+		if (screenScope.value == SearchSuggestionScope.FAVOURITES) {
+			isScoped.value = true
+			return
+		}
 		isScoped.value = value
 		if (!value) {
 			// Back to searching everywhere: the screen should stop being filtered.
@@ -192,7 +214,16 @@ class SearchSuggestionViewModel @Inject constructor(
 			// expands. Collapsed, it previews the names so it is clear what it opens.
 			val isFavouritesKeyword = searchQuery.isNotEmpty() && repository.matchesFavouritesKeyword(searchQuery)
 			return@coroutineScope buildList {
-				add(SearchSuggestionItem.Scope(scopeChips(input)))
+				val chips = scopeChips(input)
+				if (chips.isNotEmpty()) {
+					add(SearchSuggestionItem.Scope(chips))
+				}
+				if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
+					if (searchQuery.isNotEmpty()) {
+						addAll(getLibraryManga(searchQuery, input.selectedLibrarySections))
+					}
+					return@buildList
+				}
 				if (isFavouritesKeyword && !input.areListsExpanded) {
 					val all = repository.getAllCategories()
 					if (all.isNotEmpty()) {
@@ -300,21 +331,72 @@ class SearchSuggestionViewModel @Inject constructor(
 		listOf(SearchSuggestionItem.Text(0, e))
 	}
 
-	private fun scopeChips(input: SuggestionInput): List<ChipsView.ChipModel> = listOf(
-		ChipsView.ChipModel(
-			titleResId = R.string.search,
-			isChecked = !input.isScoped,
-			data = false,
-		),
-		ChipsView.ChipModel(
-			titleResId = when (input.screenScope) {
-				SearchSuggestionScope.FAVOURITES -> R.string.favourites
-				else -> R.string.history
-			},
-			isChecked = input.isScoped,
-			data = true,
-		),
-	)
+	private suspend fun scopeChips(input: SuggestionInput): List<ChipsView.ChipModel> {
+		if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
+			val selected = input.selectedLibrarySections
+			return buildList {
+				if (settings.isAllFavouritesVisible) {
+					add(
+						ChipsView.ChipModel(
+							titleResId = R.string.all_favourites,
+							isChecked = selected.isEmpty(),
+							data = 0L,
+						),
+					)
+				}
+				repository.getAllCategories()
+					.filter { it.isVisibleInLibrary }
+					.forEach { cat ->
+						add(
+							ChipsView.ChipModel(
+								title = cat.title,
+								isChecked = cat.id in selected,
+								data = cat.id,
+							),
+						)
+					}
+				if (settings.isTrackingTabVisible) {
+					add(
+						ChipsView.ChipModel(
+							titleResId = R.string.tracking,
+							isChecked = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING in selected,
+							data = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING,
+						),
+					)
+				}
+				if (settings.isLocalTabVisible) {
+					add(
+						ChipsView.ChipModel(
+							titleResId = R.string.on_device,
+							isChecked = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL in selected,
+							data = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL,
+						),
+					)
+				}
+				if (settings.isBookmarksTabVisible) {
+					add(
+						ChipsView.ChipModel(
+							titleResId = R.string.bookmarks,
+							isChecked = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS in selected,
+							data = org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS,
+						),
+					)
+				}
+			}
+		}
+		return listOf(
+			ChipsView.ChipModel(
+				titleResId = R.string.search,
+				isChecked = !input.isScoped,
+				data = false,
+			),
+			ChipsView.ChipModel(
+				titleResId = R.string.history,
+				isChecked = input.isScoped,
+				data = true,
+			),
+		)
+	}
 
 	private data class SuggestionInput(
 		val query: String,
@@ -323,11 +405,27 @@ class SearchSuggestionViewModel @Inject constructor(
 		val screenScope: SearchSuggestionScope,
 		val isScoped: Boolean,
 		val areListsExpanded: Boolean,
+		val selectedLibrarySections: Set<Long>,
 	) {
 
 		/** The scope actually used for lookups: narrowing only applies once the user opts in. */
 		val appliedScope: SearchSuggestionScope
 			get() = if (isScoped) screenScope else SearchSuggestionScope.ALL
+	}
+
+	private suspend fun getLibraryManga(
+		searchQuery: String,
+		sectionIds: Set<Long>,
+	): List<SearchSuggestionItem> = runCatchingCancellable {
+		val manga = repository.getLibraryMangaSuggestion(searchQuery, MAX_MANGA_ITEMS, sectionIds)
+		if (manga.isEmpty()) {
+			emptyList()
+		} else {
+			listOf(SearchSuggestionItem.MangaList(manga))
+		}
+	}.getOrElse { e ->
+		e.printStackTraceDebug()
+		listOf(SearchSuggestionItem.Text(0, e))
 	}
 
 	private suspend fun getManga(
