@@ -25,6 +25,7 @@ import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.core.model.getTitle
 import org.koitharu.kotatsu.favourites.data.toFavouriteCategory
+import org.koitharu.kotatsu.favourites.data.toManga
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.FavouriteCategory
 import org.koitharu.kotatsu.core.model.MangaSource as mangaSourceOf
@@ -154,7 +155,7 @@ class MangaSearchRepository @Inject constructor(
 				ID_LOCAL -> db.getFavouritesDao()
 					.observeAll(0L, ListSortOrder.NEWEST, setOf(ListFilterOption.Downloaded), limit, query)
 					.first()
-					.map { it.manga.toManga() }
+					.map { it.toManga() }
 
 				ID_BOOKMARKS -> db.getBookmarksDao().observe().first().keys
 					.map { it.toManga() }
@@ -166,7 +167,7 @@ class MangaSearchRepository @Inject constructor(
 				else -> db.getFavouritesDao()
 					.observeAll(sectionId, ListSortOrder.NEWEST, emptySet(), limit, query)
 					.first()
-					.map { it.manga.toManga() }
+					.map { it.toManga() }
 			}
 			for (manga in items) {
 				if (settings.isNsfwContentDisabled && manga.isNsfw) continue
