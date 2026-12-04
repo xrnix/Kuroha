@@ -33,9 +33,9 @@ import org.koitharu.kotatsu.search.domain.ScreenSearchQuery
 import org.koitharu.kotatsu.search.ui.suggestion.model.SearchSuggestionItem
 import javax.inject.Inject
 
-private const val DEBOUNCE_TIMEOUT = 150L
+private const val DEBOUNCE_TIMEOUT = 80L
 private const val MAX_MANGA_ITEMS = 12
-private const val MAX_LIBRARY_MANGA_ITEMS = 30
+private const val MAX_LIBRARY_MANGA_ITEMS = 60
 private const val MAX_QUERY_ITEMS = 16
 private const val MAX_HINTS_ITEMS = 3
 private const val MAX_AUTHORS_ITEMS = 2
@@ -119,7 +119,9 @@ class SearchSuggestionViewModel @Inject constructor(
 		query.value = newQuery
 		// Typing again is a new intent; collapse back to the single entry.
 		areListsExpanded.value = false
-		if (isScoped.value && newQuery.isEmpty()) {
+		if (screenScope.value == SearchSuggestionScope.FAVOURITES) {
+			screenSearchQuery.set(SearchSuggestionScope.FAVOURITES, newQuery)
+		} else if (isScoped.value && newQuery.isEmpty()) {
 			// In filter mode an empty bar means an unfiltered screen. Without this the filter is only
 			// ever written on submit, so clearing the text leaves the old one applied and it reappears
 			// in the bar the next time this screen is shown.
@@ -420,7 +422,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		if (manga.isEmpty()) {
 			emptyList()
 		} else {
-			listOf(SearchSuggestionItem.MangaList(manga))
+			listOf(SearchSuggestionItem.MangaList(manga, isGrid = true))
 		}
 	}.getOrElse { e ->
 		e.printStackTraceDebug()
