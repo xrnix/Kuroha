@@ -33,6 +33,7 @@ class FavouritesCategoryEditActivity :
 
 	private val name = mutableStateOf("")
 	private val sortOrder = mutableStateOf(ListSortOrder.NEWEST)
+	private val enabledSortChips = mutableStateOf<Set<String>>(emptySet())
 	private val isTrackerEnabled = mutableStateOf(true)
 	private val isShelfEnabled = mutableStateOf(true)
 	private val error = mutableStateOf<String?>(null)
@@ -43,6 +44,11 @@ class FavouritesCategoryEditActivity :
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		if (savedInstanceState == null) {
+			val initialChips = viewModel.initialSortChips
+			enabledSortChips.value = initialChips
+			baseline = baseline.copy(enabledSortChips = initialChips)
+		}
 		setContentView(ActivityCategoryEditBinding.inflate(layoutInflater))
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		viewBinding.buttonDone.setOnClickListener(this)
@@ -61,9 +67,13 @@ class FavouritesCategoryEditActivity :
 						name.value = it
 						updateDoneButton()
 					},
-					sortOrder = sortOrder.value,
-					onSortOrderChange = {
-						sortOrder.value = it
+					enabledSortChips = enabledSortChips.value,
+					onToggleSortChip = { chipName ->
+						val next = enabledSortChips.value.toMutableSet()
+						if (!next.add(chipName)) {
+							next.remove(chipName)
+						}
+						enabledSortChips.value = next
 						updateDoneButton()
 					},
 					isTrackerSectionVisible = isTrackerSectionVisible,
@@ -129,6 +139,7 @@ class FavouritesCategoryEditActivity :
 				sortOrder = sortOrder.value,
 				isTrackerEnabled = isTrackerEnabled.value,
 				isVisibleOnShelf = isShelfEnabled.value,
+				enabledSortChips = enabledSortChips.value,
 			)
 		}
 	}
@@ -143,6 +154,7 @@ class FavouritesCategoryEditActivity :
 			sortOrder = category.order,
 			isTrackerEnabled = category.isTrackingEnabled,
 			isShelfEnabled = category.isVisibleInLibrary,
+			enabledSortChips = viewModel.initialSortChips,
 		)
 		if (!isSeeded) {
 			isSeeded = true
@@ -150,6 +162,7 @@ class FavouritesCategoryEditActivity :
 			sortOrder.value = baseline.sortOrder
 			isTrackerEnabled.value = baseline.isTrackerEnabled
 			isShelfEnabled.value = baseline.isShelfEnabled
+			enabledSortChips.value = baseline.enabledSortChips
 		}
 		updateDoneButton()
 	}
@@ -159,6 +172,7 @@ class FavouritesCategoryEditActivity :
 		sortOrder = sortOrder.value,
 		isTrackerEnabled = isTrackerEnabled.value,
 		isShelfEnabled = isShelfEnabled.value,
+		enabledSortChips = enabledSortChips.value,
 	)
 
 	private fun updateDoneButton() {
@@ -172,6 +186,7 @@ class FavouritesCategoryEditActivity :
 		val sortOrder: ListSortOrder = ListSortOrder.NEWEST,
 		val isTrackerEnabled: Boolean = true,
 		val isShelfEnabled: Boolean = true,
+		val enabledSortChips: Set<String> = emptySet(),
 	)
 
 	companion object {

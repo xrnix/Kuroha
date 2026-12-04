@@ -139,8 +139,8 @@ class FavouriteCategoriesActivity :
 		viewModel.setActionsEnabled(true)
 	}
 
-	override fun onShowAllClick(isChecked: Boolean) {
-		viewModel.setAllCategoriesVisible(isChecked)
+	override fun onShowAllClick(id: Long, isChecked: Boolean) {
+		viewModel.setSpecialCategoryVisible(id, isChecked)
 	}
 
 	override fun onDragHandleTouch(holder: RecyclerView.ViewHolder): Boolean {

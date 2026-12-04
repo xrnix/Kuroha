@@ -110,14 +110,27 @@ class FavouritesListViewModel @Inject constructor(
 			.map { it?.order }
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
 
+	private val enabledSortChips = appSettings.observeAsFlow(AppSettings.KEY_LIBRARY_SORT_CHIPS) {
+		librarySortChips
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.librarySortChips)
+
 	override val content = combine(
 		observeFavorites(),
 		quickFilter.appliedOptions,
 		observeListModeWithTriggers(),
 		sortOrder,
+		enabledSortChips,
 		refreshTrigger,
-	) { list, filters, mode, order, _ ->
-		list.mapList(mode, filters, order)
+	) { values ->
+		@Suppress("UNCHECKED_CAST")
+		val list = values[0] as List<Manga>
+		@Suppress("UNCHECKED_CAST")
+		val filters = values[1] as Set<ListFilterOption>
+		val mode = values[2] as ListMode
+		val order = values[3] as ListSortOrder?
+		@Suppress("UNCHECKED_CAST")
+		val chips = values[4] as Set<String>
+		list.mapList(mode, filters, order, chips)
 	}.distinctUntilChanged().onEach {
 		isPaginationReady.set(true)
 	}.catch {
@@ -215,11 +228,14 @@ class FavouritesListViewModel @Inject constructor(
 		mode: ListMode,
 		filters: Set<ListFilterOption>,
 		order: ListSortOrder?,
+		enabledChips: Set<String>,
 	): List<ListModel> {
 		val headerChipBar = if (categoryId == ID_TRACKING) {
 			quickFilter.filterItem(filters)
 		} else {
-			QuickFilter(items = emptyList(), sortChips = buildSortChips(order))
+			buildSortChips(order, enabledChips).takeIf { it.isNotEmpty() }?.let {
+				QuickFilter(items = emptyList(), sortChips = it)
+			}
 		}
 		if (isEmpty()) {
 			// A text filter counts as a filter: the "no favourites yet" copy would otherwise suggest the
@@ -238,7 +254,7 @@ class FavouritesListViewModel @Inject constructor(
 		return result
 	}
 
-	private fun buildSortChips(current: ListSortOrder?): List<QuickFilter.SortChipModel> = listOf(
+	private fun buildSortChips(current: ListSortOrder?, enabled: Set<String>): List<QuickFilter.SortChipModel> = listOf(
 		sortChip(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑", current),
 		sortChip(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A", current),
 		sortChip(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑", current),
@@ -247,7 +263,7 @@ class FavouritesListViewModel @Inject constructor(
 		sortChip(R.string.tracking_status, ListSortOrder.TRACKING_STATUS, null, "", "", current),
 		sortChip(R.string.updated, ListSortOrder.UPDATED, null, "", "", current),
 		sortChip(R.string.by_rating, ListSortOrder.RATING, null, "", "", current),
-	)
+	).filter { it.primary.name in enabled }
 
 	private fun sortChip(
 		labelResId: Int,

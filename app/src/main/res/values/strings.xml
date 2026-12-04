@@ -56,6 +56,8 @@
     <string name="sort_chip_label">Sort: %1$s</string>
     <string name="sort_applies_all">Applies to All &amp; Tracking tabs</string>
     <string name="sort_applies_category">Applies to this category</string>
+    <string name="top_sort_chips">Top sort chips</string>
+    <string name="top_sort_chips_summary">Choose which sorting chips appear at the top of Library categories</string>
     <string name="filter">Filter</string>
     <string name="sort">Sort</string>
     <string name="display">Display</string>

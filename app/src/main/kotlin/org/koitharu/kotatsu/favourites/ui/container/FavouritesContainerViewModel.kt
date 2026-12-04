@@ -37,21 +37,36 @@ class FavouritesContainerViewModel @Inject constructor(
 	val categories = combine(
 		categoriesStateFlow.filterNotNull(),
 		observeAllFavouritesVisibility(),
-	) { list, showAll ->
-		list.toUi(showAll)
+		settings.observeAsFlow(AppSettings.KEY_TRACKING_TAB_VISIBLE) { isTrackingTabVisible },
+		settings.observeAsFlow(AppSettings.KEY_LOCAL_TAB_VISIBLE) { isLocalTabVisible },
+		settings.observeAsFlow(AppSettings.KEY_BOOKMARKS_TAB_VISIBLE) { isBookmarksTabVisible },
+	) { list, showAll, showTracking, showLocal, showBookmarks ->
+		list.toUi(showAll, showTracking, showLocal, showBookmarks)
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
 
-	val isEmpty = kotlinx.coroutines.flow.MutableStateFlow(false)
+	val isEmpty = categories.map { it.isEmpty() }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, false)
 
-	private fun List<FavouriteCategory>.toUi(showAll: Boolean): List<FavouriteTabModel> {
+	private fun List<FavouriteCategory>.toUi(
+		showAll: Boolean,
+		showTracking: Boolean,
+		showLocal: Boolean,
+		showBookmarks: Boolean,
+	): List<FavouriteTabModel> {
 		val result = ArrayList<FavouriteTabModel>(size + 4)
 		if (showAll) {
 			result.add(FavouriteTabModel(NO_ID, null))
 		}
 		mapTo(result) { FavouriteTabModel(it.id, it.title) }
-		result.add(FavouriteTabModel(ID_TRACKING, null))
-		result.add(FavouriteTabModel(ID_LOCAL, null))
-		result.add(FavouriteTabModel(ID_BOOKMARKS, null))
+		if (showTracking) {
+			result.add(FavouriteTabModel(ID_TRACKING, null))
+		}
+		if (showLocal) {
+			result.add(FavouriteTabModel(ID_LOCAL, null))
+		}
+		if (showBookmarks) {
+			result.add(FavouriteTabModel(ID_BOOKMARKS, null))
+		}
 		return result
 	}
 

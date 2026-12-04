@@ -31,6 +31,8 @@ class FavouritesCategoryEditViewModel @Inject constructor(
 
 	val onSaved = MutableEventFlow<Unit>()
 	val category = MutableStateFlow<FavouriteCategory?>(null)
+	val initialSortChips: Set<String>
+		get() = settings.librarySortChips
 
 	val isTrackerEnabled = flow {
 		emit(settings.isTrackerEnabled && AppSettings.TRACK_FAVOURITES in settings.trackSources)
@@ -51,9 +53,11 @@ class FavouritesCategoryEditViewModel @Inject constructor(
 		sortOrder: ListSortOrder,
 		isTrackerEnabled: Boolean,
 		isVisibleOnShelf: Boolean,
+		enabledSortChips: Set<String>,
 	) {
 		launchLoadingJob(Dispatchers.Default) {
 			check(title.isNotEmpty())
+			settings.librarySortChips = enabledSortChips
 			if (categoryId == NO_ID) {
 				repository.createCategory(title, sortOrder, isTrackerEnabled, isVisibleOnShelf)
 			} else {

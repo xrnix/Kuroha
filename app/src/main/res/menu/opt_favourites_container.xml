@@ -10,7 +10,7 @@
 	<item
 		android:id="@+id/action_manage"
 		android:orderInCategory="48"
-		android:title="@string/favourites_categories"
+		android:title="@string/categories"
 		android:titleCondensed="@string/categories" />
 
 </menu>

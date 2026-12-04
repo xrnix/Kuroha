@@ -65,7 +65,7 @@ fun allCategoriesAD(
 ) {
 	val eventListener = OnClickListener { v ->
 		if (v.id == R.id.imageView_visible) {
-			clickListener.onShowAllClick(!item.isVisible)
+			clickListener.onShowAllClick(item.id, !item.isVisible)
 		} else {
 			clickListener.onItemClick(null, v)
 		}
@@ -75,14 +75,17 @@ fun allCategoriesAD(
 	binding.imageViewVisible.setOnClickListener(eventListener)
 
 	bind {
-		binding.textViewSubtitle.text = if (item.mangaCount == 0) {
+		binding.textViewTitle.setText(item.titleResId)
+		binding.textViewSubtitle.text = if (item.mangaCount == 0 && item.id == 0L) {
 			getString(R.string.empty)
-		} else {
+		} else if (item.id == 0L) {
 			context.resources.getQuantityStringSafe(
 				R.plurals.items,
 				item.mangaCount,
 				item.mangaCount,
 			)
+		} else {
+			getString(R.string.show_on_shelf)
 		}
 		binding.imageViewVisible.isVisible = item.isActionsEnabled
 		binding.imageViewVisible.setImageResource(

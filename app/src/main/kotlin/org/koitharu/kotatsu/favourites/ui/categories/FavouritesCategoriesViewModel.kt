@@ -23,7 +23,7 @@ import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.favourites.domain.model.Cover
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.AllCategoriesListModel
 import org.koitharu.kotatsu.favourites.ui.categories.adapter.CategoryListModel
-import org.koitharu.kotatsu.list.ui.model.EmptyState
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingState
 import javax.inject.Inject
@@ -37,13 +37,22 @@ class FavouritesCategoriesViewModel @Inject constructor(
 	private var commitJob: Job? = null
 	private val isActionsEnabled = MutableStateFlow(true)
 
+	private val specialVisibility = combine(
+		settings.observeAsFlow(AppSettings.KEY_ALL_FAVOURITES_VISIBLE) { isAllFavouritesVisible },
+		settings.observeAsFlow(AppSettings.KEY_TRACKING_TAB_VISIBLE) { isTrackingTabVisible },
+		settings.observeAsFlow(AppSettings.KEY_LOCAL_TAB_VISIBLE) { isLocalTabVisible },
+		settings.observeAsFlow(AppSettings.KEY_BOOKMARKS_TAB_VISIBLE) { isBookmarksTabVisible },
+	) { showAll, showTracking, showLocal, showBookmarks ->
+		SpecialTabVisibility(showAll, showTracking, showLocal, showBookmarks)
+	}
+
 	val content = combine(
 		repository.observeCategoriesWithCovers(),
 		observeAllCategories(),
-		settings.observeAsFlow(AppSettings.KEY_ALL_FAVOURITES_VISIBLE) { isAllFavouritesVisible },
+		specialVisibility,
 		isActionsEnabled,
-	) { cats, all, showAll, hasActions ->
-		cats.toUiList(all, showAll, hasActions)
+	) { cats, all, visibility, hasActions ->
+		cats.toUiList(all, visibility, hasActions)
 	}.withErrorHandling()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
 
@@ -53,8 +62,13 @@ class FavouritesCategoriesViewModel @Inject constructor(
 		}
 	}
 
-	fun setAllCategoriesVisible(isVisible: Boolean) {
-		settings.isAllFavouritesVisible = isVisible
+	fun setSpecialCategoryVisible(id: Long, isVisible: Boolean) {
+		when (id) {
+			FavouritesContainerViewModel.ID_TRACKING -> settings.isTrackingTabVisible = isVisible
+			FavouritesContainerViewModel.ID_LOCAL -> settings.isLocalTabVisible = isVisible
+			FavouritesContainerViewModel.ID_BOOKMARKS -> settings.isBookmarksTabVisible = isVisible
+			else -> settings.isAllFavouritesVisible = isVisible
+		}
 	}
 
 	fun isEmpty(): Boolean = content.value.none { it is CategoryListModel }
@@ -93,25 +107,17 @@ class FavouritesCategoriesViewModel @Inject constructor(
 
 	private fun Map<FavouriteCategory, List<Cover>>.toUiList(
 		allFavorites: Pair<Int, List<Cover>>,
-		showAll: Boolean,
+		visibility: SpecialTabVisibility,
 		hasActions: Boolean,
 	): List<ListModel> {
-		if (isEmpty()) {
-			return listOf(
-				EmptyState(
-					icon = R.drawable.ic_empty_favourites,
-					textPrimary = R.string.text_empty_holder_primary,
-					textSecondary = R.string.empty_favourite_categories,
-					actionStringRes = 0,
-				),
-			)
-		}
-		val result = ArrayList<ListModel>(size + 1)
+		val result = ArrayList<ListModel>(size + 4)
 		result.add(
 			AllCategoriesListModel(
+				id = 0L,
+				titleResId = R.string.all_favourites,
 				mangaCount = allFavorites.first,
 				covers = allFavorites.second,
-				isVisible = showAll,
+				isVisible = visibility.showAll,
 				isActionsEnabled = hasActions,
 			),
 		)
@@ -124,8 +130,45 @@ class FavouritesCategoriesViewModel @Inject constructor(
 				isTrackerEnabled = settings.isTrackerEnabled && AppSettings.TRACK_FAVOURITES in settings.trackSources,
 			)
 		}
+		result.add(
+			AllCategoriesListModel(
+				id = FavouritesContainerViewModel.ID_TRACKING,
+				titleResId = R.string.tracking,
+				mangaCount = 0,
+				covers = emptyList(),
+				isVisible = visibility.showTracking,
+				isActionsEnabled = hasActions,
+			),
+		)
+		result.add(
+			AllCategoriesListModel(
+				id = FavouritesContainerViewModel.ID_LOCAL,
+				titleResId = R.string.on_device,
+				mangaCount = 0,
+				covers = emptyList(),
+				isVisible = visibility.showLocal,
+				isActionsEnabled = hasActions,
+			),
+		)
+		result.add(
+			AllCategoriesListModel(
+				id = FavouritesContainerViewModel.ID_BOOKMARKS,
+				titleResId = R.string.bookmarks,
+				mangaCount = 0,
+				covers = emptyList(),
+				isVisible = visibility.showBookmarks,
+				isActionsEnabled = hasActions,
+			),
+		)
 		return result
 	}
+
+	private data class SpecialTabVisibility(
+		val showAll: Boolean,
+		val showTracking: Boolean,
+		val showLocal: Boolean,
+		val showBookmarks: Boolean,
+	)
 
 	private fun observeAllCategories(): Flow<Pair<Int, List<Cover>>> {
 		return settings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) {

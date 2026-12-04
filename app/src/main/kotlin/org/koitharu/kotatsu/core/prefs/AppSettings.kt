@@ -328,6 +328,22 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_ALL_FAVOURITES_VISIBLE, true)
 		set(value) = prefs.edit { putBoolean(KEY_ALL_FAVOURITES_VISIBLE, value) }
 
+	var isTrackingTabVisible: Boolean
+		get() = prefs.getBoolean(KEY_TRACKING_TAB_VISIBLE, true)
+		set(value) = prefs.edit { putBoolean(KEY_TRACKING_TAB_VISIBLE, value) }
+
+	var isLocalTabVisible: Boolean
+		get() = prefs.getBoolean(KEY_LOCAL_TAB_VISIBLE, true)
+		set(value) = prefs.edit { putBoolean(KEY_LOCAL_TAB_VISIBLE, value) }
+
+	var isBookmarksTabVisible: Boolean
+		get() = prefs.getBoolean(KEY_BOOKMARKS_TAB_VISIBLE, true)
+		set(value) = prefs.edit { putBoolean(KEY_BOOKMARKS_TAB_VISIBLE, value) }
+
+	var librarySortChips: Set<String>
+		get() = prefs.getStringSet(KEY_LIBRARY_SORT_CHIPS, null) ?: DEFAULT_LIBRARY_SORT_CHIPS
+		set(value) = prefs.edit { putStringSet(KEY_LIBRARY_SORT_CHIPS, value) }
+
 	val isTrackerEnabled: Boolean
 		get() = prefs.getBoolean(KEY_TRACKER_ENABLED, true)
 
@@ -1262,6 +1278,21 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_DOWNLOADS_METERED_NETWORK = "downloads_metered_network"
 		const val KEY_DOWNLOADS_FORMAT = "downloads_format"
 		const val KEY_ALL_FAVOURITES_VISIBLE = "all_favourites_visible"
+		const val KEY_TRACKING_TAB_VISIBLE = "tracking_tab_visible"
+		const val KEY_LOCAL_TAB_VISIBLE = "local_tab_visible"
+		const val KEY_BOOKMARKS_TAB_VISIBLE = "bookmarks_tab_visible"
+		const val KEY_LIBRARY_SORT_CHIPS = "library_sort_chips"
+
+		val DEFAULT_LIBRARY_SORT_CHIPS: Set<String> = setOf(
+			ListSortOrder.NEWEST.name,
+			ListSortOrder.ALPHABETIC.name,
+			ListSortOrder.LAST_READ.name,
+			ListSortOrder.REMAINING_CHAPTERS.name,
+			ListSortOrder.TOTAL_CHAPTERS.name,
+			ListSortOrder.TRACKING_STATUS.name,
+			ListSortOrder.UPDATED.name,
+			ListSortOrder.RATING.name,
+		)
 		const val KEY_DOH = "doh"
 		const val KEY_EXIT_CONFIRM = "exit_confirm"
 		const val KEY_INCOGNITO_MODE = "incognito"
