@@ -19,7 +19,8 @@ class LocalListMenuProvider(
 
 	override fun onPrepareMenu(menu: Menu) {
 		super.onPrepareMenu(menu)
-		menu.findItem(R.id.action_filter)?.isVisible = fragment.router.isFilterSupported()
+		val isInLibrary = fragment.parentFragment is org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerFragment
+		menu.findItem(R.id.action_filter)?.isVisible = !isInLibrary && fragment.router.isFilterSupported()
 	}
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {

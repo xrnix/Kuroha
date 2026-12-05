@@ -134,7 +134,7 @@ class LocalListViewModel @Inject constructor(
 	}
 
 	override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-		if (key == AppSettings.KEY_LOCAL_MANGA_DIRS) {
+		if (key == AppSettings.KEY_LOCAL_MANGA_DIRS || key == AppSettings.KEY_LIBRARY_GENRE_FILTERS) {
 			onRefresh()
 		}
 	}
@@ -150,7 +150,15 @@ class LocalListViewModel @Inject constructor(
 		destination: MutableCollection<in ListModel>,
 		manga: Collection<Manga>,
 		mode: ListMode
-	) = mangaListMapper.toListModelList(destination, manga, mode, MangaListMapper.NO_SAVED)
+	) {
+		val genreFilters = settings.libraryGenreFilters
+		val filtered = if (genreFilters.isEmpty()) {
+			manga
+		} else {
+			manga.filter { item -> item.tags.any { it.title in genreFilters } }
+		}
+		mangaListMapper.toListModelList(destination, filtered, mode, MangaListMapper.NO_SAVED)
+	}
 
 	override fun createEmptyState(canResetFilter: Boolean): EmptyState = if (canResetFilter) {
 		super.createEmptyState(true)

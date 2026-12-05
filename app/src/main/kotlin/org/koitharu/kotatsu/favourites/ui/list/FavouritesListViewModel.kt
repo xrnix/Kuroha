@@ -114,6 +114,14 @@ class FavouritesListViewModel @Inject constructor(
 		librarySortChips
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.librarySortChips)
 
+	private val persistedGenreFilters = appSettings.observeAsFlow(AppSettings.KEY_LIBRARY_GENRE_FILTERS) {
+		libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) }
+	}.stateIn(
+		viewModelScope + Dispatchers.Default,
+		SharingStarted.Eagerly,
+		appSettings.libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) },
+	)
+
 	override val content = combine(
 		observeFavorites(),
 		quickFilter.appliedOptions,
@@ -164,6 +172,7 @@ class FavouritesListViewModel @Inject constructor(
 
 	override fun clearFilter() {
 		screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
+		appSettings.libraryGenreFilters = emptySet()
 		quickFilter.clearFilter()
 	}
 
@@ -285,7 +294,7 @@ class FavouritesListViewModel @Inject constructor(
 	private fun observeFavorites() = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		combine(
 			sortOrder.filterNotNull(),
-			quickFilter.appliedOptions.combineWithSettings(),
+			combine(quickFilter.appliedOptions.combineWithSettings(), persistedGenreFilters) { a, b -> a + b },
 			limit,
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { order, filters, limit, searchQuery ->
@@ -294,7 +303,7 @@ class FavouritesListViewModel @Inject constructor(
 		}.flattenLatest()
 	} else {
 		combine(
-			quickFilter.appliedOptions.combineWithSettings(),
+			combine(quickFilter.appliedOptions.combineWithSettings(), persistedGenreFilters) { a, b -> a + b },
 			limit,
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { filters, limit, searchQuery ->

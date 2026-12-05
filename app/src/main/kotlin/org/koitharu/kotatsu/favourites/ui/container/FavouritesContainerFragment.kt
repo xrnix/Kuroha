@@ -184,6 +184,14 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 		return x
 	}
 
+	fun showGenreFilterSheet() {
+		val tag = org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.TAG
+		if (childFragmentManager.findFragmentByTag(tag) == null) {
+			org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet()
+				.show(childFragmentManager, tag)
+		}
+	}
+
 	fun showFilterSortSheet(initialTab: Int = org.koitharu.kotatsu.favourites.ui.list.FavouritesFilterSortSheet.TAB_DISPLAY) {
 		when (val current = findCurrentFragment()) {
 			is org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment -> current.showFilterSortSheet(initialTab)

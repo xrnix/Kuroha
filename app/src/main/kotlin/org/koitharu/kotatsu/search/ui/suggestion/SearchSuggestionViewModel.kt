@@ -143,10 +143,6 @@ class SearchSuggestionViewModel @Inject constructor(
 	}
 
 	fun toggleLibrarySection(sectionId: Long) {
-		if (sectionId == 0L) {
-			selectedLibrarySections.value = emptySet()
-			return
-		}
 		val current = selectedLibrarySections.value.toMutableSet()
 		if (!current.add(sectionId)) {
 			current.remove(sectionId)
@@ -338,7 +334,7 @@ class SearchSuggestionViewModel @Inject constructor(
 					add(
 						ChipsView.ChipModel(
 							titleResId = R.string.all_favourites,
-							isChecked = selected.isEmpty(),
+							isChecked = 0L in selected,
 							data = 0L,
 						),
 					)

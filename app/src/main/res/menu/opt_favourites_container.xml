@@ -3,6 +3,11 @@
 	xmlns:android="http://schemas.android.com/apk/res/android">
 
 	<item
+		android:id="@+id/action_genre_filter"
+		android:orderInCategory="35"
+		android:title="@string/filter" />
+
+	<item
 		android:id="@+id/action_display"
 		android:orderInCategory="40"
 		android:title="@string/display" />

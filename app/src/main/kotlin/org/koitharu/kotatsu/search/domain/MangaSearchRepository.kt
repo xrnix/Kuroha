@@ -22,6 +22,7 @@ import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel
 import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.ListSortOrder
+import org.koitharu.kotatsu.local.data.LocalMangaRepository
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.core.model.getTitle
@@ -48,6 +49,7 @@ class MangaSearchRepository @Inject constructor(
 	@ApplicationContext private val context: Context,
 	private val recentSuggestions: SearchRecentSuggestions,
 	private val settings: AppSettings,
+	private val localMangaRepository: LocalMangaRepository,
 ) {
 
 	/**
@@ -151,16 +153,19 @@ class MangaSearchRepository @Inject constructor(
 		perSectionLimit: Int = 20,
 	): List<LibrarySearchSection> {
 		val trimmed = query.trim()
+		val tokens = if (trimmed.isEmpty()) emptyList() else trimmed.split(Regex("\\s+"))
 		val match: (Manga) -> Boolean = { manga ->
-			if (trimmed.isEmpty()) {
+			if (tokens.isEmpty()) {
 				true
 			} else {
 				val sourceTitle = runCatching { manga.source.getTitle(context) }.getOrDefault("")
-				manga.title.contains(trimmed, ignoreCase = true) ||
-					manga.altTitles.any { it.contains(trimmed, ignoreCase = true) } ||
-					manga.authors.any { it.contains(trimmed, ignoreCase = true) } ||
-					manga.tags.any { it.title.contains(trimmed, ignoreCase = true) } ||
-					sourceTitle.contains(trimmed, ignoreCase = true)
+				tokens.all { token ->
+					manga.title.contains(token, ignoreCase = true) ||
+						manga.altTitles.any { it.contains(token, ignoreCase = true) } ||
+						manga.authors.any { it.contains(token, ignoreCase = true) } ||
+						manga.tags.any { it.title.contains(token, ignoreCase = true) } ||
+						sourceTitle.contains(token, ignoreCase = true)
+				}
 			}
 		}
 		fun List<Manga>.filterAndRank(): List<Manga> {
@@ -188,42 +193,43 @@ class MangaSearchRepository @Inject constructor(
 			}
 		}
 
-		if (includeAll) {
-			val remaining = db.getFavouritesDao().findAll()
-				.map { it.toManga() }
-				.filter { it.id !in seenInCategories }
-				.filterAndRank()
-			if (remaining.isNotEmpty()) {
-				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), remaining))
+		if (includeAll || 0L in selectedSectionIds) {
+			val allFavs = db.getFavouritesDao().findAll().map { it.toManga() }
+			val pool = if (0L in selectedSectionIds) allFavs else allFavs.filter { it.id !in seenInCategories }
+			val items = pool.filterAndRank()
+			if (items.isNotEmpty()) {
+				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), items))
 			}
 		}
 
 		if ((includeAll && settings.isTrackingTabVisible) || ID_TRACKING in selectedSectionIds) {
-			val items = db.getFavouritesDao()
-				.observeAll(ID_TRACKING, ListSortOrder.NEWEST, emptySet(), 500, "")
-				.first()
-				.map { it.toManga() }
-				.filterAndRank()
+			val items = runCatching {
+				db.getFavouritesDao()
+					.observeAll(ID_TRACKING, ListSortOrder.NEWEST, emptySet(), 500, "")
+					.first()
+					.map { it.toManga() }
+					.filterAndRank()
+			}.getOrDefault(emptyList())
 			if (items.isNotEmpty()) {
 				sections.add(LibrarySearchSection(ID_TRACKING, context.getString(R.string.tracking), items))
 			}
 		}
 
 		if ((includeAll && settings.isLocalTabVisible) || ID_LOCAL in selectedSectionIds) {
-			val items = db.getFavouritesDao()
-				.observeAll(0L, ListSortOrder.NEWEST, setOf(ListFilterOption.Downloaded), 500, "")
-				.first()
-				.map { it.toManga() }
-				.filterAndRank()
+			val items = runCatching {
+				localMangaRepository.getList(0, null, null).filterAndRank()
+			}.getOrDefault(emptyList())
 			if (items.isNotEmpty()) {
 				sections.add(LibrarySearchSection(ID_LOCAL, context.getString(R.string.on_device), items))
 			}
 		}
 
 		if ((includeAll && settings.isBookmarksTabVisible) || ID_BOOKMARKS in selectedSectionIds) {
-			val items = db.getBookmarksDao().observe().first().keys
-				.map { it.toManga() }
-				.filterAndRank()
+			val items = runCatching {
+				db.getBookmarksDao().observe().first().keys
+					.map { it.toManga() }
+					.filterAndRank()
+			}.getOrDefault(emptyList())
 			if (items.isNotEmpty()) {
 				sections.add(LibrarySearchSection(ID_BOOKMARKS, context.getString(R.string.bookmarks), items))
 			}

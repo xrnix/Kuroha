@@ -344,6 +344,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getStringSet(KEY_LIBRARY_SORT_CHIPS, null) ?: DEFAULT_LIBRARY_SORT_CHIPS
 		set(value) = prefs.edit { putStringSet(KEY_LIBRARY_SORT_CHIPS, value) }
 
+	var libraryGenreFilters: Set<String>
+		get() = prefs.getStringSet(KEY_LIBRARY_GENRE_FILTERS, null).orEmpty()
+		set(value) = prefs.edit { putStringSet(KEY_LIBRARY_GENRE_FILTERS, value) }
+
 	val isTrackerEnabled: Boolean
 		get() = prefs.getBoolean(KEY_TRACKER_ENABLED, true)
 
@@ -1282,6 +1286,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_LOCAL_TAB_VISIBLE = "local_tab_visible"
 		const val KEY_BOOKMARKS_TAB_VISIBLE = "bookmarks_tab_visible"
 		const val KEY_LIBRARY_SORT_CHIPS = "library_sort_chips"
+		const val KEY_LIBRARY_GENRE_FILTERS = "library_genre_filters"
 
 		val DEFAULT_LIBRARY_SORT_CHIPS: Set<String> = setOf(
 			ListSortOrder.NEWEST.name,
