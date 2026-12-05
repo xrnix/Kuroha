@@ -51,6 +51,18 @@ class TrackingRepository @Inject constructor(
 		return db.getTracksDao().findNewChapters(mangaId)
 	}
 
+	suspend fun getNewChaptersCounts(mangaIds: Collection<Long>): Map<Long, Int> {
+		if (mangaIds.isEmpty()) return emptyMap()
+		val dao = db.getTracksDao()
+		val result = HashMap<Long, Int>()
+		for (chunk in mangaIds.chunked(500)) {
+			for (row in dao.findNewChaptersBatch(chunk)) {
+				result[row.mangaId] = row.chaptersNew
+			}
+		}
+		return result
+	}
+
 	fun observeNewChaptersCount(mangaId: Long): Flow<Int> {
 		return db.getTracksDao().observeNewChapters(mangaId)
 	}

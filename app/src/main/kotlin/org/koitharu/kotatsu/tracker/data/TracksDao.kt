@@ -77,6 +77,14 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 	@Query("SELECT IFNULL(chapters_new,0) FROM tracks WHERE manga_id = :mangaId")
 	abstract suspend fun findNewChapters(mangaId: Long): Int
 
+	@Query("SELECT manga_id AS mangaId, IFNULL(chapters_new, 0) AS chaptersNew FROM tracks WHERE manga_id IN (:mangaIds) AND chapters_new > 0")
+	abstract suspend fun findNewChaptersBatch(mangaIds: Collection<Long>): List<TrackNewChapters>
+
+	data class TrackNewChapters(
+		val mangaId: Long,
+		val chaptersNew: Int,
+	)
+
 	@Query("SELECT COUNT(*) FROM tracks")
 	abstract suspend fun getTracksCount(): Int
 

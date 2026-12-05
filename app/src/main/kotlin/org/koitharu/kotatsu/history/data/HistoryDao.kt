@@ -151,6 +151,15 @@ abstract class HistoryDao : MangaQueryBuilder.ConditionCallback {
 	@Query("SELECT percent FROM history WHERE manga_id = :id AND deleted_at = 0")
 	abstract suspend fun findProgress(id: Long): Float?
 
+	@Query("SELECT manga_id AS mangaId, percent, chapters AS chaptersCount FROM history WHERE manga_id IN (:ids) AND deleted_at = 0")
+	abstract suspend fun findProgressBatch(ids: Collection<Long>): List<HistoryProgressTuple>
+
+	data class HistoryProgressTuple(
+		val mangaId: Long,
+		val percent: Float,
+		val chaptersCount: Int,
+	)
+
 	fun dump(): Flow<HistoryWithManga> = flow {
 		val window = 10
 		var offset = 0

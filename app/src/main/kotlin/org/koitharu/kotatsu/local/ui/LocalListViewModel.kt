@@ -72,14 +72,6 @@ class LocalListViewModel @Inject constructor(
 
 	val onMangaRemoved = MutableEventFlow<Unit>()
 	private val showInlineFilter: Boolean = savedStateHandle[AppRouter.KEY_IS_BOTTOMTAB] ?: false
-	private val isInLibrary: Boolean = savedStateHandle[LocalListFragment.ARG_IN_LIBRARY] ?: false
-
-	override val listMode = if (isInLibrary) {
-		settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
-			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.favoritesListMode)
-	} else {
-		super.listMode
-	}
 
 	init {
 		launchJob(Dispatchers.Default) {

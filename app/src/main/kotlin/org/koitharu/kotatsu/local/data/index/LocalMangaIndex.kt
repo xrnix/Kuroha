@@ -72,6 +72,18 @@ class LocalMangaIndex @Inject constructor(
 		return db.getLocalMangaIndexDao().findPath(mangaId) != null
 	}
 
+	suspend fun getSavedIds(mangaIds: Collection<Long>): Set<Long> {
+		if (mangaIds.isEmpty()) return emptySet()
+		val dao = db.getLocalMangaIndexDao()
+		val result = HashSet<Long>()
+		for (chunk in mangaIds.chunked(500)) {
+			for (id in dao.findSavedIds(chunk)) {
+				result.add(id)
+			}
+		}
+		return result
+	}
+
 	suspend fun put(manga: LocalManga) = mutex.withLock {
 		db.withTransaction {
 			upsert(manga)

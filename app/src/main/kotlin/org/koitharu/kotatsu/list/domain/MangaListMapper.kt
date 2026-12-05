@@ -6,6 +6,8 @@ import androidx.annotation.ColorRes
 import androidx.annotation.IntDef
 import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.parser.MangaDataRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -58,10 +60,64 @@ class MangaListMapper @Inject constructor(
 		@Flags flags: Int = DEFAULTS,
 		pinnedIds: Set<Long> = emptySet(),
 	) {
+		if (manga.isEmpty()) return
 		val options = getOptions(flags)
-		val overrides = dataRepository.getOverrides()
-		manga.mapTo(destination) {
-			toListModelImpl(it, mode, options, overrides[it.id], it.id in pinnedIds)
+		val ids = manga.map { it.id }
+		val needCounter = options.isBadgeEnabled(COUNTER) && settings.isTrackerEnabled
+		val needProgress = mode != ListMode.LIST && options.isBadgeEnabled(PROGRESS)
+		val needFavorite = mode != ListMode.LIST && options.isBadgeEnabled(FAVORITE)
+		val needSaved = mode != ListMode.LIST && options.isBadgeEnabled(SAVED)
+		val progressMode = settings.progressIndicatorMode
+
+		coroutineScope {
+			val overridesDeferred = async { dataRepository.getOverrides() }
+			val countersDeferred = if (needCounter) async { trackingRepository.getNewChaptersCounts(ids) } else null
+			val progressDeferred = if (needProgress) async { historyRepository.getProgressMap(ids, progressMode) } else null
+			val favouritesDeferred = if (needFavorite) async { favouritesRepository.getFavouriteIds(ids) } else null
+			val savedDeferred = if (needSaved) async { localMangaIndex.getSavedIds(ids) } else null
+
+			val overrides = overridesDeferred.await()
+			val counters = countersDeferred?.await().orEmpty()
+			val progressMap = progressDeferred?.await().orEmpty()
+			val favouriteIds = favouritesDeferred?.await().orEmpty()
+			val savedIds = savedDeferred?.await().orEmpty()
+
+			manga.mapTo(destination) { item ->
+				val id = item.id
+				val override = overrides[id]
+				val counter = counters[id] ?: 0
+				val isPinned = id in pinnedIds
+				when (mode) {
+					ListMode.LIST -> MangaCompactListModel(
+						manga = item,
+						override = override,
+						subtitle = item.tags.joinToString(", ") { it.title },
+						counter = counter,
+					)
+
+					ListMode.DETAILED_LIST -> MangaDetailedListModel(
+						subtitle = item.altTitles.firstOrNull(),
+						manga = item,
+						override = override,
+						counter = counter,
+						progress = progressMap[id],
+						isFavorite = id in favouriteIds,
+						isSaved = id in savedIds,
+						tags = mapTags(item.tags),
+						isPinned = isPinned,
+					)
+
+					ListMode.GRID -> MangaGridModel(
+						manga = item,
+						override = override,
+						counter = counter,
+						progress = progressMap[id],
+						isFavorite = id in favouriteIds,
+						isSaved = id in savedIds,
+						isPinned = isPinned,
+					)
+				}
+			}
 		}
 	}
 

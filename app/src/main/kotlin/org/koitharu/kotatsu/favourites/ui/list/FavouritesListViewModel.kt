@@ -48,7 +48,7 @@ import org.koitharu.kotatsu.local.data.LocalStorageChanges
 import org.koitharu.kotatsu.local.domain.model.LocalManga
 import kotlinx.coroutines.flow.SharedFlow
 
-private const val PAGE_SIZE = 16
+private const val PAGE_SIZE = 32
 
 @HiltViewModel
 class FavouritesListViewModel @Inject constructor(
@@ -61,7 +61,7 @@ class FavouritesListViewModel @Inject constructor(
 	private val appSettings: AppSettings,
 	mangaDataRepository: MangaDataRepository,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>,
-) : MangaListViewModel(appSettings, mangaDataRepository, localStorageChanges), QuickFilterListener {
+) : MangaListViewModel(appSettings, mangaDataRepository, localStorageChanges, useFavoritesListMode = true), QuickFilterListener {
 
 	val categoryId: Long = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
 	private val quickFilter = quickFilterFactory.create(categoryId)
@@ -97,9 +97,6 @@ class FavouritesListViewModel @Inject constructor(
 			appSettings.isGridSpacingIncreased = value
 		}
 
-	override val listMode = appSettings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.favoritesListMode)
-
 	val sortOrder: StateFlow<ListSortOrder?> = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		appSettings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) {
 			allFavoritesSortOrder
@@ -108,13 +105,13 @@ class FavouritesListViewModel @Inject constructor(
 		repository.observeCategory(categoryId)
 			.withErrorHandling()
 			.map { it?.order }
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), null)
 
 	private val persistedGenreFilters = appSettings.observeAsFlow(AppSettings.KEY_LIBRARY_GENRE_FILTERS) {
 		libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) }
 	}.stateIn(
 		viewModelScope + Dispatchers.Default,
-		SharingStarted.Eagerly,
+		SharingStarted.WhileSubscribed(5_000),
 		appSettings.libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) },
 	)
 
@@ -129,7 +126,7 @@ class FavouritesListViewModel @Inject constructor(
 		isPaginationReady.set(true)
 	}.catch {
 		emit(listOf(it.toErrorState(canRetry = false)))
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), listOf(LoadingState()))
 
 	override fun onRefresh() {
 		refreshTrigger.value = Any()

@@ -68,7 +68,12 @@ open class RemoteListViewModel @Inject constructor(
 	mangaDataRepository: MangaDataRepository,
 	@ApplicationContext private val appContext: Context,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>
-) : MangaListViewModel(settings, mangaDataRepository, localStorageChanges), FilterCoordinator.Owner {
+) : MangaListViewModel(
+	settings = settings,
+	mangaDataRepository = mangaDataRepository,
+	localStorageChanges = localStorageChanges,
+	useFavoritesListMode = savedStateHandle[org.koitharu.kotatsu.local.ui.LocalListFragment.ARG_IN_LIBRARY] == true,
+), FilterCoordinator.Owner {
 
 	val source = MangaSource(savedStateHandle[RemoteListFragment.ARG_SOURCE])
 	val isRandomLoading = MutableStateFlow(false)

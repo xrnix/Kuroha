@@ -194,6 +194,18 @@ class FavouritesRepository @Inject constructor(
 		return db.getFavouritesDao().findCategoriesCount(mangaId) != 0
 	}
 
+	suspend fun getFavouriteIds(mangaIds: Collection<Long>): Set<Long> {
+		if (mangaIds.isEmpty()) return emptySet()
+		val dao = db.getFavouritesDao()
+		val result = HashSet<Long>()
+		for (chunk in mangaIds.chunked(500)) {
+			for (id in dao.findFavouriteIds(chunk)) {
+				result.add(id)
+			}
+		}
+		return result
+	}
+
 	suspend fun getCategoriesIds(mangaId: Long): Set<Long> {
 		return db.getFavouritesDao().findCategoriesIds(mangaId).toSet()
 	}

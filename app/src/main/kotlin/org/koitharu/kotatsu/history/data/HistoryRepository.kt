@@ -188,6 +188,26 @@ class HistoryRepository @Inject constructor(
 		).takeIf { it.isValid() }
 	}
 
+	suspend fun getProgressMap(mangaIds: Collection<Long>, mode: ProgressIndicatorMode): Map<Long, ReadingProgress> {
+		if (mangaIds.isEmpty()) return emptyMap()
+		val dao = db.getHistoryDao()
+		val result = HashMap<Long, ReadingProgress>(mangaIds.size)
+		for (chunk in mangaIds.chunked(500)) {
+			for (row in dao.findProgressBatch(chunk)) {
+				val fixedPercent = if (ReadingProgress.isCompleted(row.percent)) 1f else row.percent
+				val progress = ReadingProgress(
+					percent = fixedPercent,
+					totalChapters = row.chaptersCount,
+					mode = mode,
+				)
+				if (progress.isValid()) {
+					result[row.mangaId] = progress
+				}
+			}
+		}
+		return result
+	}
+
 	suspend fun clear() {
 		db.getHistoryDao().clear()
 	}

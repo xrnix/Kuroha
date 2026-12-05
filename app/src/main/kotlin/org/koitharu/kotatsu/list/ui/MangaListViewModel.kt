@@ -31,11 +31,17 @@ abstract class MangaListViewModel(
 	private val settings: AppSettings,
 	private val mangaDataRepository: MangaDataRepository,
 	@param:LocalStorageChanges private val localStorageChanges: SharedFlow<LocalManga?>,
+	useFavoritesListMode: Boolean = false,
 ) : BaseViewModel() {
 
 	abstract val content: StateFlow<List<ListModel>>
-	open val listMode = settings.observeAsFlow(AppSettings.KEY_LIST_MODE) { listMode }
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.listMode)
+	open val listMode: StateFlow<ListMode> = if (useFavoritesListMode) {
+		settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
+			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.favoritesListMode)
+	} else {
+		settings.observeAsFlow(AppSettings.KEY_LIST_MODE) { listMode }
+			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.listMode)
+	}
 	val onActionDone = MutableEventFlow<ReversibleAction>()
 	val gridScale = settings.observeAsStateFlow(
 		scope = viewModelScope + Dispatchers.Default,
