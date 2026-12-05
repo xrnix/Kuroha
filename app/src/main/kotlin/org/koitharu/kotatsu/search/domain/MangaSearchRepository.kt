@@ -152,16 +152,15 @@ class MangaSearchRepository @Inject constructor(
 	): List<LibrarySearchSection> {
 		val trimmed = query.trim()
 		val match: (Manga) -> Boolean = { manga ->
-			if (settings.isNsfwContentDisabled && manga.isNsfw) {
-				false
-			} else if (trimmed.isEmpty()) {
+			if (trimmed.isEmpty()) {
 				true
 			} else {
+				val sourceTitle = runCatching { manga.source.getTitle(context) }.getOrDefault("")
 				manga.title.contains(trimmed, ignoreCase = true) ||
 					manga.altTitles.any { it.contains(trimmed, ignoreCase = true) } ||
 					manga.authors.any { it.contains(trimmed, ignoreCase = true) } ||
 					manga.tags.any { it.title.contains(trimmed, ignoreCase = true) } ||
-					manga.source.getTitle(context).contains(trimmed, ignoreCase = true)
+					sourceTitle.contains(trimmed, ignoreCase = true)
 			}
 		}
 		fun List<Manga>.filterAndRank(): List<Manga> {
@@ -176,6 +175,7 @@ class MangaSearchRepository @Inject constructor(
 		val categories = getAllCategories().filter { it.isVisibleInLibrary }
 		val includeAll = selectedSectionIds.isEmpty()
 		val sections = ArrayList<LibrarySearchSection>()
+		val seenInCategories = HashSet<Long>()
 
 		for (cat in categories) {
 			if (!includeAll && cat.id !in selectedSectionIds) continue
@@ -183,16 +183,18 @@ class MangaSearchRepository @Inject constructor(
 				.map { it.toManga() }
 				.filterAndRank()
 			if (items.isNotEmpty()) {
+				items.forEach { seenInCategories.add(it.id) }
 				sections.add(LibrarySearchSection(cat.id, cat.title, items))
 			}
 		}
 
-		if (categories.isEmpty() && includeAll) {
-			val items = db.getFavouritesDao().findAll()
+		if (includeAll) {
+			val remaining = db.getFavouritesDao().findAll()
 				.map { it.toManga() }
+				.filter { it.id !in seenInCategories }
 				.filterAndRank()
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), items))
+			if (remaining.isNotEmpty()) {
+				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), remaining))
 			}
 		}
 
