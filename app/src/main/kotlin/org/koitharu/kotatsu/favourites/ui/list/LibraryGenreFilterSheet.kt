@@ -104,7 +104,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		LaunchedEffect(Unit) {
 			allGenres = withContext(Dispatchers.IO) {
 				val favTags = runCatching { favouritesRepository.findPopularTagTitles(0L, 120) }.getOrDefault(emptyList())
-				val localTags = runCatching { localMangaIndex.findTags() }.getOrDefault(emptyList())
+				val localTags = runCatching { localMangaIndex.getAvailableTags(skipNsfw = false) }.getOrDefault(emptyList())
 				(favTags + localTags).distinct().sortedBy { it.lowercase() }
 			}
 		}
