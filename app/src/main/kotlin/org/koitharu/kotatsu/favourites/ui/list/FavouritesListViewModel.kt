@@ -110,10 +110,6 @@ class FavouritesListViewModel @Inject constructor(
 			.map { it?.order }
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
 
-	private val enabledSortChips = appSettings.observeAsFlow(AppSettings.KEY_LIBRARY_SORT_CHIPS) {
-		librarySortChips
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, appSettings.librarySortChips)
-
 	private val persistedGenreFilters = appSettings.observeAsFlow(AppSettings.KEY_LIBRARY_GENRE_FILTERS) {
 		libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) }
 	}.stateIn(
@@ -126,19 +122,9 @@ class FavouritesListViewModel @Inject constructor(
 		observeFavorites(),
 		quickFilter.appliedOptions,
 		observeListModeWithTriggers(),
-		sortOrder,
-		enabledSortChips,
 		refreshTrigger,
-	) { values ->
-		@Suppress("UNCHECKED_CAST")
-		val list = values[0] as List<Manga>
-		@Suppress("UNCHECKED_CAST")
-		val filters = values[1] as Set<ListFilterOption>
-		val mode = values[2] as ListMode
-		val order = values[3] as ListSortOrder?
-		@Suppress("UNCHECKED_CAST")
-		val chips = values[4] as Set<String>
-		list.mapList(mode, filters, order, chips)
+	) { list, filters, mode, _ ->
+		list.mapList(mode, filters)
 	}.distinctUntilChanged().onEach {
 		isPaginationReady.set(true)
 	}.catch {
@@ -236,15 +222,11 @@ class FavouritesListViewModel @Inject constructor(
 	private suspend fun List<Manga>.mapList(
 		mode: ListMode,
 		filters: Set<ListFilterOption>,
-		order: ListSortOrder?,
-		enabledChips: Set<String>,
 	): List<ListModel> {
 		val headerChipBar = if (categoryId == ID_TRACKING) {
 			quickFilter.filterItem(filters)
 		} else {
-			buildSortChips(order, enabledChips).takeIf { it.isNotEmpty() }?.let {
-				QuickFilter(items = emptyList(), sortChips = it)
-			}
+			null
 		}
 		if (isEmpty()) {
 			// A text filter counts as a filter: the "no favourites yet" copy would otherwise suggest the
@@ -262,34 +244,6 @@ class FavouritesListViewModel @Inject constructor(
 		mangaListMapper.toListModelList(result, this, mode, MangaListMapper.NO_FAVORITE, pinnedIds)
 		return result
 	}
-
-	private fun buildSortChips(current: ListSortOrder?, enabled: Set<String>): List<QuickFilter.SortChipModel> = listOf(
-		sortChip(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑", current),
-		sortChip(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A", current),
-		sortChip(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑", current),
-		sortChip(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑", current),
-		sortChip(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑", current),
-		sortChip(R.string.tracking_status, ListSortOrder.TRACKING_STATUS, null, "", "", current),
-		sortChip(R.string.updated, ListSortOrder.UPDATED, null, "", "", current),
-		sortChip(R.string.by_rating, ListSortOrder.RATING, null, "", "", current),
-	).filter { it.primary.name in enabled }
-
-	private fun sortChip(
-		labelResId: Int,
-		primary: ListSortOrder,
-		reverse: ListSortOrder?,
-		primaryDir: String,
-		reverseDir: String,
-		current: ListSortOrder?,
-	) = QuickFilter.SortChipModel(
-		primary = primary,
-		reverse = reverse,
-		labelResId = labelResId,
-		primaryDir = primaryDir,
-		reverseDir = reverseDir,
-		isPrimarySelected = current == primary,
-		isReverseSelected = reverse != null && current == reverse,
-	)
 
 	private fun observeFavorites() = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		combine(

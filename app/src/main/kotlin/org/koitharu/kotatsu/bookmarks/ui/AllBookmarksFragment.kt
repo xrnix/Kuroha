@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.bookmarks.ui
 
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
@@ -48,7 +49,9 @@ class AllBookmarksFragment :
 	ListStateHolderListener,
 	OnListItemClickListener<Bookmark>,
 	ListSelectionController.Callback,
-	FastScroller.FastScrollListener, ListHeaderClickListener {
+	FastScroller.FastScrollListener,
+	ListHeaderClickListener,
+	SharedPreferences.OnSharedPreferenceChangeListener {
 
 	@Inject
 	lateinit var settings: AppSettings
@@ -60,6 +63,8 @@ class AllBookmarksFragment :
 	private val viewModel by viewModels<AllBookmarksViewModel>()
 	private var bookmarksAdapter: BookmarksAdapter? = null
 	private var selectionController: ListSelectionController? = null
+	private var spanResolver: GridSpanResolver? = null
+	private var spanSizeLookup: SpanSizeLookup? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -88,21 +93,24 @@ class AllBookmarksFragment :
 			clickListener = this,
 			headerClickListener = this,
 		)
-		val spanSizeLookup = SpanSizeLookup()
+		val lookup = SpanSizeLookup()
+		spanSizeLookup = lookup
 		with(binding.recyclerView) {
 			setHasFixedSize(true)
-			val spanResolver = GridSpanResolver(resources)
+			val resolver = GridSpanResolver(resources)
+			spanResolver = resolver
 			addItemDecoration(TypedListSpacingDecoration(context, false))
 			adapter = bookmarksAdapter
-			addOnLayoutChangeListener(spanResolver)
-			spanResolver.setGridSize(settings.gridSize / 100f, this)
-			val lm = GridLayoutManager(context, spanResolver.spanCount)
-			lm.spanSizeLookup = spanSizeLookup
+			addOnLayoutChangeListener(resolver)
+			resolver.setGridSize(settings.gridSize / 100f, this)
+			val lm = GridLayoutManager(context, resolver.spanCount)
+			lm.spanSizeLookup = lookup
 			layoutManager = lm
 			selectionController?.attachToRecyclerView(this)
 		}
+		settings.subscribe(this)
 		viewModel.content.observe(viewLifecycleOwner) {
-			bookmarksAdapter?.setItems(it, spanSizeLookup)
+			bookmarksAdapter?.setItems(it, lookup)
 		}
 		viewModel.onError.observeEvent(
 			viewLifecycleOwner,
@@ -124,9 +132,20 @@ class AllBookmarksFragment :
 	}
 
 	override fun onDestroyView() {
+		settings.unsubscribe(this)
+		spanResolver = null
+		spanSizeLookup = null
 		super.onDestroyView()
 		bookmarksAdapter = null
 		selectionController = null
+	}
+
+	override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+		if (key == AppSettings.KEY_GRID_SIZE) {
+			val rv = viewBinding?.recyclerView ?: return
+			spanSizeLookup?.run()
+			spanResolver?.setGridSize(settings.gridSize / 100f, rv)
+		}
 	}
 
 	override fun onItemClick(item: Bookmark, view: View) {

@@ -187,7 +187,9 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 	fun showGenreFilterSheet() {
 		val tag = org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.TAG
 		if (childFragmentManager.findFragmentByTag(tag) == null) {
-			org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet()
+			val categoryId = (findCurrentFragment() as? org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment)?.categoryId
+				?: org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment.NO_ID
+			org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.newInstance(categoryId)
 				.show(childFragmentManager, tag)
 		}
 	}

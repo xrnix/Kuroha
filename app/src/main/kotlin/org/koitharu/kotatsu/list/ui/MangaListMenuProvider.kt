@@ -7,6 +7,7 @@ import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerFragment
 import org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment
 import org.koitharu.kotatsu.history.ui.HistoryListFragment
 import org.koitharu.kotatsu.list.ui.config.ListConfigSection
@@ -18,7 +19,7 @@ class MangaListMenuProvider(
 ) : MenuProvider {
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-		if (fragment is FavouritesListFragment) {
+		if (fragment is FavouritesListFragment || fragment.parentFragment is FavouritesContainerFragment) {
 			return
 		}
 		menuInflater.inflate(R.menu.opt_list, menu)

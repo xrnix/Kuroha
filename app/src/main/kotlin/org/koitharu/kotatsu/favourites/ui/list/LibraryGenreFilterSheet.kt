@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,10 +37,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.os.bundleOf
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -51,6 +54,9 @@ import org.koitharu.kotatsu.core.util.ext.consume
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.databinding.SheetListModeBinding
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
+import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
+import org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
+import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.local.data.index.LocalMangaIndex
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import javax.inject.Inject
@@ -78,7 +84,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		binding.composeView.setContent {
 			KurohaTheme {
 				SheetRows {
-					GenreFilterContent()
+					FilterContent()
 				}
 			}
 		}
@@ -94,12 +100,27 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	@OptIn(ExperimentalLayoutApi::class)
 	@Composable
-	private fun GenreFilterContent() {
+	private fun FilterContent() {
 		val colors = MaterialTheme.colorScheme
 		val haptic = rememberHapticEffect()
+		val scope = rememberCoroutineScope()
+		val categoryId = remember { arguments?.getLong(ARG_CATEGORY_ID, NO_ID) ?: NO_ID }
+
 		var allGenres by remember { mutableStateOf<List<String>>(emptyList()) }
 		var selected by remember { mutableStateOf(settings.libraryGenreFilters) }
 		var search by remember { mutableStateOf("") }
+		var sortOrder by remember { mutableStateOf(settings.allFavoritesSortOrder) }
+
+		LaunchedEffect(categoryId) {
+			if (categoryId != NO_ID && categoryId != ID_TRACKING) {
+				val catOrder = withContext(Dispatchers.IO) {
+					runCatching { favouritesRepository.getCategory(categoryId)?.order }.getOrNull()
+				}
+				if (catOrder != null) {
+					sortOrder = catOrder
+				}
+			}
+		}
 
 		LaunchedEffect(Unit) {
 			allGenres = withContext(Dispatchers.IO) {
@@ -112,6 +133,18 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		val visibleGenres = remember(allGenres, search) {
 			val q = search.trim()
 			if (q.isEmpty()) allGenres else allGenres.filter { it.contains(q, ignoreCase = true) }
+		}
+
+		val sortOptions = remember {
+			listOf(
+				SortChipOption(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑"),
+				SortChipOption(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A"),
+				SortChipOption(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑"),
+				SortChipOption(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑"),
+				SortChipOption(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑"),
+				SortChipOption(R.string.updated, ListSortOrder.UPDATED, null, "", ""),
+				SortChipOption(R.string.by_rating, ListSortOrder.RATING, null, "", ""),
+			)
 		}
 
 		Column(
@@ -127,9 +160,9 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			) {
 				Text(
 					text = if (selected.isEmpty()) {
-						stringResource(R.string.genres)
+						stringResource(R.string.filter)
 					} else {
-						"${stringResource(R.string.genres)} (${selected.size})"
+						"${stringResource(R.string.filter)} (${selected.size})"
 					},
 					style = MaterialTheme.typography.titleLarge,
 					fontWeight = FontWeight.SemiBold,
@@ -148,19 +181,94 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				}
 			}
 
+			Spacer(Modifier.height(12.dp))
+			Text(
+				text = stringResource(R.string.sort),
+				style = MaterialTheme.typography.labelLarge,
+				fontWeight = FontWeight.SemiBold,
+				color = colors.primary,
+				modifier = Modifier.padding(bottom = 8.dp, start = 2.dp),
+			)
+			Surface(
+				color = colors.surfaceContainerLow,
+				shape = RoundedCornerShape(20.dp),
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				FlowRow(
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+					verticalArrangement = Arrangement.spacedBy(6.dp),
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(14.dp),
+				) {
+					sortOptions.forEach { option ->
+						val isPrimary = sortOrder == option.primary
+						val isReverse = option.reverse != null && sortOrder == option.reverse
+						val isSelected = isPrimary || isReverse
+						val baseLabel = stringResource(option.labelResId)
+						val label = when {
+							isReverse && option.reverseDir.isNotEmpty() -> "$baseLabel ${option.reverseDir}"
+							isPrimary && option.primaryDir.isNotEmpty() -> "$baseLabel ${option.primaryDir}"
+							else -> baseLabel
+						}
+						FilterChip(
+							selected = isSelected,
+							onClick = {
+								haptic(HapticEffect.CONFIRM)
+								val nextOrder = when {
+									isPrimary && option.reverse != null -> option.reverse
+									else -> option.primary
+								}
+								sortOrder = nextOrder
+								if (categoryId != NO_ID && categoryId != ID_TRACKING) {
+									scope.launch(Dispatchers.IO) {
+										favouritesRepository.setCategoryOrder(categoryId, nextOrder)
+									}
+								} else {
+									settings.allFavoritesSortOrder = nextOrder
+								}
+							},
+							label = {
+								Text(
+									text = label,
+									fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+								)
+							},
+							shape = RoundedCornerShape(50),
+							colors = FilterChipDefaults.filterChipColors(
+								containerColor = colors.surfaceContainer,
+								labelColor = colors.onSurfaceVariant,
+								selectedContainerColor = colors.primary,
+								selectedLabelColor = colors.onPrimary,
+								selectedLeadingIconColor = colors.onPrimary,
+							),
+							border = null,
+						)
+					}
+				}
+			}
+
+			Spacer(Modifier.height(16.dp))
+			Text(
+				text = stringResource(R.string.genres),
+				style = MaterialTheme.typography.labelLarge,
+				fontWeight = FontWeight.SemiBold,
+				color = colors.primary,
+				modifier = Modifier.padding(bottom = 8.dp, start = 2.dp),
+			)
+
 			if (allGenres.size > 10) {
-				Spacer(Modifier.height(10.dp))
 				OutlinedTextField(
 					value = search,
 					onValueChange = { search = it },
 					label = { Text(stringResource(R.string.search)) },
 					singleLine = true,
 					shape = RoundedCornerShape(20.dp),
-					modifier = Modifier.fillMaxWidth(),
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(bottom = 12.dp),
 				)
 			}
-
-			Spacer(Modifier.height(12.dp))
 
 			if (visibleGenres.isEmpty()) {
 				Text(
@@ -229,7 +337,20 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		}
 	}
 
+	private data class SortChipOption(
+		val labelResId: Int,
+		val primary: ListSortOrder,
+		val reverse: ListSortOrder?,
+		val primaryDir: String,
+		val reverseDir: String,
+	)
+
 	companion object {
 		const val TAG = "LibraryGenreFilterSheet"
+		private const val ARG_CATEGORY_ID = "category_id"
+
+		fun newInstance(categoryId: Long = NO_ID) = LibraryGenreFilterSheet().apply {
+			arguments = bundleOf(ARG_CATEGORY_ID to categoryId)
+		}
 	}
 }

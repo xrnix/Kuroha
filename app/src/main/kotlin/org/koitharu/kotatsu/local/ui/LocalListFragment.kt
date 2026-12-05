@@ -23,6 +23,7 @@ import org.koitharu.kotatsu.core.util.ShareHelper
 import org.koitharu.kotatsu.core.util.ext.addMenuProvider
 import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.core.util.ext.tryLaunch
+import org.koitharu.kotatsu.core.util.ext.withArgs
 import org.koitharu.kotatsu.databinding.FragmentListBinding
 import org.koitharu.kotatsu.filter.ui.FilterCoordinator
 import org.koitharu.kotatsu.list.ui.MangaListFragment
@@ -140,5 +141,13 @@ class LocalListFragment : MangaListFragment(), FilterCoordinator.Owner {
 			R.string.removal_completed,
 			Snackbar.LENGTH_SHORT,
 		).show()
+	}
+
+	companion object {
+		const val ARG_IN_LIBRARY = "in_library"
+
+		fun newInstance(inLibrary: Boolean = false) = LocalListFragment().withArgs(1) {
+			putBoolean(ARG_IN_LIBRARY, inLibrary)
+		}
 	}
 }

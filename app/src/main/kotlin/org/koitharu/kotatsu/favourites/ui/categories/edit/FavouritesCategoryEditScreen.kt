@@ -62,7 +62,6 @@ fun FavouritesCategoryEditScreen(
 			ListSortOrder.LAST_READ to R.string.last_read,
 			ListSortOrder.REMAINING_CHAPTERS to R.string.remaining_chapters,
 			ListSortOrder.TOTAL_CHAPTERS to R.string.total_chapters,
-			ListSortOrder.TRACKING_STATUS to R.string.tracking_status,
 			ListSortOrder.UPDATED to R.string.updated,
 			ListSortOrder.RATING to R.string.by_rating,
 		)
@@ -86,75 +85,6 @@ fun FavouritesCategoryEditScreen(
 			keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
 		)
 		Spacer(Modifier.height(16.dp))
-		SettingsGroup(
-			modifier = Modifier.fillMaxWidth(),
-			title = stringResource(R.string.top_sort_chips),
-		) {
-			item { position ->
-				Surface(
-					color = colors.surfaceContainerLow,
-					shape = position.shape,
-					modifier = Modifier.fillMaxWidth(),
-				) {
-					Column(
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(horizontal = 16.dp, vertical = 14.dp),
-					) {
-						Text(
-							text = stringResource(R.string.top_sort_chips_summary),
-							style = MaterialTheme.typography.bodySmall,
-							color = colors.onSurfaceVariant,
-						)
-						Spacer(Modifier.height(10.dp))
-						FlowRow(
-							horizontalArrangement = Arrangement.spacedBy(8.dp),
-							verticalArrangement = Arrangement.spacedBy(6.dp),
-							modifier = Modifier.fillMaxWidth(),
-						) {
-							chipOptions.forEach { (order, labelRes) ->
-								val selected = order.name in enabledSortChips
-								FilterChip(
-									selected = selected,
-									enabled = enabled,
-									onClick = {
-										haptic(HapticEffect.CONFIRM)
-										onToggleSortChip(order.name)
-									},
-									label = {
-										Text(
-											text = stringResource(labelRes),
-											fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-										)
-									},
-									leadingIcon = if (selected) {
-										{
-											Icon(
-												painter = painterResource(R.drawable.ic_check),
-												contentDescription = null,
-												modifier = Modifier.size(16.dp),
-											)
-										}
-									} else {
-										null
-									},
-									shape = RoundedCornerShape(50),
-									colors = FilterChipDefaults.filterChipColors(
-										containerColor = colors.surfaceContainer,
-										labelColor = colors.onSurfaceVariant,
-										selectedContainerColor = colors.primary,
-										selectedLabelColor = colors.onPrimary,
-										selectedLeadingIconColor = colors.onPrimary,
-									),
-									border = null,
-								)
-							}
-						}
-					}
-				}
-			}
-		}
-		Spacer(Modifier.height(12.dp))
 		SettingsGroup(
 			modifier = Modifier.fillMaxWidth(),
 			title = stringResource(R.string.options),

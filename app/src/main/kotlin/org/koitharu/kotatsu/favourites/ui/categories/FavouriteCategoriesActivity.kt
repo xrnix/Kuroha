@@ -171,7 +171,6 @@ class FavouriteCategoriesActivity :
 			org.koitharu.kotatsu.list.domain.ListSortOrder.LAST_READ to R.string.last_read,
 			org.koitharu.kotatsu.list.domain.ListSortOrder.REMAINING_CHAPTERS to R.string.remaining_chapters,
 			org.koitharu.kotatsu.list.domain.ListSortOrder.TOTAL_CHAPTERS to R.string.total_chapters,
-			org.koitharu.kotatsu.list.domain.ListSortOrder.TRACKING_STATUS to R.string.tracking_status,
 			org.koitharu.kotatsu.list.domain.ListSortOrder.UPDATED to R.string.updated,
 			org.koitharu.kotatsu.list.domain.ListSortOrder.RATING to R.string.by_rating,
 		)
