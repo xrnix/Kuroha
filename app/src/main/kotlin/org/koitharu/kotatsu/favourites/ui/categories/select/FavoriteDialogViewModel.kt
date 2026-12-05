@@ -103,7 +103,7 @@ class FavoriteDialogViewModel @Inject constructor(
 								chapterId = 0L,
 								page = 0,
 								scroll = 0,
-								imageUrl = m.coverUrl,
+								imageUrl = m.coverUrl.orEmpty(),
 								createdAt = now,
 								percent = 0f,
 							),

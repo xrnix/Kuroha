@@ -173,7 +173,7 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 					ScrobblingStatus.PLANNED to R.string.status_planned,
 					ScrobblingStatus.COMPLETED to R.string.status_completed,
 					ScrobblingStatus.ON_HOLD to R.string.status_on_hold,
-					ScrobblingStatus.RE_READING to R.string.status_rereading,
+					ScrobblingStatus.RE_READING to R.string.status_re_reading,
 					ScrobblingStatus.DROPPED to R.string.status_dropped,
 				)
 			}
