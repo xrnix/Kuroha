@@ -140,7 +140,7 @@ fun DetailsExpressiveScreen(
 		if (manga == null) {
 			LoadingHero()
 		} else {
-			val favLabel = favouriteLabel ?: stringResource(R.string.add_to_favourites)
+			val favLabel = favouriteLabel ?: stringResource(R.string.add_to_category)
 			val isFavourite = favouriteCount > 0
 			HeroSection(
 				centered = centered,

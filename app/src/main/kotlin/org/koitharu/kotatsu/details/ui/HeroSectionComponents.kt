@@ -539,7 +539,7 @@ internal fun FavouriteButton(
 			horizontalArrangement = Arrangement.Center,
 		) {
 			Icon(
-				painter = painterResource(if (isFavourite) R.drawable.ic_heart else R.drawable.ic_heart_outline),
+				painter = painterResource(if (isFavourite) R.drawable.ic_check else R.drawable.ic_add),
 				contentDescription = null,
 				tint = contentColor,
 				modifier = Modifier.size(20.dp),

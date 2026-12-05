@@ -384,9 +384,9 @@ class DetailsActivity :
 
 	private fun onFavoritesChanged(categories: Set<FavouriteCategory>) {
 		val chip = viewBinding.chipFavorite
-		chip.setChipIconResource(if (categories.isEmpty()) R.drawable.ic_heart_outline else R.drawable.ic_heart)
+		chip.setChipIconResource(if (categories.isEmpty()) R.drawable.ic_add else R.drawable.ic_check)
 		chip.text = if (categories.isEmpty()) {
-			getString(R.string.add_to_favourites)
+			getString(R.string.add_to_category)
 		} else {
 			categories.joinToStringWithLimit(this, FAV_LABEL_LIMIT) { it.title }
 		}

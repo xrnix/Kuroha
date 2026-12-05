@@ -4,17 +4,22 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,9 +28,7 @@ import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,12 +48,15 @@ import org.koitharu.kotatsu.core.ui.dialog.DialogCornerAction
 import org.koitharu.kotatsu.core.ui.dialog.ExpressiveDialogCard
 import org.koitharu.kotatsu.core.ui.dialog.ExpressiveOptionGroupItem
 import org.koitharu.kotatsu.core.ui.dialog.ExpressivePillButton
+import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.joinToStringWithLimit
 import org.koitharu.kotatsu.core.util.ext.observeEvent
+import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.favourites.ui.categories.select.model.MangaCategoryItem
 import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.list.ui.model.LoadingState
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -68,14 +74,20 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 		}
 	}
 
+	@OptIn(ExperimentalLayoutApi::class)
 	@Composable
 	override fun Content() {
 		val context = LocalContext.current
+		val colors = MaterialTheme.colorScheme
+		val haptic = rememberHapticEffect()
 		val content by viewModel.content.collectAsState()
+		val isBookmarked by viewModel.isBookmarked.collectAsState()
+		val trackingStatus by viewModel.trackingStatus.collectAsState()
 		val mangaTitles = remember { viewModel.manga.joinToStringWithLimit(context, 92) { it.title } }
+
 		ExpressiveDialogCard(
-			icon = painterResource(R.drawable.ic_heart_outline),
-			title = stringResource(R.string.favorite),
+			icon = painterResource(R.drawable.ic_add),
+			title = stringResource(R.string.add_to_category),
 			message = mangaTitles,
 			cornerAction = DialogCornerAction(
 				icon = painterResource(R.drawable.ic_check),
@@ -84,7 +96,7 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 			),
 			footer = {
 				ExpressivePillButton(
-					text = stringResource(R.string.manage),
+					text = stringResource(R.string.categories),
 					icon = painterResource(R.drawable.ic_settings),
 					primary = false,
 				) {
@@ -94,14 +106,41 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 			},
 		) {
 			val categories = content.filterIsInstance<MangaCategoryItem>()
-			categories.forEachIndexed { index, item -> CategoryRow(item, index, categories.size) }
-			QuickAddNote()
+			val totalRows = categories.size + 1
+
+			categories.forEachIndexed { index, item ->
+				CategoryRow(item, index, totalRows)
+			}
+
+			ExpressiveOptionGroupItem(
+				index = categories.size,
+				count = totalRows,
+				onClick = {
+					haptic(HapticEffect.CONFIRM)
+					viewModel.setBookmarked(!isBookmarked)
+				},
+			) {
+				Checkbox(
+					checked = isBookmarked,
+					onCheckedChange = null,
+				)
+				Spacer(Modifier.width(12.dp))
+				Text(
+					text = stringResource(R.string.bookmarks),
+					style = MaterialTheme.typography.bodyLarge,
+					fontWeight = if (isBookmarked) FontWeight.Medium else FontWeight.Normal,
+					color = if (isBookmarked) colors.primary else colors.onSurface,
+					modifier = Modifier.weight(1f),
+				)
+				RowIcon(R.drawable.ic_bookmark)
+			}
+
 			content.forEach { model ->
 				when (model) {
 					is LoadingState -> Box(
 						modifier = Modifier
 							.fillMaxWidth()
-							.padding(24.dp),
+							.padding(16.dp),
 						contentAlignment = Alignment.Center,
 					) {
 						LoadingIndicator()
@@ -109,14 +148,83 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 
 					is EmptyState -> Text(
 						text = stringResource(model.textPrimary),
-						style = MaterialTheme.typography.bodyMedium,
-						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						style = MaterialTheme.typography.bodySmall,
+						color = colors.onSurfaceVariant,
 						modifier = Modifier
 							.fillMaxWidth()
-							.padding(vertical = 24.dp),
+							.padding(top = 8.dp),
 					)
 
 					else -> Unit
+				}
+			}
+
+			Spacer(Modifier.height(14.dp))
+			Text(
+				text = stringResource(R.string.tracking),
+				style = MaterialTheme.typography.labelLarge,
+				fontWeight = FontWeight.SemiBold,
+				color = colors.primary,
+				modifier = Modifier.padding(bottom = 8.dp, start = 2.dp),
+			)
+			val statusOptions = remember {
+				listOf(
+					ScrobblingStatus.READING to R.string.status_reading,
+					ScrobblingStatus.PLANNED to R.string.status_planned,
+					ScrobblingStatus.COMPLETED to R.string.status_completed,
+					ScrobblingStatus.ON_HOLD to R.string.status_on_hold,
+					ScrobblingStatus.RE_READING to R.string.status_rereading,
+					ScrobblingStatus.DROPPED to R.string.status_dropped,
+				)
+			}
+			Surface(
+				color = colors.surfaceContainerLow,
+				shape = RoundedCornerShape(18.dp),
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				FlowRow(
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+					verticalArrangement = Arrangement.spacedBy(6.dp),
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(12.dp),
+				) {
+					statusOptions.forEach { (status, labelRes) ->
+						val selected = trackingStatus == status
+						FilterChip(
+							selected = selected,
+							onClick = {
+								haptic(HapticEffect.CONFIRM)
+								viewModel.setTrackingStatus(if (selected) null else status)
+							},
+							label = {
+								Text(
+									text = stringResource(labelRes),
+									fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+								)
+							},
+							leadingIcon = if (selected) {
+								{
+									Icon(
+										painter = painterResource(R.drawable.ic_check),
+										contentDescription = null,
+										modifier = Modifier.size(16.dp),
+									)
+								}
+							} else {
+								null
+							},
+							shape = RoundedCornerShape(50),
+							colors = FilterChipDefaults.filterChipColors(
+								containerColor = colors.surfaceContainer,
+								labelColor = colors.onSurfaceVariant,
+								selectedContainerColor = colors.primary,
+								selectedLabelColor = colors.onPrimary,
+								selectedLeadingIconColor = colors.onPrimary,
+							),
+							border = null,
+						)
+					}
 				}
 			}
 		}
@@ -155,62 +263,15 @@ class FavoriteDialog : ComposeAlertDialogFragment() {
 		}
 	}
 
-	/** Shown once to people updating, until closed, while quick add is still off. */
 	@Composable
-	private fun QuickAddNote() {
-		var isVisible by remember {
-			mutableStateOf(settings.isTipEnabled(AppSettings.TIP_QUICK_ADD) && !settings.isFavouritesQuickAddEnabled)
-		}
-		if (!isVisible) return
-		val colors = MaterialTheme.colorScheme
-		Spacer(Modifier.height(12.dp))
-		Surface(
-			shape = RoundedCornerShape(20.dp),
-			color = colors.surfaceContainerHighest,
-			modifier = Modifier.fillMaxWidth(),
-		) {
-			Row(
-				modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-				verticalAlignment = Alignment.CenterVertically,
-			) {
-				Icon(
-					painter = painterResource(R.drawable.ic_bolt),
-					contentDescription = null,
-					tint = colors.primary,
-					modifier = Modifier.size(20.dp),
-				)
-				Spacer(Modifier.width(12.dp))
-				Text(
-					text = stringResource(R.string.quick_add_tip),
-					style = MaterialTheme.typography.bodySmall,
-					color = colors.onSurfaceVariant,
-					modifier = Modifier
-						.weight(1f)
-						.padding(vertical = 8.dp),
-				)
-				IconButton(
-					onClick = {
-						settings.closeTip(AppSettings.TIP_QUICK_ADD)
-						isVisible = false
-					},
-				) {
-					Icon(
-						painter = painterResource(R.drawable.ic_close),
-						contentDescription = stringResource(R.string.close),
-						modifier = Modifier.size(18.dp),
-					)
-				}
-			}
-		}
-	}
-
-	@Composable
-	private fun RowIcon(@DrawableRes icon: Int) {
+	private fun RowIcon(@DrawableRes resId: Int) {
 		Icon(
-			painter = painterResource(icon),
+			painter = painterResource(resId),
 			contentDescription = null,
 			tint = MaterialTheme.colorScheme.onSurfaceVariant,
-			modifier = Modifier.padding(start = 8.dp).size(18.dp),
+			modifier = Modifier
+				.padding(start = 6.dp)
+				.size(18.dp),
 		)
 	}
 }

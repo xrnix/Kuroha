@@ -193,12 +193,12 @@ class MangaSearchRepository @Inject constructor(
 			}
 		}
 
-		if (includeAll || 0L in selectedSectionIds) {
-			val allFavs = db.getFavouritesDao().findAll().map { it.toManga() }
-			val pool = if (0L in selectedSectionIds) allFavs else allFavs.filter { it.id !in seenInCategories }
-			val items = pool.filterAndRank()
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), items))
+		if (0L in selectedSectionIds) {
+			val allCustom = categories.flatMap { cat ->
+				db.getFavouritesDao().findAll(cat.id).map { it.toManga() }
+			}.distinctBy { it.id }.filterAndRank()
+			if (allCustom.isNotEmpty()) {
+				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), allCustom))
 			}
 		}
 
