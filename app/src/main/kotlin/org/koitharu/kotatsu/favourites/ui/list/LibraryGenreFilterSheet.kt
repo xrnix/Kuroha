@@ -140,6 +140,9 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				SortChipOption(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑"),
 				SortChipOption(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A"),
 				SortChipOption(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑"),
+				SortChipOption(R.string.progress, ListSortOrder.PROGRESS, null, "", ""),
+				SortChipOption(R.string.unread, ListSortOrder.UNREAD, null, "", ""),
+				SortChipOption(R.string.new_chapters, ListSortOrder.NEW_CHAPTERS, null, "", ""),
 				SortChipOption(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑"),
 				SortChipOption(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑"),
 				SortChipOption(R.string.updated, ListSortOrder.UPDATED, null, "", ""),
@@ -187,64 +190,56 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				style = MaterialTheme.typography.labelLarge,
 				fontWeight = FontWeight.SemiBold,
 				color = colors.primary,
-				modifier = Modifier.padding(bottom = 8.dp, start = 2.dp),
+				modifier = Modifier.padding(bottom = 8.dp),
 			)
-			Surface(
-				color = colors.surfaceContainerLow,
-				shape = RoundedCornerShape(20.dp),
+			FlowRow(
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+				verticalArrangement = Arrangement.spacedBy(6.dp),
 				modifier = Modifier.fillMaxWidth(),
 			) {
-				FlowRow(
-					horizontalArrangement = Arrangement.spacedBy(8.dp),
-					verticalArrangement = Arrangement.spacedBy(6.dp),
-					modifier = Modifier
-						.fillMaxWidth()
-						.padding(14.dp),
-				) {
-					sortOptions.forEach { option ->
-						val isPrimary = sortOrder == option.primary
-						val isReverse = option.reverse != null && sortOrder == option.reverse
-						val isSelected = isPrimary || isReverse
-						val baseLabel = stringResource(option.labelResId)
-						val label = when {
-							isReverse && option.reverseDir.isNotEmpty() -> "$baseLabel ${option.reverseDir}"
-							isPrimary && option.primaryDir.isNotEmpty() -> "$baseLabel ${option.primaryDir}"
-							else -> baseLabel
-						}
-						FilterChip(
-							selected = isSelected,
-							onClick = {
-								haptic(HapticEffect.CONFIRM)
-								val nextOrder = when {
-									isPrimary && option.reverse != null -> option.reverse
-									else -> option.primary
-								}
-								sortOrder = nextOrder
-								if (categoryId != NO_ID && categoryId != ID_TRACKING) {
-									scope.launch(Dispatchers.IO) {
-										favouritesRepository.setCategoryOrder(categoryId, nextOrder)
-									}
-								} else {
-									settings.allFavoritesSortOrder = nextOrder
-								}
-							},
-							label = {
-								Text(
-									text = label,
-									fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-								)
-							},
-							shape = RoundedCornerShape(50),
-							colors = FilterChipDefaults.filterChipColors(
-								containerColor = colors.surfaceContainer,
-								labelColor = colors.onSurfaceVariant,
-								selectedContainerColor = colors.primary,
-								selectedLabelColor = colors.onPrimary,
-								selectedLeadingIconColor = colors.onPrimary,
-							),
-							border = null,
-						)
+				sortOptions.forEach { option ->
+					val isPrimary = sortOrder == option.primary
+					val isReverse = option.reverse != null && sortOrder == option.reverse
+					val isSelected = isPrimary || isReverse
+					val baseLabel = stringResource(option.labelResId)
+					val label = when {
+						isReverse && option.reverseDir.isNotEmpty() -> "$baseLabel ${option.reverseDir}"
+						isPrimary && option.primaryDir.isNotEmpty() -> "$baseLabel ${option.primaryDir}"
+						else -> baseLabel
 					}
+					FilterChip(
+						selected = isSelected,
+						onClick = {
+							haptic(HapticEffect.CONFIRM)
+							val nextOrder = when {
+								isPrimary && option.reverse != null -> option.reverse
+								else -> option.primary
+							}
+							sortOrder = nextOrder
+							if (categoryId != NO_ID && categoryId != ID_TRACKING) {
+								scope.launch(Dispatchers.IO) {
+									favouritesRepository.setCategoryOrder(categoryId, nextOrder)
+								}
+							} else {
+								settings.allFavoritesSortOrder = nextOrder
+							}
+						},
+						label = {
+							Text(
+								text = label,
+								fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+							)
+						},
+						shape = RoundedCornerShape(50),
+						colors = FilterChipDefaults.filterChipColors(
+							containerColor = colors.surfaceContainer,
+							labelColor = colors.onSurfaceVariant,
+							selectedContainerColor = colors.primary,
+							selectedLabelColor = colors.onPrimary,
+							selectedLeadingIconColor = colors.onPrimary,
+						),
+						border = null,
+					)
 				}
 			}
 
@@ -254,7 +249,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				style = MaterialTheme.typography.labelLarge,
 				fontWeight = FontWeight.SemiBold,
 				color = colors.primary,
-				modifier = Modifier.padding(bottom = 8.dp, start = 2.dp),
+				modifier = Modifier.padding(bottom = 8.dp),
 			)
 
 			if (allGenres.size > 10) {
@@ -278,59 +273,51 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					modifier = Modifier.padding(vertical = 12.dp),
 				)
 			} else {
-				Surface(
-					color = colors.surfaceContainerLow,
-					shape = RoundedCornerShape(20.dp),
+				FlowRow(
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+					verticalArrangement = Arrangement.spacedBy(6.dp),
 					modifier = Modifier.fillMaxWidth(),
 				) {
-					FlowRow(
-						horizontalArrangement = Arrangement.spacedBy(8.dp),
-						verticalArrangement = Arrangement.spacedBy(6.dp),
-						modifier = Modifier
-							.fillMaxWidth()
-							.padding(14.dp),
-					) {
-						visibleGenres.forEach { genre ->
-							val isSelected = genre in selected
-							FilterChip(
-								selected = isSelected,
-								onClick = {
-									haptic(HapticEffect.CONFIRM)
-									val next = selected.toMutableSet()
-									if (!next.add(genre)) {
-										next.remove(genre)
-									}
-									selected = next
-									settings.libraryGenreFilters = next
-								},
-								label = {
-									Text(
-										text = genre,
-										fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+					visibleGenres.forEach { genre ->
+						val isSelected = genre in selected
+						FilterChip(
+							selected = isSelected,
+							onClick = {
+								haptic(HapticEffect.CONFIRM)
+								val next = selected.toMutableSet()
+								if (!next.add(genre)) {
+									next.remove(genre)
+								}
+								selected = next
+								settings.libraryGenreFilters = next
+							},
+							label = {
+								Text(
+									text = genre,
+									fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+								)
+							},
+							leadingIcon = if (isSelected) {
+								{
+									Icon(
+										painter = painterResource(R.drawable.ic_check),
+										contentDescription = null,
+										modifier = Modifier.size(16.dp),
 									)
-								},
-								leadingIcon = if (isSelected) {
-									{
-										Icon(
-											painter = painterResource(R.drawable.ic_check),
-											contentDescription = null,
-											modifier = Modifier.size(16.dp),
-										)
-									}
-								} else {
-									null
-								},
-								shape = RoundedCornerShape(50),
-								colors = FilterChipDefaults.filterChipColors(
-									containerColor = colors.surfaceContainer,
-									labelColor = colors.onSurfaceVariant,
-									selectedContainerColor = colors.primary,
-									selectedLabelColor = colors.onPrimary,
-									selectedLeadingIconColor = colors.onPrimary,
-								),
-								border = null,
-							)
-						}
+								}
+							} else {
+								null
+							},
+							shape = RoundedCornerShape(50),
+							colors = FilterChipDefaults.filterChipColors(
+								containerColor = colors.surfaceContainer,
+								labelColor = colors.onSurfaceVariant,
+								selectedContainerColor = colors.primary,
+								selectedLabelColor = colors.onPrimary,
+								selectedLeadingIconColor = colors.onPrimary,
+							),
+							border = null,
+						)
 					}
 				}
 			}

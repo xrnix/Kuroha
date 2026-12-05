@@ -277,6 +277,87 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	)
 	protected abstract fun observeAllImpl(query: SupportSQLiteQuery): Flow<List<FavouriteManga>>
 
+	@Transaction
+	@RawQuery(
+		observedEntities = [
+			ScrobblingEntity::class,
+			MangaEntity::class,
+			HistoryEntity::class,
+			TrackEntity::class,
+			ChapterEntity::class,
+		],
+	)
+	protected abstract fun observeTrackingImpl(query: SupportSQLiteQuery): Flow<List<MangaWithTags>>
+
+	fun observeTracking(
+		order: ListSortOrder,
+		filterOptions: Set<ListFilterOption>,
+		limit: Int,
+		searchQuery: String = "",
+	): Flow<List<MangaWithTags>> {
+		val whereClauses = ArrayList<String>()
+		whereClauses.add("EXISTS(SELECT 1 FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id)")
+		if (searchQuery.isNotEmpty()) {
+			val pattern = sqlEscapeString("%$searchQuery%")
+			val sourceClause = sourceCondition(searchQuery)
+			whereClauses.add("(manga.title LIKE $pattern OR manga.alt_title LIKE $pattern $sourceClause)")
+		}
+		for (option in filterOptions) {
+			val condition = getTrackingCondition(option)
+			if (condition != null) {
+				whereClauses.add(condition)
+			}
+		}
+		val orderBy = getTrackingOrderBy(order)
+		val sql = "SELECT manga.* FROM manga WHERE ${whereClauses.joinToString(" AND ")} GROUP BY manga.manga_id ORDER BY $orderBy LIMIT $limit"
+		return observeTrackingImpl(SimpleSQLiteQuery(sql))
+	}
+
+	private fun getTrackingOrderBy(sortOrder: ListSortOrder): String = when (sortOrder) {
+		ListSortOrder.RATING -> "manga.rating DESC"
+		ListSortOrder.NEWEST -> "(SELECT MAX(id) FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id) DESC, manga.title ASC"
+		ListSortOrder.OLDEST -> "(SELECT MIN(id) FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id) ASC, manga.title ASC"
+		ListSortOrder.ALPHABETIC -> "manga.title ASC"
+		ListSortOrder.ALPHABETIC_REVERSE -> "manga.title DESC"
+		ListSortOrder.NEW_CHAPTERS -> "IFNULL((SELECT chapters_new FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
+		ListSortOrder.PROGRESS -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
+		ListSortOrder.UNREAD -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
+		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
+		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
+		ListSortOrder.UPDATED -> "IFNULL((SELECT last_chapter_date FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
+		ListSortOrder.TOTAL_CHAPTERS -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) DESC"
+		ListSortOrder.TOTAL_CHAPTERS_ASC -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) ASC, manga.title ASC"
+		ListSortOrder.REMAINING_CHAPTERS -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) DESC"
+		ListSortOrder.REMAINING_CHAPTERS_ASC -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) ASC, manga.title ASC"
+		else -> "manga.title ASC"
+	}
+
+	private fun getTrackingCondition(option: ListFilterOption): String? = when (option) {
+		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = manga.manga_id AND history.percent >= $PROGRESS_COMPLETED)"
+		ListFilterOption.Macro.ONGOING -> "manga.state = 'ONGOING'"
+		ListFilterOption.Macro.UNREAD -> "NOT EXISTS(SELECT * FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
+		ListFilterOption.Macro.NEW_CHAPTERS -> "(SELECT chapters_new FROM tracks WHERE tracks.manga_id = manga.manga_id) > 0"
+		ListFilterOption.Macro.NSFW -> "manga.nsfw = 1"
+		ListFilterOption.SFW -> "manga.nsfw = 0"
+		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE manga.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
+		is ListFilterOption.TagTitle -> "EXISTS(SELECT * FROM manga_tags LEFT JOIN tags ON tags.tag_id = manga_tags.tag_id WHERE manga.manga_id = manga_tags.manga_id AND tags.title = ${sqlEscapeString(option.titleText)})"
+		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = manga.manga_id)"
+		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
+		is ListFilterOption.ContentType -> contentTypeCondition(option)
+		is ListFilterOption.TrackingStatus -> {
+			val values = when (option.status) {
+				ScrobblingStatus.PLANNED -> "'plan_to_read', 'planned', 'planning'"
+				ScrobblingStatus.READING -> "'reading', 'current', 'watching'"
+				ScrobblingStatus.RE_READING -> "'rereading', 'repeating', 'rewatching'"
+				ScrobblingStatus.COMPLETED -> "'completed'"
+				ScrobblingStatus.ON_HOLD -> "'on_hold', 'paused'"
+				ScrobblingStatus.DROPPED -> "'dropped'"
+			}
+			"EXISTS(SELECT * FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id AND LOWER(scrobblings.status) IN ($values))"
+		}
+		else -> null
+	}
+
 	@RawQuery
 	protected abstract suspend fun findCoversImpl(query: SupportSQLiteQuery): List<Cover>
 

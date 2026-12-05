@@ -255,10 +255,14 @@ class AppRouter private constructor(
     fun openFavorites() = startActivity(FavouritesActivity::class.java)
 
     fun openFavorites(category: FavouriteCategory) {
+        openFavorites(category.id, category.title)
+    }
+
+    fun openFavorites(categoryId: Long, title: String) {
         startActivity(
             Intent(contextOrNull() ?: return, FavouritesActivity::class.java)
-                .putExtra(KEY_ID, category.id)
-                .putExtra(KEY_TITLE, category.title),
+                .putExtra(KEY_ID, categoryId)
+                .putExtra(KEY_TITLE, title),
         )
     }
 

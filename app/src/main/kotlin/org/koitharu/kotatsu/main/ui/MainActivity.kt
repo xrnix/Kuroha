@@ -216,6 +216,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		viewBinding.navRail?.setOnContinueClickListener { viewModel.openLastReader() }
 		viewBinding.navRail?.setOnContinueLongClickListener { viewModel.openLastDetails() }
 		viewBinding.buttonOverflow.setOnClickListener(this::showMainOverflowMenu)
+		viewBinding.buttonLibraryFilter.setOnClickListener {
+			(navigationDelegate.primaryFragment as? FavouritesContainerFragment)?.showGenreFilterSheet()
+		}
 		viewBinding.buttonSources.setOnClickListener {
 			startActivity(android.content.Intent(this, SourcesActivity::class.java))
 		}
@@ -305,6 +308,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 	private fun updateSearchScope(fragment: Fragment?) {
 		val isLibrary = fragment is FavouritesContainerFragment
+		viewBinding.buttonLibraryFilter.isVisible = isLibrary
 		val scope = when (fragment) {
 			is FavouritesContainerFragment -> SearchSuggestionScope.FAVOURITES
 			is HistoryListFragment -> SearchSuggestionScope.HISTORY

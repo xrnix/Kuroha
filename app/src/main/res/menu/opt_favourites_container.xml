@@ -4,13 +4,6 @@
 	xmlns:app="http://schemas.android.com/apk/res-auto">
 
 	<item
-		android:id="@+id/action_genre_filter"
-		android:icon="@drawable/ic_filter_menu"
-		android:orderInCategory="35"
-		android:title="@string/filter"
-		app:showAsAction="always" />
-
-	<item
 		android:id="@+id/action_display"
 		android:orderInCategory="40"
 		android:title="@string/display"

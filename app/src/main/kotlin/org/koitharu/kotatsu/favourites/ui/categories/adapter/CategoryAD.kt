@@ -95,7 +95,7 @@ fun allCategoriesAD(
 		} else {
 			getString(R.string.show_on_shelf)
 		}
-		binding.imageViewEdit.isVisible = item.isActionsEnabled
+		binding.imageViewEdit.isGone = true
 		binding.imageViewVisible.isVisible = item.isActionsEnabled
 		binding.imageViewVisible.setImageResource(
 			if (item.isVisible) {
