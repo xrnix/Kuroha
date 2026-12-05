@@ -108,7 +108,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 		var allGenres by remember { mutableStateOf<List<String>>(emptyList()) }
 		var selected by remember {
-			mutableStateOf(settings.libraryGenreFilters.mapTo(LinkedHashSet()) { normalizeGenreTitle(it) })
+			mutableStateOf<Set<String>>(settings.libraryGenreFilters.mapTo(LinkedHashSet()) { normalizeGenreTitle(it) })
 		}
 		var search by remember { mutableStateOf("") }
 		var sortOrder by remember { mutableStateOf(settings.allFavoritesSortOrder) }
