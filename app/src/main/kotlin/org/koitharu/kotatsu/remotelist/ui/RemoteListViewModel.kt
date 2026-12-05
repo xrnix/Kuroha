@@ -72,7 +72,7 @@ open class RemoteListViewModel @Inject constructor(
 	settings = settings,
 	mangaDataRepository = mangaDataRepository,
 	localStorageChanges = localStorageChanges,
-	useFavoritesListMode = savedStateHandle[org.koitharu.kotatsu.local.ui.LocalListFragment.ARG_IN_LIBRARY] == true,
+	useFavoritesListMode = savedStateHandle.get<Boolean>(org.koitharu.kotatsu.local.ui.LocalListFragment.ARG_IN_LIBRARY) == true,
 ), FilterCoordinator.Owner {
 
 	val source = MangaSource(savedStateHandle[RemoteListFragment.ARG_SOURCE])
