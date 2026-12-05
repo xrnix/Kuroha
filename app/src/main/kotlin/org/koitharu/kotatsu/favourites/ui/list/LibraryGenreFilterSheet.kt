@@ -107,7 +107,9 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		val categoryId = remember { arguments?.getLong(ARG_CATEGORY_ID, NO_ID) ?: NO_ID }
 
 		var allGenres by remember { mutableStateOf<List<String>>(emptyList()) }
-		var selected by remember { mutableStateOf(settings.libraryGenreFilters) }
+		var selected by remember {
+			mutableStateOf(settings.libraryGenreFilters.mapTo(LinkedHashSet()) { normalizeGenreTitle(it) })
+		}
 		var search by remember { mutableStateOf("") }
 		var sortOrder by remember { mutableStateOf(settings.allFavoritesSortOrder) }
 
@@ -126,7 +128,13 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			allGenres = withContext(Dispatchers.IO) {
 				val favTags = runCatching { favouritesRepository.findPopularTagTitles(0L, 120) }.getOrDefault(emptyList())
 				val localTags = runCatching { localMangaIndex.getAvailableTags(skipNsfw = false) }.getOrDefault(emptyList())
-				(favTags + localTags).distinct().sortedBy { it.lowercase() }
+				(favTags + localTags)
+					.asSequence()
+					.map { normalizeGenreTitle(it) }
+					.filter { it.isNotBlank() }
+					.distinctBy { it.lowercase() }
+					.sortedBy { it.lowercase() }
+					.toList()
 			}
 		}
 
@@ -335,6 +343,23 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	companion object {
 		const val TAG = "LibraryGenreFilterSheet"
 		private const val ARG_CATEGORY_ID = "category_id"
+		private val TAG_PREFIX_REGEX = Regex(
+			"^(?:theme|format|genre|content|demographic|origin|tag)\\s*:\\s*",
+			RegexOption.IGNORE_CASE,
+		)
+		private val WHITESPACE_REGEX = Regex("\\s+")
+
+		fun normalizeGenreTitle(raw: String): String {
+			val stripped = raw.trim().replace(TAG_PREFIX_REGEX, "").replace('_', ' ').trim()
+			if (stripped.isEmpty()) return raw.trim()
+			return stripped.split(WHITESPACE_REGEX).joinToString(" ") { word ->
+				word.split("-").joinToString("-") { part ->
+					part.replaceFirstChar { ch ->
+						if (ch.isLowerCase()) ch.titlecase(java.util.Locale.ROOT) else ch.toString()
+					}
+				}
+			}
+		}
 
 		fun newInstance(categoryId: Long = NO_ID) = LibraryGenreFilterSheet().apply {
 			arguments = bundleOf(ARG_CATEGORY_ID to categoryId)

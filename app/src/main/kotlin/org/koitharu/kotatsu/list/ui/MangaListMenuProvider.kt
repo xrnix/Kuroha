@@ -19,7 +19,10 @@ class MangaListMenuProvider(
 ) : MenuProvider {
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-		if (fragment is FavouritesListFragment || fragment.parentFragment is FavouritesContainerFragment) {
+		val isInLibrary = fragment is FavouritesListFragment ||
+			fragment.parentFragment is FavouritesContainerFragment ||
+			fragment.arguments?.getBoolean(org.koitharu.kotatsu.local.ui.LocalListFragment.ARG_IN_LIBRARY) == true
+		if (isInLibrary) {
 			return
 		}
 		menuInflater.inflate(R.menu.opt_list, menu)

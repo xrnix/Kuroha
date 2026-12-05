@@ -49,6 +49,7 @@ class CategoriesSelectionCallback(
 		}
 		menu.findItem(R.id.action_show)?.isVisible = canShow
 		menu.findItem(R.id.action_hide)?.isVisible = canHide
+		menu.findItem(R.id.action_remove)?.isVisible = categories.isNotEmpty() && specials.isEmpty()
 		mode?.title = controller.count.toString()
 		return true
 	}
@@ -68,7 +69,10 @@ class CategoriesSelectionCallback(
 			}
 
 			R.id.action_remove -> {
-				confirmDeleteCategories(controller.snapshot(), mode)
+				val deletableIds = controller.snapshot().filterTo(HashSet()) { it > 0L }
+				if (deletableIds.isNotEmpty()) {
+					confirmDeleteCategories(deletableIds, mode)
+				}
 				true
 			}
 

@@ -160,7 +160,14 @@ class LocalListViewModel @Inject constructor(
 		val filtered = if (genreFilters.isEmpty()) {
 			manga
 		} else {
-			manga.filter { item -> item.tags.any { it.title in genreFilters } }
+			val normalizedFilters = genreFilters.mapTo(HashSet(genreFilters.size)) {
+				org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.normalizeGenreTitle(it).lowercase()
+			}
+			manga.filter { item ->
+				item.tags.any {
+					org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.normalizeGenreTitle(it.title).lowercase() in normalizedFilters
+				}
+			}
 		}
 		mangaListMapper.toListModelList(destination, filtered, mode, MangaListMapper.NO_SAVED)
 	}

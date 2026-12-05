@@ -144,7 +144,7 @@ class FavouriteCategoriesActivity :
 	}
 
 	override fun onSpecialItemClick(id: Long, view: View) {
-		if (selectionController.onItemClick(id)) {
+		if (selectionController.count > 0) {
 			return
 		}
 		when (id) {
@@ -152,7 +152,7 @@ class FavouriteCategoriesActivity :
 				router.openBookmarks()
 
 			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL ->
-				router.openList(org.koitharu.kotatsu.core.model.LocalMangaSource, null, null)
+				router.openFavorites(id, getString(R.string.on_device))
 
 			org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING ->
 				router.openFavorites(id, getString(R.string.tracking))
@@ -164,9 +164,7 @@ class FavouriteCategoriesActivity :
 
 	override fun onSpecialEditClick(id: Long, view: View) = Unit
 
-	override fun onSpecialItemLongClick(id: Long, view: View): Boolean {
-		return selectionController.onItemLongClick(view, id)
-	}
+	override fun onSpecialItemLongClick(id: Long, view: View): Boolean = false
 
 	override fun onDragHandleTouch(holder: RecyclerView.ViewHolder): Boolean {
 		reorderHelper.startDrag(holder)

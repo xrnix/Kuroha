@@ -341,7 +341,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListFilterOption.Macro.NSFW -> "manga.nsfw = 1"
 		ListFilterOption.SFW -> "manga.nsfw = 0"
 		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE manga.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
-		is ListFilterOption.TagTitle -> "EXISTS(SELECT * FROM manga_tags LEFT JOIN tags ON tags.tag_id = manga_tags.tag_id WHERE manga.manga_id = manga_tags.manga_id AND tags.title = ${sqlEscapeString(option.titleText)})"
+		is ListFilterOption.TagTitle -> tagTitleCondition("manga.manga_id", option.titleText)
 		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = manga.manga_id)"
 		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
 		is ListFilterOption.ContentType -> contentTypeCondition(option)
@@ -428,12 +428,23 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListFilterOption.Macro.NEW_CHAPTERS -> "(SELECT chapters_new FROM tracks WHERE tracks.manga_id = favourites.manga_id) > 0"
 		ListFilterOption.Macro.NSFW -> "manga.nsfw = 1"
 		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE favourites.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
-		is ListFilterOption.TagTitle -> "EXISTS(SELECT * FROM manga_tags LEFT JOIN tags ON tags.tag_id = manga_tags.tag_id WHERE favourites.manga_id = manga_tags.manga_id AND tags.title = ${sqlEscapeString(option.titleText)})"
+		is ListFilterOption.TagTitle -> tagTitleCondition("favourites.manga_id", option.titleText)
 		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = favourites.manga_id)"
 		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
 		is ListFilterOption.ContentType -> contentTypeCondition(option)
 		is ListFilterOption.TrackingStatus -> trackingStatusCondition(option.status)
 		else -> null
+	}
+
+	private fun tagTitleCondition(mangaIdColumn: String, titleText: String): String {
+		val normalized = org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet
+			.normalizeGenreTitle(titleText)
+			.lowercase(java.util.Locale.ROOT)
+		val exact = sqlEscapeString(normalized)
+		val prefixed = sqlEscapeString("%:$normalized")
+		return "EXISTS(SELECT * FROM manga_tags LEFT JOIN tags ON tags.tag_id = manga_tags.tag_id " +
+			"WHERE $mangaIdColumn = manga_tags.manga_id AND " +
+			"(LOWER(REPLACE(tags.title, '_', ' ')) = $exact OR LOWER(REPLACE(tags.title, '_', ' ')) LIKE $prefixed))"
 	}
 
 	private fun trackingStatusCondition(status: ScrobblingStatus): String {
