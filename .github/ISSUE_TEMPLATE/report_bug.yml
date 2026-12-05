@@ -1,5 +1,5 @@
 name: 🐞 Bug report
-description: Report a bug in Kotatsu
+description: Report a bug in Kuroha
 labels: [bug]
 body:
 
@@ -7,7 +7,7 @@ body:
       id: summary
       attributes:
           label: Brief summary
-          description: Please describe, what went wrong
+          description: Please describe what went wrong
       validations:
           required: true
 
@@ -15,7 +15,7 @@ body:
       id: reproduce-steps
       attributes:
           label: Steps to reproduce
-          description: Please provide a way to reproduce this issue. Screenshots or videos can be very helpful
+          description: Please provide a way to reproduce this issue. Screenshots, crash logs, or screen recordings can be very helpful.
           placeholder: |
               Example:
                 1. First step
@@ -24,14 +24,13 @@ body:
       validations:
           required: false
 
-
     - type: input
-      id: kotatsu-version
+      id: kuroha-version
       attributes:
-          label: Kotatsu version
-          description: You can find your Kotatsu version in **Settings → About**.
+          label: Kuroha version
+          description: You can find your Kuroha version in **Settings → About**.
           placeholder: |
-              Example: "3.3"
+              Example: "2.3.0"
       validations:
           required: true
 
@@ -39,9 +38,9 @@ body:
       id: android-version
       attributes:
           label: Android version
-          description: You can find this somewhere in your Android settings.
+          description: You can find this in your Android settings.
           placeholder: |
-              Example: "12.0"
+              Example: "14"
       validations:
           required: true
 
@@ -51,7 +50,7 @@ body:
           label: Device
           description: List your device and model.
           placeholder: |
-              Example: "LG Nexus 5X"
+              Example: "Pixel 8"
       validations:
           required: false
 
@@ -60,7 +59,7 @@ body:
       attributes:
           label: Acknowledgements
           options:
-              - label: This is not a duplicate of an existing issue. Please look through the list of [open issues](https://github.com/KotatsuApp/Kotatsu/issues) before creating a new one.
+              - label: This is not a duplicate of an existing issue. I checked the list of [open issues](https://github.com/xrnix/Kuroha/issues) before creating a new one.
                 required: true
-              - label: This is not an issue with a specific manga source. Otherwise, you have to open an issue in the [parsers repository](https://github.com/KotatsuApp/kotatsu-parsers/issues/new/choose).
+              - label: This is an app bug, not an issue with a specific built-in manga source (those belong in the [parsers repository](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo/issues/new)) or an external Mihon extension.
                 required: true

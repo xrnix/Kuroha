@@ -2,19 +2,17 @@
 
 I acknowledge that:
 
-- I have updated to the latest version of the app (https://github.com/KotatsuApp/Kotatsu/releases/latest)
-- If this is an issue with a parser, that I should be opening an issue in https://github.com/KotatsuApp/kotatsu-parsers
-- I have searched the existing issues and this is new ticket **NOT** a duplicate or related to another open or closed issue
+- I have updated to the latest version of Kuroha (https://github.com/xrnix/Kuroha/releases/latest)
+- If this is an issue with a built-in parser, I should open an issue in https://github.com/Kotatsu-Redo/kotatsu-parsers-redo (or the relevant extension repo for Mihon extensions)
+- I have searched the existing issues and this is **NOT** a duplicate of an open or closed issue
 - I will fill out the title and the information in this template
-
-Note that the issue will be automatically closed if you do not fill out the title or requested information.
 
 **DELETE THIS SECTION IF YOU HAVE READ AND ACKNOWLEDGED IT**
 
 ---
 
 ## Device information
-* Kotatsu version: ?
+* Kuroha version: ?
 * Android version: ?
 * Device: ?
 
@@ -26,4 +24,4 @@ Note that the issue will be automatically closed if you do not fill out the titl
 ?
 
 ## Other details
-Additional details and attachments.
+Additional details, crash logs, or screenshots.

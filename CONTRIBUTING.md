@@ -1,11 +1,11 @@
-## Kotatsu contribution guidelines
+## Kuroha contribution guidelines
 
-+ If you want to **fix bugs** or **implement new features** that **already have an [issue card](https://github.com/Kotatsu-Redo/Kotatsu-Redo/issues):** please assign this issue to you and/or comment about it.
-+ If you want to **implement a new feature:** open an issue or discussion regarding it to ensure it will be accepted.
-+ In case you want to **add a new manga source,** refer to the [parsers repository](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo).
++ If you want to **fix bugs** or **implement new features** that **already have an [issue](https://github.com/xrnix/Kuroha/issues):** please comment on the issue or assign it to yourself.
++ If you want to **implement a new feature:** open an issue or discussion first to ensure it fits the project.
++ In case you want to **add or fix a built-in manga source,** refer to the [parsers repository](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo).
 
-**Refactoring** or some **dev-faces improvements** might also be accepted. However, please stick to the following principles:
+**Refactoring** and **UI/UX improvements** are welcome. Please keep the following principles in mind:
 
-+ **Performance matters.** In the case of choosing between source code beauty and performance, performance should be a priority. 
-+ Please, **do not modify readme and other information files** (except for typos).
-+ **Avoid adding new dependencies** unless required. APK size is important.
++ **Performance matters.** Keep database queries batched, avoid main-thread blocking, and prefer lightweight state updates.
++ Please **do not modify README or unrelated docs** unless fixing typos or outdated details.
++ **Avoid adding new dependencies** unless necessary—APK size and build speed matter.
