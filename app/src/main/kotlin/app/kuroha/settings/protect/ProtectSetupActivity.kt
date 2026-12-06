@@ -2,118 +2,192 @@ package app.kuroha.settings.protect
 
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.text.Editable
-import android.view.KeyEvent
-import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.widget.CompoundButton
-import android.widget.TextView
 import androidx.activity.viewModels
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isGone
-import androidx.core.view.isVisible
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.ui.util.DefaultTextWatcher
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivitySetupProtectBinding
 
 private const val MIN_PASSWORD_LENGTH = 4
 
 @AndroidEntryPoint
-class ProtectSetupActivity :
-	BaseActivity<ActivitySetupProtectBinding>(),
-	DefaultTextWatcher,
-	View.OnClickListener,
-	TextView.OnEditorActionListener,
-	CompoundButton.OnCheckedChangeListener {
+class ProtectSetupActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<ProtectSetupViewModel>()
+	private var password by mutableStateOf("")
+	private var mismatchError by mutableStateOf<String?>(null)
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-		setContentView(ActivitySetupProtectBinding.inflate(layoutInflater))
-		viewBinding.editPassword.addTextChangedListener(this)
-		viewBinding.editPassword.setOnEditorActionListener(this)
-		viewBinding.buttonNext.setOnClickListener(this)
-		viewBinding.buttonCancel.setOnClickListener(this)
-
-		viewBinding.switchBiometric.isChecked = viewModel.isBiometricEnabled
-		viewBinding.switchBiometric.setOnCheckedChangeListener(this)
-
-		viewModel.isSecondStep.observe(this, this::onStepChanged)
 		viewModel.onPasswordSet.observeEvent(this) {
 			finishAfterTransition()
 		}
 		viewModel.onPasswordMismatch.observeEvent(this) {
-			viewBinding.editPassword.error = getString(R.string.passwords_mismatch)
+			mismatchError = getString(R.string.passwords_mismatch)
 		}
 		viewModel.onClearText.observeEvent(this) {
-			viewBinding.editPassword.text?.clear()
+			password = ""
+		}
+		setComposeContent {
+			ProtectSetupScreen()
 		}
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		val basePadding = resources.getDimensionPixelOffset(R.dimen.screen_padding)
-		viewBinding.root.setPadding(
-			barsInsets.left + basePadding,
-			barsInsets.top + basePadding,
-			barsInsets.right + basePadding,
-			barsInsets.bottom + basePadding,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
-
-	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.button_cancel -> finish()
-			R.id.button_next -> viewModel.onNextClick(
-				password = viewBinding.editPassword.text?.toString() ?: return,
-			)
+	@OptIn(ExperimentalMaterial3Api::class)
+	@Composable
+	private fun ProtectSetupScreen() {
+		val isSecondStep by viewModel.isSecondStep.collectAsState()
+		var biometricEnabled by remember { mutableStateOf(viewModel.isBiometricEnabled) }
+		val isBiometricAvailable = remember {
+			packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
 		}
-	}
+		val isEnoughLength = password.length >= MIN_PASSWORD_LENGTH
 
-	override fun onCheckedChanged(buttonView: CompoundButton, isChecked: Boolean) {
-		viewModel.setBiometricEnabled(isChecked)
-	}
-
-	override fun onEditorAction(v: TextView?, actionId: Int, event: KeyEvent?): Boolean {
-		return if (actionId == EditorInfo.IME_ACTION_DONE && viewBinding.buttonNext.isEnabled) {
-			viewBinding.buttonNext.performClick()
-			true
-		} else {
-			false
+		Scaffold(
+			topBar = {
+				TopAppBar(
+					title = { Text(stringResource(R.string.protect_application)) },
+					navigationIcon = {
+						IconButton(onClick = { finish() }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_close),
+								contentDescription = stringResource(R.string.close),
+							)
+						}
+					},
+				)
+			},
+			bottomBar = {
+				Row(
+					modifier = Modifier
+						.fillMaxWidth()
+						.navigationBarsPadding()
+						.imePadding()
+						.padding(horizontal = 16.dp, vertical = 12.dp),
+					horizontalArrangement = Arrangement.spacedBy(12.dp),
+				) {
+					if (!isSecondStep) {
+						OutlinedButton(
+							onClick = { finish() },
+							shape = RoundedCornerShape(50),
+							modifier = Modifier.weight(1f),
+						) {
+							Text(stringResource(android.R.string.cancel))
+						}
+					}
+					Button(
+						onClick = { viewModel.onNextClick(password) },
+						enabled = isEnoughLength,
+						shape = RoundedCornerShape(50),
+						modifier = Modifier.weight(1f),
+					) {
+						Text(stringResource(if (isSecondStep) R.string.confirm else R.string.next))
+					}
+				}
+			},
+		) { padding ->
+			Column(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding)
+					.padding(horizontal = 16.dp, vertical = 16.dp),
+			) {
+				OutlinedTextField(
+					value = password,
+					onValueChange = {
+						password = it
+						mismatchError = null
+					},
+					label = { Text(stringResource(R.string.password)) },
+					supportingText = {
+						val helper = mismatchError ?: if (isSecondStep) {
+							stringResource(R.string.repeat_password)
+						} else if (!isEnoughLength) {
+							stringResource(R.string.password_length_hint)
+						} else {
+							null
+						}
+						if (helper != null) {
+							Text(helper)
+						}
+					},
+					isError = mismatchError != null,
+					singleLine = true,
+					shape = RoundedCornerShape(20.dp),
+					visualTransformation = PasswordVisualTransformation(),
+					keyboardOptions = KeyboardOptions(
+						keyboardType = KeyboardType.Password,
+						imeAction = ImeAction.Done,
+					),
+					keyboardActions = KeyboardActions(
+						onDone = {
+							if (isEnoughLength) viewModel.onNextClick(password)
+						},
+					),
+					modifier = Modifier.fillMaxWidth(),
+				)
+				if (isSecondStep && isBiometricAvailable) {
+					Spacer(Modifier.height(16.dp))
+					Row(
+						modifier = Modifier.fillMaxWidth(),
+						verticalAlignment = Alignment.CenterVertically,
+						horizontalArrangement = Arrangement.SpaceBetween,
+					) {
+						Text(
+							text = stringResource(R.string.use_fingerprint),
+							style = MaterialTheme.typography.bodyLarge,
+							modifier = Modifier.weight(1f),
+						)
+						Switch(
+							checked = biometricEnabled,
+							onCheckedChange = {
+								biometricEnabled = it
+								viewModel.setBiometricEnabled(it)
+							},
+						)
+					}
+				}
+			}
 		}
-	}
-
-	override fun afterTextChanged(s: Editable?) {
-		viewBinding.editPassword.error = null
-		val isEnoughLength = (s?.length ?: 0) >= MIN_PASSWORD_LENGTH
-		viewBinding.buttonNext.isEnabled = isEnoughLength
-		viewBinding.layoutPassword.isHelperTextEnabled =
-			!isEnoughLength || viewModel.isSecondStep.value == true
-	}
-
-	private fun onStepChanged(isSecondStep: Boolean) {
-		viewBinding.buttonCancel.isGone = isSecondStep
-		viewBinding.switchBiometric.isVisible = isSecondStep && isBiometricAvailable()
-		if (isSecondStep) {
-			viewBinding.layoutPassword.helperText = getString(R.string.repeat_password)
-			viewBinding.buttonNext.setText(R.string.confirm)
-		} else {
-			viewBinding.layoutPassword.helperText = getString(R.string.password_length_hint)
-			viewBinding.buttonNext.setText(R.string.next)
-		}
-	}
-
-	private fun isBiometricAvailable(): Boolean {
-		return packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
 	}
 }
