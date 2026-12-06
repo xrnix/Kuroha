@@ -1,126 +1,207 @@
 package app.kuroha.settings.reader
 
 import android.content.DialogInterface
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
-import android.widget.TextView
 import androidx.activity.viewModels
-import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.drawable.toDrawable
-import androidx.core.text.bold
-import androidx.core.text.buildSpannedString
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.findKeyByValue
-import app.kuroha.core.util.ext.getThemeDrawable
-import app.kuroha.core.util.ext.observe
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityReaderTapActionsBinding
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.reader.domain.TapGridArea
 import app.kuroha.reader.ui.tapgrid.TapAction
-import java.util.EnumMap
-import androidx.appcompat.R as appcompatR
 
 @AndroidEntryPoint
-class ReaderTapGridConfigActivity : BaseActivity<ActivityReaderTapActionsBinding>(), View.OnClickListener,
-	View.OnLongClickListener {
+class ReaderTapGridConfigActivity : BaseComposeActivity() {
 
 	private val viewModel: ReaderTapGridConfigViewModel by viewModels()
 
-	private val controls = EnumMap<TapGridArea, TextView>(TapGridArea::class.java)
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityReaderTapActionsBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
-		controls[TapGridArea.TOP_LEFT] = viewBinding.textViewTopLeft
-		controls[TapGridArea.TOP_CENTER] = viewBinding.textViewTopCenter
-		controls[TapGridArea.TOP_RIGHT] = viewBinding.textViewTopRight
-		controls[TapGridArea.CENTER_LEFT] = viewBinding.textViewCenterLeft
-		controls[TapGridArea.CENTER] = viewBinding.textViewCenter
-		controls[TapGridArea.CENTER_RIGHT] = viewBinding.textViewCenterRight
-		controls[TapGridArea.BOTTOM_LEFT] = viewBinding.textViewBottomLeft
-		controls[TapGridArea.BOTTOM_CENTER] = viewBinding.textViewBottomCenter
-		controls[TapGridArea.BOTTOM_RIGHT] = viewBinding.textViewBottomRight
-
-		controls.forEach { (_, view) ->
-			view.setOnClickListener(this)
-			view.setOnLongClickListener(this)
-		}
-
-		viewModel.content.observe(this, ::onContentChanged)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.root.setPadding(
-			barsInsets.left,
-			barsInsets.top,
-			barsInsets.right,
-			barsInsets.bottom,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
-
-	override fun onCreateOptionsMenu(menu: Menu?): Boolean {
-		menuInflater.inflate(R.menu.opt_tap_grid_config, menu)
-		return super.onCreateOptionsMenu(menu)
-	}
-
-	override fun onOptionsItemSelected(item: MenuItem): Boolean {
-		return when (item.itemId) {
-			R.id.action_reset -> {
-				confirmReset()
-				true
-			}
-
-			R.id.action_disable_all -> {
-				viewModel.disableAll()
-				true
-			}
-
-			else -> super.onOptionsItemSelected(item)
+		setComposeContent {
+			TapGridScreen()
 		}
 	}
 
-	override fun onClick(v: View) {
-		val area = controls.findKeyByValue(v) ?: return
-		showActionSelector(area, isLongTap = false)
-	}
+	@OptIn(ExperimentalMaterial3Api::class)
+	@Composable
+	private fun TapGridScreen() {
+		val content by viewModel.content.collectAsState()
+		var menuExpanded by remember { mutableStateOf(false) }
 
-	override fun onLongClick(v: View?): Boolean {
-		val area = controls.findKeyByValue(v) ?: return false
-		showActionSelector(area, isLongTap = true)
-		return true
-	}
+		val rows = remember {
+			listOf(
+				listOf(TapGridArea.TOP_LEFT, TapGridArea.TOP_CENTER, TapGridArea.TOP_RIGHT),
+				listOf(TapGridArea.CENTER_LEFT, TapGridArea.CENTER, TapGridArea.CENTER_RIGHT),
+				listOf(TapGridArea.BOTTOM_LEFT, TapGridArea.BOTTOM_CENTER, TapGridArea.BOTTOM_RIGHT),
+			)
+		}
 
-	private fun onContentChanged(content: Map<TapGridArea, ReaderTapGridConfigViewModel.TapActions>) {
-		controls.forEach { (area, view) ->
-			val actions = content[area]
-			view.text = buildSpannedString {
-				appendLine(getString(R.string.tap_action))
-				bold {
-					appendLine(actions?.tapAction.getText())
+		Scaffold(
+			topBar = {
+				TopAppBar(
+					title = { Text(stringResource(R.string.reader_actions)) },
+					navigationIcon = {
+						IconButton(onClick = { finishAfterTransition() }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_arrow_back),
+								contentDescription = null,
+							)
+						}
+					},
+					actions = {
+						Box {
+							IconButton(onClick = { menuExpanded = true }) {
+								Icon(
+									painter = painterResource(R.drawable.ic_more_horiz),
+									contentDescription = stringResource(R.string.more),
+								)
+							}
+							DropdownMenu(
+								expanded = menuExpanded,
+								onDismissRequest = { menuExpanded = false },
+							) {
+								DropdownMenuItem(
+									text = { Text(stringResource(R.string.reset)) },
+									onClick = {
+										menuExpanded = false
+										confirmReset()
+									},
+								)
+								DropdownMenuItem(
+									text = { Text(stringResource(R.string.disable_all)) },
+									onClick = {
+										menuExpanded = false
+										viewModel.disableAll()
+									},
+								)
+							}
+						}
+					},
+				)
+			},
+		) { padding ->
+			Column(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding)
+					.padding(8.dp),
+				verticalArrangement = Arrangement.spacedBy(8.dp),
+			) {
+				rows.forEach { rowAreas ->
+					Row(
+						modifier = Modifier
+							.fillMaxWidth()
+							.weight(1f),
+						horizontalArrangement = Arrangement.spacedBy(8.dp),
+					) {
+						rowAreas.forEach { area ->
+							val actions = content[area]
+							TapGridCell(
+								actions = actions,
+								onClick = { showActionSelector(area, isLongTap = false) },
+								onLongClick = { showActionSelector(area, isLongTap = true) },
+								modifier = Modifier
+									.weight(1f)
+									.fillMaxHeight(),
+							)
+						}
+					}
 				}
-				appendLine()
-				appendLine(getString(R.string.long_tap_action))
-				bold {
-					appendLine(actions?.longTapAction.getText())
-				}
 			}
-			view.background = createBackground(actions?.tapAction)
 		}
 	}
 
-	// lint bug
+	@Composable
+	private fun TapGridCell(
+		actions: ReaderTapGridConfigViewModel.TapActions?,
+		onClick: () -> Unit,
+		onLongClick: () -> Unit,
+		modifier: Modifier = Modifier,
+	) {
+		val colors = MaterialTheme.colorScheme
+		val tint = actions?.tapAction?.let { Color(it.color).copy(alpha = 0.16f) } ?: colors.surfaceContainerLow
+		Surface(
+			color = tint,
+			shape = RoundedCornerShape(16.dp),
+			border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+			modifier = modifier.combinedClickable(
+				onClick = onClick,
+				onLongClick = onLongClick,
+			),
+		) {
+			Column(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(8.dp),
+				verticalArrangement = Arrangement.Center,
+				horizontalAlignment = Alignment.CenterHorizontally,
+			) {
+				Text(
+					text = stringResource(R.string.tap_action),
+					style = MaterialTheme.typography.labelSmall,
+					color = colors.onSurfaceVariant,
+					textAlign = TextAlign.Center,
+				)
+				Text(
+					text = actions?.tapAction.getText(),
+					style = MaterialTheme.typography.bodySmall,
+					fontWeight = FontWeight.SemiBold,
+					textAlign = TextAlign.Center,
+				)
+				Spacer(Modifier.height(8.dp))
+				Text(
+					text = stringResource(R.string.long_tap_action),
+					style = MaterialTheme.typography.labelSmall,
+					color = colors.onSurfaceVariant,
+					textAlign = TextAlign.Center,
+				)
+				Text(
+					text = actions?.longTapAction.getText(),
+					style = MaterialTheme.typography.bodySmall,
+					fontWeight = FontWeight.SemiBold,
+					textAlign = TextAlign.Center,
+				)
+			}
+		}
+	}
+
 	private fun TapAction?.getText(): String = if (this != null) {
 		getString(nameStringResId)
 	} else {
@@ -154,14 +235,5 @@ class ReaderTapGridConfigActivity : BaseActivity<ActivityReaderTapActionsBinding
 			.setPositiveButton(R.string.reset) { _, _ ->
 				viewModel.reset()
 			}.show()
-	}
-
-	private fun createBackground(action: TapAction?): Drawable? {
-		val ripple = getThemeDrawable(appcompatR.attr.selectableItemBackground)
-		return if (action == null) {
-			ripple
-		} else {
-			LayerDrawable(arrayOf(ripple, ColorUtils.setAlphaComponent(action.color, 40).toDrawable()))
-		}
 	}
 }

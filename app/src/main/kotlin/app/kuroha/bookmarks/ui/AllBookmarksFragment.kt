@@ -1,57 +1,79 @@
 package app.kuroha.bookmarks.ui
 
-import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.Menu
-import android.view.MenuInflater
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.appcompat.view.ActionMode
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.recyclerview.widget.GridLayoutManager
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.bookmarks.domain.Bookmark
-import app.kuroha.bookmarks.ui.adapter.BookmarksAdapter
-import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
 import app.kuroha.core.nav.ReaderIntent
 import app.kuroha.core.nav.router
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.BaseFragment
-import app.kuroha.core.ui.list.ListSelectionController
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.ui.list.fastscroll.FastScroller
-import app.kuroha.core.ui.util.ReversibleActionObserver
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.findAppCompatDelegate
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.core.util.ext.getDisplayMessage
+import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.FragmentListSimpleBinding
-import app.kuroha.list.ui.GridSpanResolver
-import app.kuroha.list.ui.adapter.ListHeaderClickListener
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.adapter.ListStateHolderListener
-import app.kuroha.list.ui.adapter.TypedListSpacingDecoration
+import app.kuroha.list.ui.model.EmptyState
 import app.kuroha.list.ui.model.ListHeader
-import app.kuroha.main.ui.owners.AppBarOwner
-import org.koitharu.kotatsu.parsers.model.Manga
+import app.kuroha.list.ui.model.LoadingState
 import app.kuroha.reader.ui.PageSaveHelper
+import org.koitharu.kotatsu.parsers.model.Manga
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class AllBookmarksFragment :
-	BaseFragment<FragmentListSimpleBinding>(),
-	ListStateHolderListener,
-	OnListItemClickListener<Bookmark>,
-	ListSelectionController.Callback,
-	FastScroller.FastScrollListener,
-	ListHeaderClickListener,
-	SharedPreferences.OnSharedPreferenceChangeListener {
+class AllBookmarksFragment : Fragment() {
 
 	@Inject
 	lateinit var settings: AppSettings
@@ -61,182 +83,223 @@ class AllBookmarksFragment :
 
 	private lateinit var pageSaveHelper: PageSaveHelper
 	private val viewModel by viewModels<AllBookmarksViewModel>()
-	private var bookmarksAdapter: BookmarksAdapter? = null
-	private var selectionController: ListSelectionController? = null
-	private var spanResolver: GridSpanResolver? = null
-	private var spanSizeLookup: SpanSizeLookup? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		pageSaveHelper = pageSaveHelperFactory.create(this)
 	}
 
-	override fun onCreateViewBinding(
+	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	): FragmentListSimpleBinding {
-		return FragmentListSimpleBinding.inflate(inflater, container, false)
-	}
-
-	override fun onViewBindingCreated(
-		binding: FragmentListSimpleBinding,
 		savedInstanceState: Bundle?,
+	): View {
+		viewModel.onError.observeEvent(viewLifecycleOwner) { e ->
+			Toast.makeText(requireContext(), e.getDisplayMessage(resources), Toast.LENGTH_SHORT).show()
+		}
+		return ComposeView(requireContext()).apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				KurohaTheme {
+					AllBookmarksScreen(
+						viewModel = viewModel,
+						onOpenBookmark = { item ->
+							val intent = ReaderIntent.Builder(requireContext())
+								.bookmark(item)
+								.incognito()
+								.build()
+							router.openReader(intent)
+							Toast.makeText(requireContext(), R.string.incognito_mode, Toast.LENGTH_SHORT).show()
+						},
+						onOpenManga = { manga -> router.openDetails(manga) },
+						onRemove = { ids -> viewModel.removeBookmarks(ids) },
+						onSave = { ids -> viewModel.savePages(pageSaveHelper, ids) },
+					)
+				}
+			}
+		}
+	}
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AllBookmarksScreen(
+	viewModel: AllBookmarksViewModel,
+	onOpenBookmark: (Bookmark) -> Unit,
+	onOpenManga: (Manga) -> Unit,
+	onRemove: (Set<Long>) -> Unit,
+	onSave: (Set<Long>) -> Unit,
+) {
+	val context = LocalContext.current
+	val content by viewModel.content.collectAsState()
+	var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+
+	Column(
+		modifier = Modifier
+			.fillMaxSize()
+			.navigationBarsPadding(),
 	) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		selectionController = ListSelectionController(
-			appCompatDelegate = checkNotNull(findAppCompatDelegate()),
-			decoration = BookmarksSelectionDecoration(binding.root.context),
-			registryOwner = this,
-			callback = this,
-		)
-		bookmarksAdapter = BookmarksAdapter(
-			clickListener = this,
-			headerClickListener = this,
-		)
-		val lookup = SpanSizeLookup()
-		spanSizeLookup = lookup
-		with(binding.recyclerView) {
-			setHasFixedSize(true)
-			val resolver = GridSpanResolver(resources)
-			spanResolver = resolver
-			addItemDecoration(TypedListSpacingDecoration(context, false))
-			adapter = bookmarksAdapter
-			addOnLayoutChangeListener(resolver)
-			resolver.setGridSize(settings.gridSize / 100f, this)
-			val lm = GridLayoutManager(context, resolver.spanCount)
-			lm.spanSizeLookup = lookup
-			layoutManager = lm
-			selectionController?.attachToRecyclerView(this)
-		}
-		settings.subscribe(this)
-		viewModel.content.observe(viewLifecycleOwner) {
-			bookmarksAdapter?.setItems(it, lookup)
-		}
-		viewModel.onError.observeEvent(
-			viewLifecycleOwner,
-			SnackbarErrorObserver(binding.recyclerView, this),
-		)
-		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.recyclerView))
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		val basePadding = resources.getDimensionPixelOffset(R.dimen.list_spacing_normal)
-		viewBinding?.recyclerView?.setPadding(
-			barsInsets.left + basePadding,
-			basePadding,
-			barsInsets.right + basePadding,
-			barsInsets.bottom + basePadding,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
-
-	override fun onDestroyView() {
-		settings.unsubscribe(this)
-		spanResolver = null
-		spanSizeLookup = null
-		super.onDestroyView()
-		bookmarksAdapter = null
-		selectionController = null
-	}
-
-	override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-		if (key == AppSettings.KEY_GRID_SIZE) {
-			val rv = viewBinding?.recyclerView ?: return
-			spanSizeLookup?.run()
-			spanResolver?.setGridSize(settings.gridSize / 100f, rv)
-		}
-	}
-
-	override fun onItemClick(item: Bookmark, view: View) {
-		if (selectionController?.onItemClick(item.pageId) != true) {
-			val intent = ReaderIntent.Builder(view.context)
-				.bookmark(item)
-				.incognito()
-				.build()
-			router.openReader(intent)
-			Toast.makeText(view.context, R.string.incognito_mode, Toast.LENGTH_SHORT).show()
-		}
-	}
-
-	override fun onListHeaderClick(item: ListHeader, view: View) {
-		val manga = item.payload as? Manga ?: return
-		router.openDetails(manga)
-	}
-
-	override fun onItemLongClick(item: Bookmark, view: View): Boolean {
-		return selectionController?.onItemLongClick(view, item.pageId) == true
-	}
-
-	override fun onItemContextClick(item: Bookmark, view: View): Boolean {
-		return selectionController?.onItemContextClick(view, item.pageId) == true
-	}
-
-	override fun onRetryClick(error: Throwable) = Unit
-
-	override fun onEmptyActionClick() = Unit
-
-	override fun onFastScrollStart(fastScroller: FastScroller) {
-		(activity as? AppBarOwner)?.appBar?.setExpanded(false, true)
-	}
-
-	override fun onFastScrollStop(fastScroller: FastScroller) = Unit
-
-	override fun onSelectionChanged(controller: ListSelectionController, count: Int) {
-		requireViewBinding().recyclerView.invalidateItemDecorations()
-	}
-
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu,
-	): Boolean {
-		menuInflater.inflate(R.menu.mode_bookmarks, menu)
-		return true
-	}
-
-	override fun onActionItemClicked(
-		controller: ListSelectionController,
-		mode: ActionMode?,
-		item: MenuItem,
-	): Boolean {
-		return when (item.itemId) {
-			R.id.action_remove -> {
-				val ids = selectionController?.snapshot() ?: return false
-				viewModel.removeBookmarks(ids)
-				mode?.finish()
-				true
-			}
-
-			R.id.action_save -> {
-				viewModel.savePages(pageSaveHelper, selectionController?.snapshot() ?: return false)
-				mode?.finish()
-				true
-			}
-
-			else -> false
-		}
-	}
-
-	private inner class SpanSizeLookup : GridLayoutManager.SpanSizeLookup(), Runnable {
-
-		init {
-			isSpanIndexCacheEnabled = true
-			isSpanGroupIndexCacheEnabled = true
-		}
-
-		override fun getSpanSize(position: Int): Int {
-			val total = (viewBinding?.recyclerView?.layoutManager as? GridLayoutManager)?.spanCount
-				?: return 1
-			return when (bookmarksAdapter?.getItemViewType(position)) {
-				ListItemType.PAGE_THUMB.ordinal -> 1
-				else -> total
+		if (selectedIds.isNotEmpty()) {
+			Surface(
+				color = MaterialTheme.colorScheme.secondaryContainer,
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				Row(
+					modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+					verticalAlignment = Alignment.CenterVertically,
+				) {
+					IconButton(onClick = { selectedIds = emptySet() }) {
+						Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close))
+					}
+					Text(
+						text = selectedIds.size.toString(),
+						style = MaterialTheme.typography.titleMedium,
+						modifier = Modifier.weight(1f),
+					)
+					IconButton(onClick = {
+						onSave(selectedIds)
+						selectedIds = emptySet()
+					}) {
+						Icon(painterResource(R.drawable.ic_save), contentDescription = stringResource(R.string.save))
+					}
+					IconButton(onClick = {
+						onRemove(selectedIds)
+						selectedIds = emptySet()
+					}) {
+						Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.remove))
+					}
+				}
 			}
 		}
 
-		override fun run() {
-			invalidateSpanGroupIndexCache()
-			invalidateSpanIndexCache()
+		val empty = content.singleOrNull() as? EmptyState
+		val loading = content.singleOrNull() is LoadingState
+		when {
+			loading -> {
+				Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+					CircularProgressIndicator()
+				}
+			}
+
+			empty != null -> {
+				Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+					Column(horizontalAlignment = Alignment.CenterHorizontally) {
+						if (empty.icon != 0) {
+							Icon(
+								painter = painterResource(empty.icon),
+								contentDescription = null,
+								tint = MaterialTheme.colorScheme.onSurfaceVariant,
+								modifier = Modifier.size(48.dp),
+							)
+							Spacer(modifier = Modifier.height(12.dp))
+						}
+						Text(
+							text = stringResource(empty.textPrimary),
+							style = MaterialTheme.typography.titleMedium,
+							textAlign = TextAlign.Center,
+						)
+						if (empty.textSecondary != 0) {
+							Spacer(modifier = Modifier.height(4.dp))
+							Text(
+								text = stringResource(empty.textSecondary),
+								style = MaterialTheme.typography.bodyMedium,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								textAlign = TextAlign.Center,
+							)
+						}
+					}
+				}
+			}
+
+			else -> {
+				LazyVerticalGrid(
+					columns = GridCells.Adaptive(minSize = 112.dp),
+					contentPadding = PaddingValues(12.dp),
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+					verticalArrangement = Arrangement.spacedBy(8.dp),
+					modifier = Modifier.fillMaxSize(),
+				) {
+					items(
+						items = content,
+						key = { item ->
+							when (item) {
+								is Bookmark -> "bm_${item.manga.id}_${item.pageId}_${item.chapterId}_${item.page}"
+								is ListHeader -> "hdr_${item.hashCode()}"
+								else -> item.hashCode()
+							}
+						},
+						span = { item ->
+							if (item is Bookmark) GridItemSpan(1) else GridItemSpan(maxLineSpan)
+						},
+					) { item ->
+						when (item) {
+							is ListHeader -> {
+								val manga = item.payload as? Manga
+								Text(
+									text = item.getText(context)?.toString().orEmpty(),
+									style = MaterialTheme.typography.titleSmall,
+									fontWeight = FontWeight.SemiBold,
+									color = MaterialTheme.colorScheme.primary,
+									modifier = Modifier
+										.fillMaxWidth()
+										.clickable(enabled = manga != null) {
+											if (manga != null) onOpenManga(manga)
+										}
+										.padding(top = 10.dp, bottom = 4.dp),
+								)
+							}
+
+							is Bookmark -> {
+								val isSelected = item.pageId in selectedIds
+								Surface(
+									shape = RoundedCornerShape(12.dp),
+									border = if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
+									modifier = Modifier
+										.fillMaxWidth()
+										.aspectRatio(2f / 3f)
+										.combinedClickable(
+											onClick = {
+												if (selectedIds.isNotEmpty()) {
+													selectedIds = if (isSelected) selectedIds - item.pageId else selectedIds + item.pageId
+												} else {
+													onOpenBookmark(item)
+												}
+											},
+											onLongClick = {
+												selectedIds = if (isSelected) selectedIds - item.pageId else selectedIds + item.pageId
+											},
+										),
+								) {
+									Box(modifier = Modifier.fillMaxSize()) {
+										AsyncImage(
+											model = ImageRequest.Builder(context)
+												.data(item.imageUrl)
+												.mangaSourceExtra(item.manga.source)
+												.build(),
+											contentDescription = null,
+											contentScale = ContentScale.Crop,
+											modifier = Modifier
+												.fillMaxSize()
+												.clip(RoundedCornerShape(12.dp)),
+										)
+										Surface(
+											shape = RoundedCornerShape(topStart = 8.dp),
+											color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+											modifier = Modifier.align(Alignment.BottomEnd),
+										) {
+											Text(
+												text = (item.page + 1).toString(),
+												style = MaterialTheme.typography.labelSmall,
+												modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+											)
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 }

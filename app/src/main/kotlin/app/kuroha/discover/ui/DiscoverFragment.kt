@@ -8,314 +8,143 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import androidx.appcompat.widget.PopupMenu
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.MenuProvider
-import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager2.widget.ViewPager2
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.slider.LabelFormatter
-import com.google.android.material.slider.Slider
-import com.google.android.material.slider.TickVisibilityMode
-import com.google.android.material.snackbar.Snackbar
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import app.kuroha.R
 import app.kuroha.core.model.titleResId
 import app.kuroha.core.nav.router
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.observeAsFlow
-import app.kuroha.core.ui.BaseFragment
-import app.kuroha.core.ui.BaseListAdapter
 import app.kuroha.core.ui.dialog.DialogCornerAction
 import app.kuroha.core.ui.dialog.ExpressiveDialogCard
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.ui.util.RecyclerViewOwner
-import app.kuroha.core.ui.util.SpanSizeResolver
-import app.kuroha.core.ui.widgets.TipView
 import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.addMenuProvider
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.findActivity
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.core.util.ext.rememberHapticEffect
-import app.kuroha.core.util.ext.setValueRounded
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.core.util.progress.IntPercentLabelFormatter
-import app.kuroha.databinding.FragmentDiscoverBinding
 import app.kuroha.discover.domain.DiscoverWindow
 import app.kuroha.explore.ui.SourcesActivity
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.adapter.ListStateHolderListener
-import app.kuroha.list.ui.adapter.TypedListSpacingDecoration
-import app.kuroha.list.ui.adapter.emptyHintAD
-import app.kuroha.list.ui.adapter.listHeaderAD
-import app.kuroha.list.ui.adapter.loadingStateAD
-import app.kuroha.list.ui.adapter.mangaGridItemAD
-import app.kuroha.list.ui.adapter.tipAD
+import app.kuroha.list.ui.model.EmptyHint
+import app.kuroha.list.ui.model.ListHeader
 import app.kuroha.list.ui.model.ListModel
+import app.kuroha.list.ui.model.LoadingState
 import app.kuroha.list.ui.model.MangaListModel
-import app.kuroha.list.ui.size.DynamicItemSizeResolver
-import app.kuroha.list.ui.size.StaticItemSizeResolver
-import app.kuroha.main.ui.owners.BottomNavOwner
+import app.kuroha.list.ui.model.TipModel
+import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
-import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
-private const val MAX_POOLED_COVERS = 24
-
 @AndroidEntryPoint
-class DiscoverFragment :
-	BaseFragment<FragmentDiscoverBinding>(),
-	RecyclerViewOwner,
-	ListStateHolderListener,
-	OnListItemClickListener<MangaListModel>,
-	TipView.OnButtonClickListener {
+class DiscoverFragment : Fragment() {
 
 	@Inject
 	lateinit var settings: AppSettings
 
 	private val viewModel by viewModels<DiscoverViewModel>()
-	private var pages: List<RecyclerView> = emptyList()
-	private val columnResolvers = ArrayList<SpanSizeResolver>(DiscoverTab.entries.size)
+	private var showGridSizeDialog by mutableStateOf(false)
 
-	override val recyclerView: RecyclerView?
-		get() = viewBinding?.pager?.currentItem?.let(pages::getOrNull)
-
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?) =
-		FragmentDiscoverBinding.inflate(inflater, container, false)
-
-	override fun onViewBindingCreated(binding: FragmentDiscoverBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		pages = DiscoverTab.entries.map { createPage(it) }
-		with(binding.pager) {
-			offscreenPageLimit = 1
-			adapter = PagesAdapter(pages)
-			setCurrentItem(viewModel.tab.value.ordinal, false)
-			registerOnPageChangeCallback(
-				object : ViewPager2.OnPageChangeCallback() {
-					override fun onPageSelected(position: Int) {
-						viewModel.setTab(DiscoverTab.entries[position])
-					}
-				},
-			)
-		}
-		binding.filterBar.apply {
+	override fun onCreateView(
+		inflater: LayoutInflater,
+		container: ViewGroup?,
+		savedInstanceState: Bundle?,
+	): View {
+		addMenuProvider(DiscoverMenuProvider())
+		return ComposeView(requireContext()).apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
-					val state by viewModel.chips.collectAsState(
-						initial = DiscoverChips(
-							tab = viewModel.tab.value,
-							window = viewModel.window.value,
-							filter = app.kuroha.discover.domain.DiscoverFilter(),
-							types = emptyList(),
-							genres = emptyList(),
-						),
-					)
-					DiscoverFilterBar(
-						state = state,
-						onSelectTab = { tab ->
-							viewBinding?.pager?.setCurrentItem(tab.ordinal, true)
-						},
-						onSelectWindow = viewModel::setWindow,
-						onToggleType = viewModel::toggleType,
-						onToggleGenre = viewModel::toggleGenre,
-						onClearFilters = viewModel::clearFilters,
+					DiscoverScreen(
+						viewModel = viewModel,
+						settings = settings,
+						showGridDialog = showGridSizeDialog,
+						onDismissGridDialog = { showGridSizeDialog = false },
+						onOpenDetails = { router.openDetails(it) },
+						onOpenSuggestions = { router.openSuggestions() },
+						onOpenManageSources = { router.openManageSources() },
 					)
 				}
 			}
 		}
-		settings.observeAsFlow(AppSettings.KEY_GRID_SIZE_DISCOVER) { gridSizeDiscover }.observe(viewLifecycleOwner) {
-			val width = getColumnWidth()
-			columnResolvers.forEach { it.minItemWidth = width }
-		}
-		addMenuProvider(DiscoverMenuProvider())
-	}
-
-	override fun onDestroyView() {
-		requireViewBinding().pager.adapter = null
-		pages = emptyList()
-		columnResolvers.clear()
-		super.onDestroyView()
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.systemBarsInsets
-		val padding = v.resources.getDimensionPixelOffset(R.dimen.list_spacing_normal)
-		pages.forEach { it.setPadding(bars.left + padding, padding, bars.right + padding, bars.bottom + padding) }
-		return insets.consumeAllSystemBarsInsets()
 	}
 
 	override fun onResume() {
 		super.onResume()
 		viewModel.onScreenResumed()
-	}
-
-	override fun onItemClick(item: MangaListModel, view: View) = router.openDetails(item.manga)
-
-	override fun onItemLongClick(item: MangaListModel, view: View): Boolean {
-		offerDismiss(item.manga, view)
-		return true
-	}
-
-	private fun offerDismiss(manga: Manga, anchor: View) {
-		val popup = PopupMenu(anchor.context, anchor)
-		popup.menu.add(R.string.not_interested).setOnMenuItemClickListener {
-			dismissWithUndo(manga)
-			true
-		}
-		popup.show()
-	}
-
-	private fun dismissWithUndo(manga: Manga) {
-		val key = viewModel.dismiss(manga)
-		val host = viewBinding?.root ?: return
-		val snackbar = Snackbar.make(host, R.string.removed_from_suggestions, Snackbar.LENGTH_LONG)
-		(host.context.findActivity() as? BottomNavOwner)?.let { snackbar.anchorView = it.bottomNav }
-		snackbar.setAction(R.string.undo) { viewModel.undoDismiss(key) }
-		snackbar.show()
-	}
-
-	override fun onPrimaryButtonClick(tipView: TipView) = viewModel.closeTip()
-
-	override fun onSecondaryButtonClick(tipView: TipView) = Unit
-
-	override fun onRetryClick(error: Throwable) = viewModel.refresh()
-
-	override fun onEmptyActionClick() = router.openManageSources()
-
-	private fun createPage(tab: DiscoverTab): RecyclerView {
-		val rowSize = StaticItemSizeResolver(resources.getDimensionPixelSize(R.dimen.smaller_grid_width))
-		val coverPool = RecyclerView.RecycledViewPool().apply {
-			setMaxRecycledViews(ListItemType.MANGA_GRID.ordinal, MAX_POOLED_COVERS)
-		}
-		val gridSize = DynamicItemSizeResolver(
-			resources = resources,
-			lifecycleOwner = viewLifecycleOwner,
-			settings = settings,
-			adjustWidth = false,
-			sizeKey = AppSettings.KEY_GRID_SIZE_DISCOVER,
-			sizeOf = { it.gridSizeDiscover },
-		)
-		val listAdapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.DISCOVER_RANKED, discoverRankedAD({ router.openDetails(it) }, ::offerDismiss, ::dismissWithUndo))
-			.addDelegate(ListItemType.DISCOVER_ROW, discoverRowAD(rowSize, coverPool, { router.openSuggestions() }, this) { item, _ -> dismissWithUndo(item.manga) })
-			.addDelegate(ListItemType.FOOTER_LOADING, discoverPlaceholderAD())
-			.addDelegate(ListItemType.MANGA_GRID, mangaGridItemAD(gridSize, this) { item, _ -> dismissWithUndo(item.manga) })
-			.addDelegate(ListItemType.HEADER, listHeaderAD(null))
-			.addDelegate(ListItemType.HINT_EMPTY, emptyHintAD(this))
-			.addDelegate(ListItemType.TIP, tipAD(this))
-			.addDelegate(ListItemType.STATE_LOADING, loadingStateAD())
-		val page = RecyclerView(requireContext())
-		page.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-		page.clipToPadding = false
-		page.isVerticalScrollBarEnabled = true
-		page.adapter = listAdapter
-		val grid = GridLayoutManager(page.context, 3)
-		grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-			override fun getSpanSize(position: Int): Int = when (listAdapter.getItemViewType(position)) {
-				ListItemType.MANGA_GRID.ordinal,
-				ListItemType.DISCOVER_RANKED.ordinal,
-				ListItemType.FOOTER_LOADING.ordinal,
-					-> 1
-
-				else -> grid.spanCount
-			}
-		}
-		page.layoutManager = grid
-		columnResolvers += SpanSizeResolver(page, getColumnWidth()).also { it.attach() }
-		page.addItemDecoration(TypedListSpacingDecoration(page.context, false))
-		val content = if (tab == DiscoverTab.FOR_YOU) viewModel.forYouContent else viewModel.topContent
-		content.observe(viewLifecycleOwner, listAdapter)
-		return page
-	}
-
-	private fun getColumnWidth(): Int {
-		return (resources.getDimension(R.dimen.preferred_grid_width) * settings.gridSizeDiscover / 100f).roundToInt()
-	}
-
-	private fun showGridSizeDialog() {
-		val context = requireContext()
-		val slider = Slider(context).apply {
-			valueFrom = 50f
-			valueTo = 150f
-			stepSize = 5f
-			tickVisibilityMode = TickVisibilityMode.TICK_VISIBILITY_HIDDEN
-			labelBehavior = LabelFormatter.LABEL_FLOATING
-			setLabelFormatter(IntPercentLabelFormatter(context))
-			setValueRounded(settings.gridSizeDiscover.toFloat())
-			addOnChangeListener { _, value, fromUser ->
-				if (fromUser) {
-					settings.gridSizeDiscover = value.toInt()
-				}
-			}
-		}
-		val padding = resources.getDimensionPixelOffset(R.dimen.margin_normal)
-		val container = FrameLayout(context).apply {
-			setPadding(padding, padding, padding, 0)
-			addView(slider)
-		}
-		MaterialAlertDialogBuilder(context)
-			.setTitle(R.string.grid_size)
-			.setView(container)
-			.setPositiveButton(R.string.done, null)
-			.show()
-	}
-
-	private class PagesAdapter(private val pages: List<View>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-		override fun getItemCount() = pages.size
-
-		override fun getItemViewType(position: Int) = position
-
-		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-			object : RecyclerView.ViewHolder(pages[viewType]) {}
-
-		override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
 	}
 
 	private inner class DiscoverMenuProvider : MenuProvider {
@@ -331,11 +160,429 @@ class DiscoverFragment :
 			}
 
 			R.id.action_grid_size -> {
-				showGridSizeDialog()
+				showGridSizeDialog = true
 				true
 			}
 
 			else -> false
+		}
+	}
+}
+
+@Composable
+private fun DiscoverScreen(
+	viewModel: DiscoverViewModel,
+	settings: AppSettings,
+	showGridDialog: Boolean,
+	onDismissGridDialog: () -> Unit,
+	onOpenDetails: (Manga) -> Unit,
+	onOpenSuggestions: () -> Unit,
+	onOpenManageSources: () -> Unit,
+) {
+	val context = LocalContext.current
+	val scope = rememberCoroutineScope()
+	val snackbarHostState = remember { SnackbarHostState() }
+	val gridScale by settings.observeAsFlow(AppSettings.KEY_GRID_SIZE_DISCOVER) { gridSizeDiscover }
+		.collectAsState(initial = settings.gridSizeDiscover)
+	val chipsState by viewModel.chips.collectAsState(
+		initial = DiscoverChips(
+			tab = viewModel.tab.value,
+			window = viewModel.window.value,
+			filter = app.kuroha.discover.domain.DiscoverFilter(),
+			types = emptyList(),
+			genres = emptyList(),
+		),
+	)
+	val forYouContent by viewModel.forYouContent.collectAsState()
+	val topContent by viewModel.topContent.collectAsState()
+
+	val pagerState = rememberPagerState(
+		initialPage = viewModel.tab.value.ordinal,
+		pageCount = { DiscoverTab.entries.size },
+	)
+
+	LaunchedEffect(pagerState.currentPage) {
+		viewModel.setTab(DiscoverTab.entries[pagerState.currentPage])
+	}
+
+	if (showGridDialog) {
+		var sliderVal by remember { mutableFloatStateOf(gridScale.toFloat()) }
+		AlertDialog(
+			onDismissRequest = onDismissGridDialog,
+			title = { Text(stringResource(R.string.grid_size)) },
+			text = {
+				Column {
+					Text(
+						text = "${sliderVal.roundToInt()}%",
+						style = MaterialTheme.typography.labelLarge,
+						color = MaterialTheme.colorScheme.primary,
+					)
+					Slider(
+						value = sliderVal,
+						onValueChange = {
+							sliderVal = it
+							settings.gridSizeDiscover = it.roundToInt()
+						},
+						valueRange = 50f..150f,
+						steps = 19,
+					)
+				}
+			},
+			confirmButton = {
+				Button(onClick = onDismissGridDialog, shape = RoundedCornerShape(50)) {
+					Text(stringResource(R.string.done))
+				}
+			},
+		)
+	}
+
+	val onDismissManga: (Manga) -> Unit = { manga ->
+		val key = viewModel.dismiss(manga)
+		scope.launch {
+			val res = snackbarHostState.showSnackbar(
+				message = context.getString(R.string.removed_from_suggestions),
+				actionLabel = context.getString(R.string.undo),
+				duration = SnackbarDuration.Long,
+			)
+			if (res == SnackbarResult.ActionPerformed) {
+				viewModel.undoDismiss(key)
+			}
+		}
+	}
+
+	Scaffold(
+		snackbarHost = { SnackbarHost(snackbarHostState) },
+	) { padding ->
+		Column(
+			modifier = Modifier
+				.fillMaxSize()
+				.padding(padding),
+		) {
+			DiscoverFilterBar(
+				state = chipsState,
+				onSelectTab = { tab ->
+					scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+				},
+				onSelectWindow = viewModel::setWindow,
+				onToggleType = viewModel::toggleType,
+				onToggleGenre = viewModel::toggleGenre,
+				onClearFilters = viewModel::clearFilters,
+			)
+
+			HorizontalPager(
+				state = pagerState,
+				modifier = Modifier
+					.fillMaxWidth()
+					.weight(1f),
+			) { pageIdx ->
+				val items = if (pageIdx == DiscoverTab.FOR_YOU.ordinal) forYouContent else topContent
+				DiscoverPageGrid(
+					items = items,
+					minCellWidthDp = (108f * gridScale / 100f).coerceIn(72f, 180f),
+					onOpenDetails = onOpenDetails,
+					onDismissManga = onDismissManga,
+					onOpenSuggestions = onOpenSuggestions,
+					onOpenManageSources = onOpenManageSources,
+					onCloseTip = viewModel::closeTip,
+				)
+			}
+		}
+	}
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DiscoverPageGrid(
+	items: List<ListModel>,
+	minCellWidthDp: Float,
+	onOpenDetails: (Manga) -> Unit,
+	onDismissManga: (Manga) -> Unit,
+	onOpenSuggestions: () -> Unit,
+	onOpenManageSources: () -> Unit,
+	onCloseTip: () -> Unit,
+) {
+	val context = LocalContext.current
+	LazyVerticalGrid(
+		columns = GridCells.Adaptive(minSize = minCellWidthDp.dp),
+		contentPadding = PaddingValues(12.dp),
+		horizontalArrangement = Arrangement.spacedBy(10.dp),
+		verticalArrangement = Arrangement.spacedBy(12.dp),
+		modifier = Modifier
+			.fillMaxSize()
+			.navigationBarsPadding(),
+	) {
+		items(
+			items = items,
+			key = { item ->
+				when (item) {
+					is DiscoverRankedManga -> "ranked_${item.rank}_${item.manga.id}"
+					is MangaListModel -> "grid_${item.id}"
+					is DiscoverRowItem -> "row_${item.title}_${item.titleText}_${item.titleArgument}"
+					is DiscoverPlaceholder -> "ph_${item.index}"
+					is ListHeader -> "hdr_${item.hashCode()}"
+					else -> item.javaClass.simpleName
+				}
+			},
+			span = { item ->
+				when (item) {
+					is MangaListModel, is DiscoverRankedManga, is DiscoverPlaceholder -> GridItemSpan(1)
+					else -> GridItemSpan(maxLineSpan)
+				}
+			},
+		) { item ->
+			when (item) {
+				is DiscoverRankedManga -> {
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.combinedClickable(
+								onClick = { onOpenDetails(item.manga) },
+								onLongClick = { onDismissManga(item.manga) },
+							),
+					) {
+						Box(
+							modifier = Modifier
+								.fillMaxWidth()
+								.aspectRatio(2f / 3f),
+						) {
+							AsyncImage(
+								model = ImageRequest.Builder(context)
+									.data(item.manga.coverUrl)
+									.mangaSourceExtra(item.manga.source)
+									.build(),
+								contentDescription = null,
+								contentScale = ContentScale.Crop,
+								modifier = Modifier
+									.fillMaxSize()
+									.clip(RoundedCornerShape(12.dp)),
+							)
+							Surface(
+								shape = RoundedCornerShape(bottomEnd = 10.dp),
+								color = MaterialTheme.colorScheme.primary,
+								modifier = Modifier.align(Alignment.TopStart),
+							) {
+								Text(
+									text = "#${item.rank}",
+									style = MaterialTheme.typography.labelSmall,
+									fontWeight = FontWeight.Bold,
+									color = MaterialTheme.colorScheme.onPrimary,
+									modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+								)
+							}
+						}
+						Spacer(modifier = Modifier.height(6.dp))
+						Text(
+							text = item.manga.title,
+							style = MaterialTheme.typography.bodySmall,
+							maxLines = 2,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
+				}
+
+				is MangaListModel -> {
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.combinedClickable(
+								onClick = { onOpenDetails(item.manga) },
+								onLongClick = { onDismissManga(item.manga) },
+							),
+					) {
+						AsyncImage(
+							model = ImageRequest.Builder(context)
+								.data(item.coverUrl)
+								.mangaSourceExtra(item.manga.source)
+								.build(),
+							contentDescription = null,
+							contentScale = ContentScale.Crop,
+							modifier = Modifier
+								.fillMaxWidth()
+								.aspectRatio(2f / 3f)
+								.clip(RoundedCornerShape(12.dp)),
+						)
+						Spacer(modifier = Modifier.height(6.dp))
+						Text(
+							text = item.title,
+							style = MaterialTheme.typography.bodySmall,
+							maxLines = 2,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
+				}
+
+				is DiscoverRowItem -> {
+					Column(modifier = Modifier.fillMaxWidth()) {
+						Row(
+							modifier = Modifier.fillMaxWidth(),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							val title = when {
+								item.titleText != null -> item.titleText
+								item.titleArgument != null -> stringResource(item.title, item.titleArgument)
+								else -> stringResource(item.title)
+							}
+							Text(
+								text = title,
+								style = MaterialTheme.typography.titleMedium,
+								fontWeight = FontWeight.SemiBold,
+								modifier = Modifier.weight(1f),
+							)
+							if (item.opensSuggestions) {
+								TextButton(onClick = onOpenSuggestions) {
+									Text(stringResource(R.string.show_all))
+								}
+							}
+						}
+						Spacer(modifier = Modifier.height(6.dp))
+						LazyRow(
+							horizontalArrangement = Arrangement.spacedBy(10.dp),
+							modifier = Modifier.fillMaxWidth(),
+						) {
+							if (item.isLoading) {
+								items(6) {
+									Box(
+										modifier = Modifier
+											.width(96.dp)
+											.aspectRatio(2f / 3f)
+											.clip(RoundedCornerShape(12.dp))
+											.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+									)
+								}
+							} else {
+								items(item.items, key = { it.id }) { m ->
+									Column(
+										modifier = Modifier
+											.width(96.dp)
+											.combinedClickable(
+												onClick = { onOpenDetails(m.manga) },
+												onLongClick = { onDismissManga(m.manga) },
+											),
+									) {
+										AsyncImage(
+											model = ImageRequest.Builder(context)
+												.data(m.coverUrl)
+												.mangaSourceExtra(m.manga.source)
+												.build(),
+											contentDescription = null,
+											contentScale = ContentScale.Crop,
+											modifier = Modifier
+												.fillMaxWidth()
+												.aspectRatio(2f / 3f)
+												.clip(RoundedCornerShape(12.dp)),
+										)
+										Spacer(modifier = Modifier.height(4.dp))
+										Text(
+											text = m.title,
+											style = MaterialTheme.typography.bodySmall,
+											maxLines = 2,
+											overflow = TextOverflow.Ellipsis,
+										)
+									}
+								}
+							}
+						}
+					}
+				}
+
+				is DiscoverPlaceholder -> {
+					Box(
+						modifier = Modifier
+							.fillMaxWidth()
+							.aspectRatio(2f / 3f)
+							.clip(RoundedCornerShape(12.dp))
+							.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+					)
+				}
+
+				is ListHeader -> {
+					Text(
+						text = item.getText(context)?.toString().orEmpty(),
+						style = MaterialTheme.typography.titleMedium,
+						fontWeight = FontWeight.SemiBold,
+						modifier = Modifier.padding(top = 6.dp),
+					)
+				}
+
+				is TipModel -> {
+					Surface(
+						shape = RoundedCornerShape(16.dp),
+						color = MaterialTheme.colorScheme.secondaryContainer,
+						modifier = Modifier.fillMaxWidth(),
+					) {
+						Row(
+							modifier = Modifier.padding(14.dp),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Column(modifier = Modifier.weight(1f)) {
+								Text(
+									text = stringResource(item.title),
+									style = MaterialTheme.typography.titleSmall,
+									fontWeight = FontWeight.SemiBold,
+								)
+								Text(
+									text = stringResource(item.text),
+									style = MaterialTheme.typography.bodySmall,
+									color = MaterialTheme.colorScheme.onSecondaryContainer,
+								)
+							}
+							TextButton(onClick = onCloseTip) {
+								Text(stringResource(item.primaryButtonText))
+							}
+						}
+					}
+				}
+
+				is EmptyHint -> {
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(24.dp),
+						horizontalAlignment = Alignment.CenterHorizontally,
+					) {
+						if (item.icon != 0) {
+							Icon(
+								painter = painterResource(item.icon),
+								contentDescription = null,
+								tint = MaterialTheme.colorScheme.onSurfaceVariant,
+								modifier = Modifier.size(48.dp),
+							)
+							Spacer(modifier = Modifier.height(12.dp))
+						}
+						Text(
+							text = stringResource(item.textPrimary),
+							style = MaterialTheme.typography.titleMedium,
+							textAlign = TextAlign.Center,
+						)
+						if (item.textSecondary != 0) {
+							Spacer(modifier = Modifier.height(4.dp))
+							Text(
+								text = stringResource(item.textSecondary),
+								style = MaterialTheme.typography.bodyMedium,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								textAlign = TextAlign.Center,
+							)
+						}
+						if (item.actionStringRes != 0) {
+							Spacer(modifier = Modifier.height(12.dp))
+							Button(onClick = onOpenManageSources, shape = RoundedCornerShape(50)) {
+								Text(stringResource(item.actionStringRes))
+							}
+						}
+					}
+				}
+
+				is LoadingState -> {
+					Box(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(32.dp),
+						contentAlignment = Alignment.Center,
+					) {
+						CircularProgressIndicator()
+					}
+				}
+			}
 		}
 	}
 }
@@ -374,7 +621,6 @@ private fun DiscoverFilterBar(
 		horizontalArrangement = Arrangement.SpaceBetween,
 		verticalAlignment = Alignment.CenterVertically,
 	) {
-		// Left: sleek segmented pill switcher (For you | Top)
 		Surface(
 			shape = CircleShape,
 			color = cs.surfaceContainerHigh,
@@ -419,7 +665,6 @@ private fun DiscoverFilterBar(
 
 		Spacer(Modifier.width(8.dp))
 
-		// Right: compact M3 Filter pill button (+ quick clear when active)
 		Row(
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalAlignment = Alignment.CenterVertically,

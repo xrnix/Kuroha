@@ -6,32 +6,63 @@ import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.viewModelScope
-import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.snackbar.Snackbar
-import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegate
-import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegateViewBinding
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import app.kuroha.R
-import app.kuroha.core.ui.BaseFragment
-import app.kuroha.core.ui.BaseListAdapter
 import app.kuroha.core.ui.BaseViewModel
-import app.kuroha.core.ui.util.RecyclerViewOwner
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.observe
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.FragmentSettingsSourcesBinding
-import app.kuroha.databinding.ItemHiddenImageBinding
-import app.kuroha.list.ui.adapter.ListItemType
+import app.kuroha.core.ui.compose.KurohaTheme
 import app.kuroha.list.ui.model.ListModel
 import app.kuroha.reader.data.erase.HiddenImageEntity
 import app.kuroha.reader.data.erase.HiddenImagesRepository
@@ -60,7 +91,6 @@ class HiddenImagesViewModel @Inject constructor(
 		}
 	}
 
-	/** Having tapped the wrong one of these, nobody should have to go and find that image again to erase it. */
 	fun hideAgain(entity: HiddenImageEntity) {
 		launchJob(Dispatchers.Default) {
 			repository.restore(entity)
@@ -68,38 +98,24 @@ class HiddenImagesViewModel @Inject constructor(
 	}
 }
 
-/**
- * What makes "never again" safe to offer: nothing erased, by accident or by a false match, is out of reach.
- */
 @AndroidEntryPoint
-class HiddenImagesFragment : BaseFragment<FragmentSettingsSourcesBinding>(), RecyclerViewOwner {
+class HiddenImagesFragment : Fragment() {
 
 	private val viewModel by viewModels<HiddenImagesViewModel>()
 
-	override val recyclerView: RecyclerView?
-		get() = viewBinding?.recyclerView
-
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?) =
-		FragmentSettingsSourcesBinding.inflate(inflater, container, false)
-
-	override fun onViewBindingCreated(binding: FragmentSettingsSourcesBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		val adapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.MANGA_LIST, hiddenImageAD { entity ->
-				viewModel.showAgain(entity.id)
-				Snackbar.make(binding.root, R.string.hidden_images_shown, Snackbar.LENGTH_LONG)
-					.setAction(R.string.undo) { viewModel.hideAgain(entity) }
-					.show()
-			})
-			.addDelegate(ListItemType.HINT_EMPTY, nothingHiddenAD())
-		binding.recyclerView.adapter = adapter
-		viewModel.content.observe(viewLifecycleOwner, adapter)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.systemBarsInsets
-		v.setPadding(bars.left, 0, bars.right, bars.bottom)
-		return insets.consumeAllSystemBarsInsets()
+	override fun onCreateView(
+		inflater: LayoutInflater,
+		container: ViewGroup?,
+		savedInstanceState: Bundle?,
+	): View {
+		return ComposeView(requireContext()).apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				KurohaTheme {
+					HiddenImagesScreen(viewModel = viewModel)
+				}
+			}
+		}
 	}
 
 	override fun onResume() {
@@ -108,22 +124,103 @@ class HiddenImagesFragment : BaseFragment<FragmentSettingsSourcesBinding>(), Rec
 	}
 }
 
-private fun hiddenImageAD(onShowAgain: (HiddenImageEntity) -> Unit) =
-	adapterDelegateViewBinding<HiddenImageItem, ListModel, ItemHiddenImageBinding>(
-		{ inflater, parent -> ItemHiddenImageBinding.inflate(inflater, parent, false) },
-	) {
-		binding.buttonShow.setOnClickListener { onShowAgain(item.entity) }
-		bind {
-			val entity = item.entity
-			val thumbnail = entity.thumbnail
-			binding.imageViewThumbnail.setImageBitmap(
-				thumbnail?.let { BitmapFactory.decodeByteArray(it, 0, it.size) },
-			)
-			binding.textViewTitle.text = entity.mangaTitle
-			binding.textViewSubtitle.text = DateUtils.getRelativeTimeSpanString(entity.createdAt)
+@Composable
+private fun HiddenImagesScreen(viewModel: HiddenImagesViewModel) {
+	val context = LocalContext.current
+	val scope = rememberCoroutineScope()
+	val content by viewModel.content.collectAsState()
+	val snackbarHostState = remember { SnackbarHostState() }
+
+	Scaffold(
+		snackbarHost = { SnackbarHost(snackbarHostState) },
+	) { padding ->
+		if (content.singleOrNull() is NothingHidden) {
+			Box(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding)
+					.padding(24.dp),
+				contentAlignment = Alignment.Center,
+			) {
+				Text(
+					text = stringResource(R.string.hidden_images_empty),
+					style = MaterialTheme.typography.bodyMedium,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+					textAlign = TextAlign.Center,
+				)
+			}
+		} else {
+			LazyColumn(
+				contentPadding = PaddingValues(16.dp),
+				verticalArrangement = Arrangement.spacedBy(10.dp),
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding)
+					.navigationBarsPadding(),
+			) {
+				items(content.filterIsInstance<HiddenImageItem>(), key = { it.entity.id }) { item ->
+					val entity = item.entity
+					val bitmap = remember(entity.id, entity.thumbnail) {
+						entity.thumbnail?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+					}
+					Surface(
+						shape = RoundedCornerShape(16.dp),
+						color = MaterialTheme.colorScheme.surfaceContainerLow,
+						modifier = Modifier.fillMaxWidth(),
+					) {
+						Row(
+							modifier = Modifier.padding(12.dp),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							if (bitmap != null) {
+								Image(
+									bitmap = bitmap,
+									contentDescription = null,
+									contentScale = ContentScale.Crop,
+									modifier = Modifier
+										.width(52.dp)
+										.aspectRatio(2f / 3f)
+										.clip(RoundedCornerShape(8.dp)),
+								)
+								Spacer(modifier = Modifier.width(12.dp))
+							}
+							Column(modifier = Modifier.weight(1f)) {
+								Text(
+									text = entity.mangaTitle,
+									style = MaterialTheme.typography.bodyLarge,
+									fontWeight = FontWeight.Medium,
+									maxLines = 2,
+									overflow = TextOverflow.Ellipsis,
+								)
+								Text(
+									text = DateUtils.getRelativeTimeSpanString(entity.createdAt).toString(),
+									style = MaterialTheme.typography.bodySmall,
+									color = MaterialTheme.colorScheme.onSurfaceVariant,
+								)
+							}
+							Spacer(modifier = Modifier.width(8.dp))
+							FilledTonalButton(
+								onClick = {
+									viewModel.showAgain(entity.id)
+									scope.launch {
+										val res = snackbarHostState.showSnackbar(
+											message = context.getString(R.string.hidden_images_shown),
+											actionLabel = context.getString(R.string.undo),
+											duration = SnackbarDuration.Long,
+										)
+										if (res == SnackbarResult.ActionPerformed) {
+											viewModel.hideAgain(entity)
+										}
+									}
+								},
+								shape = RoundedCornerShape(50),
+							) {
+								Text(text = stringResource(R.string.show))
+							}
+						}
+					}
+				}
+			}
 		}
 	}
-
-private fun nothingHiddenAD() = adapterDelegate<NothingHidden, ListModel>(R.layout.item_hidden_images_empty) {
-	(itemView as TextView).setText(R.string.hidden_images_empty)
 }

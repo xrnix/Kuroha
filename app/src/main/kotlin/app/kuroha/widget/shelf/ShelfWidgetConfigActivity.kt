@@ -3,42 +3,53 @@ package app.kuroha.widget.shelf
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import androidx.activity.viewModels
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
 import app.kuroha.core.prefs.AppWidgetConfig
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.observe
-import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityAppwidgetShelfBinding
-import app.kuroha.widget.shelf.adapter.CategorySelectAdapter
-import app.kuroha.widget.shelf.model.CategoryItem
+import app.kuroha.core.ui.BaseComposeActivity
 
 @AndroidEntryPoint
-class ShelfWidgetConfigActivity :
-	BaseActivity<ActivityAppwidgetShelfBinding>(),
-	OnListItemClickListener<CategoryItem>,
-	View.OnClickListener {
+class ShelfWidgetConfigActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<ShelfConfigViewModel>()
-
-	private lateinit var adapter: CategorySelectAdapter
 	private lateinit var config: AppWidgetConfig
+	private var hasBackground by mutableStateOf(true)
 
+	@OptIn(ExperimentalMaterial3Api::class)
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityAppwidgetShelfBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
-		adapter = CategorySelectAdapter(this)
-		viewBinding.recyclerView.adapter = adapter
-		viewBinding.buttonDone.setOnClickListener(this)
 		val appWidgetId = intent?.getIntExtra(
 			AppWidgetManager.EXTRA_APPWIDGET_ID,
 			AppWidgetManager.INVALID_APPWIDGET_ID,
@@ -49,44 +60,102 @@ class ShelfWidgetConfigActivity :
 		}
 		config = AppWidgetConfig(this, ShelfWidgetProvider::class.java, appWidgetId)
 		viewModel.checkedId = config.categoryId
-		viewBinding.switchBackground.isChecked = config.hasBackground
+		hasBackground = config.hasBackground
 
-		viewModel.content.observe(this, adapter)
-		viewModel.onError.observeEvent(this, SnackbarErrorObserver(viewBinding.recyclerView, null))
-	}
+		setComposeContent {
+			val items by viewModel.content.collectAsState()
+			val colors = MaterialTheme.colorScheme
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.recyclerView.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
-		)
-		viewBinding.appbar.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			top = barsInsets.top,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
-
-	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.button_done -> {
-				config.categoryId = viewModel.checkedId
-				config.hasBackground = viewBinding.switchBackground.isChecked
-				updateWidget()
-				setResult(
-					RESULT_OK,
-					Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, config.widgetId),
-				)
-				finish()
+			Scaffold(
+				topBar = {
+					TopAppBar(
+						title = { Text(stringResource(R.string.favourites)) },
+						navigationIcon = {
+							IconButton(onClick = { finishAfterTransition() }) {
+								Icon(
+									painter = painterResource(R.drawable.ic_close),
+									contentDescription = stringResource(R.string.close),
+								)
+							}
+						},
+						actions = {
+							TextButton(
+								onClick = {
+									config.categoryId = viewModel.checkedId
+									config.hasBackground = hasBackground
+									updateWidget()
+									setResult(
+										RESULT_OK,
+										Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, config.widgetId),
+									)
+									finish()
+								},
+							) {
+								Text(stringResource(R.string.done))
+							}
+						},
+					)
+				},
+			) { padding ->
+				Column(
+					modifier = Modifier
+						.fillMaxSize()
+						.padding(padding),
+				) {
+					Row(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 16.dp, vertical = 12.dp),
+						verticalAlignment = Alignment.CenterVertically,
+						horizontalArrangement = Arrangement.SpaceBetween,
+					) {
+						Text(
+							text = stringResource(R.string.background),
+							style = MaterialTheme.typography.bodyLarge,
+							modifier = Modifier.weight(1f),
+						)
+						Switch(
+							checked = hasBackground,
+							onCheckedChange = { hasBackground = it },
+						)
+					}
+					LazyColumn(
+						modifier = Modifier.fillMaxSize(),
+						contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+						verticalArrangement = Arrangement.spacedBy(6.dp),
+					) {
+						items(items, key = { it.id }) { item ->
+							Surface(
+								color = colors.surfaceContainerLow,
+								shape = RoundedCornerShape(16.dp),
+								modifier = Modifier
+									.fillMaxWidth()
+									.clickable { viewModel.checkedId = item.id },
+							) {
+								Row(
+									modifier = Modifier
+										.fillMaxWidth()
+										.padding(horizontal = 12.dp, vertical = 8.dp),
+									verticalAlignment = Alignment.CenterVertically,
+								) {
+									RadioButton(
+										selected = item.isSelected,
+										onClick = null,
+									)
+									Text(
+										text = item.name ?: stringResource(R.string.all_favourites),
+										style = MaterialTheme.typography.bodyLarge,
+										modifier = Modifier
+											.weight(1f)
+											.padding(start = 8.dp),
+									)
+								}
+							}
+						}
+					}
+				}
 			}
 		}
-	}
-
-	override fun onItemClick(item: CategoryItem, view: View) {
-		viewModel.checkedId = item.id
 	}
 
 	private fun updateWidget() {

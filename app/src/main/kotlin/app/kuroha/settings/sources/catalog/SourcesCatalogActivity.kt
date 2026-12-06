@@ -1,111 +1,123 @@
 package app.kuroha.settings.sources.catalog
 
 import android.annotation.SuppressLint
-import android.os.Bundle
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.kuroha.settings.compose.ChoiceDialog
-import app.kuroha.settings.compose.KurohaTheme
-import app.kuroha.settings.compose.MultiChoiceDialog
-import app.kuroha.settings.compose.PillSegmentedToggle
-import app.kuroha.settings.compose.TonalFilterPill
-import androidx.appcompat.widget.SearchView
-import androidx.core.graphics.Insets
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
-import androidx.viewpager2.widget.ViewPager2
-import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.snackbar.Snackbar
+import coil3.compose.AsyncImage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.combine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import app.kuroha.BuildConfig
 import app.kuroha.R
+import app.kuroha.core.model.ContentWarning
 import app.kuroha.core.model.MangaSource
 import app.kuroha.core.model.titleResId
 import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.nav.router
 import app.kuroha.core.network.BaseHttpClient
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.BaseActivity
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.core.ui.dialog.showConfirmDialog
 import app.kuroha.core.util.LocaleComparator
-import app.kuroha.core.util.ext.bindExpandedSearchTitle
 import app.kuroha.core.util.ext.getDisplayName
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.smoothScrollToTop
-import app.kuroha.core.util.ext.recyclerView
 import app.kuroha.core.util.ext.toLocale
-import app.kuroha.databinding.ActivitySourcesCatalogBinding
 import app.kuroha.extensions.install.ExtensionUpdateWorker
 import app.kuroha.extensions.install.ShizukuExtensionInstaller
-import app.kuroha.mihon.MihonExtensionLoader
-import app.kuroha.list.ui.adapter.ListHeaderClickListener
-import app.kuroha.list.ui.model.ListHeader
-import app.kuroha.main.ui.owners.AppBarOwner
 import app.kuroha.extensions.runtime.getExternalExtensionLanguageLabel
-import org.koitharu.kotatsu.parsers.model.ContentType
+import app.kuroha.list.ui.model.ButtonFooter
+import app.kuroha.list.ui.model.ListHeader
+import app.kuroha.list.ui.model.ListModel
+import app.kuroha.list.ui.model.LoadingState
+import app.kuroha.mihon.MihonExtensionLoader
+import app.kuroha.settings.compose.ChoiceDialog
+import app.kuroha.settings.compose.MultiChoiceDialog
+import app.kuroha.settings.compose.PillSegmentedToggle
+import app.kuroha.settings.compose.TonalFilterPill
 import java.io.File
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
-import app.kuroha.core.model.ContentWarning
 
-/** Prefix of the extension apks cached in [android.content.Context.getCacheDir] while installing. */
 internal const val EXTENSION_APK_PREFIX = "extension_"
 
 @AndroidEntryPoint
-class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
-	ExtensionActionListener,
-	AppBarOwner,
-	ListHeaderClickListener,
-	MenuItem.OnActionExpandListener {
-
-	override val appBar: AppBarLayout
-		get() = viewBinding.appbar
+class SourcesCatalogActivity : BaseComposeActivity() {
 
 	@Inject
 	lateinit var settings: AppSettings
@@ -119,7 +131,6 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	@Inject
 	lateinit var storeManager: ExtensionStoreManager
 
-
 	@Inject
 	@BaseHttpClient
 	lateinit var httpClient: OkHttpClient
@@ -128,7 +139,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	private val isAutoMigrate by lazy(LazyThreadSafetyMode.NONE) {
 		intent?.getBooleanExtra(AppRouter.KEY_SOURCE_CATALOG_AUTO_MIGRATE, false) == true
 	}
-	private var isScrollToTopShown = false
+
 	private val pendingInstallQueue = ArrayDeque<SourcesCatalogViewModel.InstallRequest>()
 	private val pendingDownloadedInstalls = ArrayDeque<Long>()
 	private val downloadRequestsById = HashMap<Long, PendingDownload>()
@@ -141,7 +152,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	private var isInstallerActive = false
 	private var pendingUninstallPackage: String? = null
 	private var pendingReplacementDownloadId: Long? = null
-	private lateinit var pagesAdapter: SourcesCatalogPagesAdapter
+
 	private var selectedPageId by mutableStateOf(ExtensionCatalogPage.Available.id)
 	private var localesDialogState by mutableStateOf<LocalesDialogState?>(null)
 	private var showCategoriesDialog by mutableStateOf(false)
@@ -152,6 +163,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		val labels: List<String>,
 		val selectedIndex: Int,
 	)
+
 	private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
 		if (!canInstallPackages()) {
 			Toast.makeText(this, R.string.extension_install_permission_required_message, Toast.LENGTH_LONG).show()
@@ -161,10 +173,12 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		processInstallQueue()
 		processDownloadedInstallerQueue()
 	}
+
 	private val packageInstallerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
 		finishActiveInstaller(refresh = true, installSucceeded = result.resultCode == RESULT_OK)
 		processDownloadedInstallerQueue()
 	}
+
 	private val uninstallLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
 		val replacementDownloadId = pendingReplacementDownloadId
 		pendingReplacementDownloadId = null
@@ -197,64 +211,230 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		clearOldApks()
-		setContentView(ActivitySourcesCatalogBinding.inflate(layoutInflater))
-		viewBinding.composeHeader.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-		viewBinding.composeHeader.setContent {
-			KurohaTheme {
-				val pages by viewModel.pages.collectAsState()
-				val appliedFilter by viewModel.appliedFilter.collectAsState()
-				val contentTypes by viewModel.contentTypes.collectAsState()
-				val locales by viewModel.locales.collectAsState()
-				val contentFilter by viewModel.contentFilter.collectAsState()
 
-				localesDialogState?.let { state ->
-					ChoiceDialog(
-						title = getString(R.string.languages),
-						entries = state.labels,
-						selectedIndex = state.selectedIndex,
-						onSelect = { index ->
-							viewModel.setLocale(state.keys.getOrNull(index))
+		viewModel.hasUpdates.observe(this) { hasUpdates ->
+			if (hasUpdates) {
+				if (settings.isPrivateInstallEnabled ||
+					(settings.isShizukuInstallerEnabled && settings.isAutoUpdateExtensionsEnabled)
+				) {
+					lifecycleScope.launch { extensionUpdateScheduler.startNow() }
+				}
+			}
+		}
+		viewModel.onOpenPackageInstaller.observeEvent(this) { requests ->
+			for (request in requests) {
+				confirmAndEnqueueInstall(request)
+			}
+		}
+		viewModel.onOpenUninstall.observeEvent(this) { pkg ->
+			if (settings.isPrivateInstallEnabled) {
+				MihonExtensionLoader.uninstallPrivateExtension(this, pkg)
+				storeManager.removeOwner(ExtensionInstallMode.SANDBOX, pkg)
+				viewModel.clearExtensionInProgress(pkg)
+				viewModel.onPrivateExtensionChanged()
+				return@observeEvent
+			}
+			val uri = Uri.fromParts("package", pkg, null)
+			val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				Intent.ACTION_DELETE
+			} else {
+				@Suppress("DEPRECATION")
+				Intent.ACTION_UNINSTALL_PACKAGE
+			}
+			try {
+				pendingUninstallPackage = pkg
+				viewModel.setExtensionInProgress(pkg, true)
+				uninstallLauncher.launch(Intent(action, uri))
+			} catch (_: ActivityNotFoundException) {
+				pendingUninstallPackage = null
+				viewModel.clearExtensionInProgress(pkg)
+				Toast.makeText(this, R.string.operation_not_supported, Toast.LENGTH_SHORT).show()
+			}
+		}
+		viewModel.onShowMessage.observeEvent(this) { msg ->
+			Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+		}
+
+		if (!settings.isShizukuInstallerEnabled && !settings.isPrivateInstallEnabled) {
+			ensureInstallPermissionAccess()
+		}
+		if (isAutoMigrate && settings.isPrivateInstallEnabled && savedInstanceState == null) {
+			lifecycleScope.launch {
+				viewModel.isRefreshing.value = true
+				val count = withContext(Dispatchers.IO) { viewModel.reloadAndCheckMigration() }
+				viewModel.isRefreshing.value = false
+				if (count <= 0) return@launch
+				if (!viewModel.hasExternalRepoConfigured()) {
+					Toast.makeText(this@SourcesCatalogActivity, R.string.private_extensions_no_repo, Toast.LENGTH_LONG).show()
+					return@launch
+				}
+				showConfirmDialog(
+					context = this@SourcesCatalogActivity,
+					icon = R.drawable.ic_migrate,
+					title = getString(R.string.private_extensions_migration_title),
+					message = getString(R.string.private_extensions_migration_message, count),
+				) {
+					viewModel.performMigration()
+				}
+			}
+		}
+
+		setComposeContent {
+			SourcesCatalogScreen()
+		}
+	}
+
+	@OptIn(ExperimentalMaterial3Api::class)
+	@Composable
+	private fun SourcesCatalogScreen() {
+		val scope = rememberCoroutineScope()
+		val snackbarHostState = remember { SnackbarHostState() }
+		val pages by viewModel.pages.collectAsState()
+		val contentUpdate by viewModel.content.collectAsState()
+		val isRefreshing by viewModel.isRefreshing.collectAsState()
+		val appliedFilter by viewModel.appliedFilter.collectAsState()
+		val contentTypes by viewModel.contentTypes.collectAsState()
+		val locales by viewModel.locales.collectAsState()
+		val contentFilter by viewModel.contentFilter.collectAsState()
+
+		var searchOpen by remember { mutableStateOf(false) }
+		var searchQuery by remember { mutableStateOf("") }
+		val pageContents = remember { mutableStateMapOf<String, List<ListModel>>() }
+
+		LaunchedEffect(contentUpdate) {
+			pageContents[contentUpdate.pageId] = contentUpdate.items
+		}
+
+		LaunchedEffect(viewModel) {
+			viewModel.onExtensionInstalled.collect { event ->
+				val sourceName = event.consume() ?: return@collect
+				val source = MangaSource(sourceName)
+				val res = snackbarHostState.showSnackbar(
+					message = getString(R.string.extension_installed),
+					actionLabel = getString(R.string.action_open),
+					duration = SnackbarDuration.Long,
+				)
+				if (res == SnackbarResult.ActionPerformed) {
+					router.openList(source, null, null)
+				}
+			}
+		}
+
+		localesDialogState?.let { state ->
+			ChoiceDialog(
+				title = getString(R.string.languages),
+				entries = state.labels,
+				selectedIndex = state.selectedIndex,
+				onSelect = { index -> viewModel.setLocale(state.keys.getOrNull(index)) },
+				onDismiss = { localesDialogState = null },
+				icon = R.drawable.ic_language,
+			)
+		}
+
+		if (showCategoriesDialog && contentTypes.isNotEmpty()) {
+			val entries = contentTypes.map { getString(it.titleResId) }
+			val selectedIndices = contentTypes.indices.filter { contentTypes[it] in appliedFilter.types }.toSet()
+			MultiChoiceDialog(
+				title = stringResource(R.string.categories),
+				entries = entries,
+				selectedIndices = selectedIndices,
+				onConfirm = { indices ->
+					viewModel.setContentTypes(indices.mapTo(HashSet()) { contentTypes[it] })
+				},
+				onDismiss = { showCategoriesDialog = false },
+				icon = R.drawable.ic_tag,
+			)
+		}
+
+		if (showContentRatingDialog) {
+			val warningOptions = remember { listOf(ContentWarning.NSFW, ContentWarning.MIXED, ContentWarning.SAFE) }
+			val entries = warningOptions.map { getString(it.filterTitleResId) }
+			val selectedIndex = warningOptions.indexOf(contentFilter).coerceAtLeast(0)
+			ChoiceDialog(
+				title = getString(R.string.content_filter_all),
+				entries = entries,
+				selectedIndex = selectedIndex,
+				onSelect = { index -> viewModel.setContentFilter(warningOptions[index]) },
+				onDismiss = { showContentRatingDialog = false },
+				icon = R.drawable.ic_nsfw,
+			)
+		}
+
+		val visiblePages = remember(pages) { pages.filter { it != ExtensionCatalogPage.Empty } }
+		val showFilters = remember(pages) { shouldShowCatalogFilters(pages) }
+		val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
+
+		LaunchedEffect(pages) {
+			val idx = pages.indexOfFirst { it.id == selectedPageId }.let { if (it >= 0) it else 0 }
+			pages.getOrNull(idx)?.let { p ->
+				selectedPageId = p.id
+				viewModel.selectPage(p.id)
+			}
+			if (idx in pages.indices && pagerState.currentPage != idx) {
+				pagerState.scrollToPage(idx)
+			}
+		}
+
+		LaunchedEffect(pagerState.currentPage, pages) {
+			pages.getOrNull(pagerState.currentPage)?.let { p ->
+				selectedPageId = p.id
+				viewModel.selectPage(p.id)
+			}
+		}
+
+		Scaffold(
+			topBar = {
+				TopAppBar(
+					title = { Text(text = stringResource(R.string.sources_catalog)) },
+					navigationIcon = {
+						IconButton(onClick = { finish() }) {
+							Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
+						}
+					},
+					actions = {
+						IconButton(onClick = {
+							searchOpen = !searchOpen
+							if (!searchOpen) {
+								searchQuery = ""
+								viewModel.performSearch(null)
+							}
+						}) {
+							Icon(
+								painter = painterResource(if (searchOpen) R.drawable.ic_close else R.drawable.ic_search),
+								contentDescription = stringResource(R.string.search),
+							)
+						}
+						IconButton(onClick = { router.openExtensionStores() }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_storefront),
+								contentDescription = stringResource(R.string.extension_stores),
+							)
+						}
+					},
+				)
+			},
+			snackbarHost = { SnackbarHost(snackbarHostState) },
+		) { padding ->
+			Column(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding),
+			) {
+				if (searchOpen) {
+					OutlinedTextField(
+						value = searchQuery,
+						onValueChange = {
+							searchQuery = it
+							viewModel.performSearch(it.trim())
 						},
-						onDismiss = { localesDialogState = null },
-						icon = R.drawable.ic_language,
+						placeholder = { Text(stringResource(R.string.search)) },
+						singleLine = true,
+						shape = RoundedCornerShape(50),
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 16.dp, vertical = 6.dp),
 					)
 				}
-
-				if (showCategoriesDialog && contentTypes.isNotEmpty()) {
-					val entries = contentTypes.map { getString(it.titleResId) }
-					val selectedIndices = contentTypes.indices.filter { contentTypes[it] in appliedFilter.types }.toSet()
-					MultiChoiceDialog(
-						title = stringResource(R.string.categories),
-						entries = entries,
-						selectedIndices = selectedIndices,
-						onConfirm = { indices ->
-							viewModel.setContentTypes(indices.mapTo(HashSet()) { contentTypes[it] })
-						},
-						onDismiss = { showCategoriesDialog = false },
-						icon = R.drawable.ic_tag,
-					)
-				}
-
-				if (showContentRatingDialog) {
-					val warningOptions = remember { listOf(ContentWarning.NSFW, ContentWarning.MIXED, ContentWarning.SAFE) }
-					val entries = warningOptions.map { getString(it.filterTitleResId) }
-					val selectedIndex = warningOptions.indexOf(contentFilter).coerceAtLeast(0)
-					ChoiceDialog(
-						title = getString(R.string.content_filter_all),
-						entries = entries,
-						selectedIndex = selectedIndex,
-						onSelect = { index ->
-							viewModel.setContentFilter(warningOptions[index])
-						},
-						onDismiss = { showContentRatingDialog = false },
-						icon = R.drawable.ic_nsfw,
-					)
-				}
-
-				val visiblePages = remember(pages) {
-					pages.filter { it != ExtensionCatalogPage.Empty }
-				}
-				val showFilters = remember(pages) { shouldShowCatalogFilters(pages) }
 
 				if (visiblePages.isNotEmpty() || showFilters) {
 					Column(
@@ -320,9 +500,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 										selectedPageId = pageId
 										viewModel.selectPage(pageId)
 										val idx = pages.indexOfFirst { it.id == pageId }
-										if (idx >= 0 && viewBinding.pager.currentItem != idx) {
-											viewBinding.pager.setCurrentItem(idx, true)
-										}
+										if (idx >= 0) scope.launch { pagerState.animateScrollToPage(idx) }
 									},
 								)
 							} else {
@@ -340,9 +518,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 												selectedPageId = pageId
 												viewModel.selectPage(pageId)
 												val idx = pages.indexOfFirst { it.id == pageId }
-												if (idx >= 0 && viewBinding.pager.currentItem != idx) {
-													viewBinding.pager.setCurrentItem(idx, true)
-												}
+												if (idx >= 0) scope.launch { pagerState.animateScrollToPage(idx) }
 											},
 											shape = CircleShape,
 											color = if (isSelected) cs.primary else cs.surfaceContainerHigh,
@@ -363,202 +539,232 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 						}
 					}
 				}
-			}
-		}
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
-		pagesAdapter = SourcesCatalogPagesAdapter(
-			extensionActionListener = this,
-			headerClickListener = this,
-			listener = object : SourcesCatalogPagesAdapter.Listener {
-				override fun onRefresh() = viewModel.refresh()
-				override fun onPageScrolled() = updateScrollToTopVisibility()
-				override fun onUpdateAll() = viewModel.updateAllExtensions()
-			},
-		)
-		viewBinding.pager.adapter = pagesAdapter
-		viewBinding.pager.offscreenPageLimit = 1
-		viewBinding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-			override fun onPageSelected(position: Int) {
-				val page = pagesAdapter.pageAt(position) ?: return
-				selectedPageId = page.id
-				viewModel.selectPage(page.id)
-				updateScrollToTopVisibility()
-			}
-		})
-		viewModel.pages.observe(this) { pages ->
-			pagesAdapter.submitPages(pages)
-			val selected = pages.indexOfFirst { it.id == selectedPageId }.let { if (it >= 0) it else 0 }
-			pages.getOrNull(selected)?.let { page ->
-				selectedPageId = page.id
-				viewModel.selectPage(page.id)
-			}
-			if (viewBinding.pager.currentItem != selected) {
-				viewBinding.pager.setCurrentItem(selected, false)
-			}
-			invalidateOptionsMenu()
-		}
-		viewModel.content.observe(this) { page ->
-			pagesAdapter.submitContent(page.pageId, page.items)
-		}
-		viewModel.hasUpdates.observe(this) { hasUpdates ->
-			// No menu item depends on this. Invalidating here rebuilt the menu whenever a search
-			// filtered the update rows away, which destroyed the expanded SearchView mid-typing.
-			if (hasUpdates) {
-				if (settings.isPrivateInstallEnabled) {
-					lifecycleScope.launch { extensionUpdateScheduler.startNow() }
-				} else if (
-					settings.isShizukuInstallerEnabled &&
-					settings.isAutoUpdateExtensionsEnabled
-				) {
-					lifecycleScope.launch { extensionUpdateScheduler.startNow() }
+
+				HorizontalPager(
+					state = pagerState,
+					modifier = Modifier
+						.fillMaxWidth()
+						.weight(1f),
+				) { pageIdx ->
+					val page = pages.getOrNull(pageIdx)
+					val items = page?.let { pageContents[it.id] }.orEmpty()
+					val listState = rememberLazyListState()
+					val showScrollTop by remember {
+						derivedStateOf { listState.firstVisibleItemIndex >= 6 }
+					}
+
+					Box(modifier = Modifier.fillMaxSize()) {
+						PullToRefreshBox(
+							isRefreshing = isRefreshing,
+							onRefresh = { viewModel.refresh() },
+							modifier = Modifier.fillMaxSize(),
+						) {
+							LazyColumn(
+								state = listState,
+								contentPadding = PaddingValues(16.dp),
+								verticalArrangement = Arrangement.spacedBy(8.dp),
+								modifier = Modifier.fillMaxSize(),
+							) {
+								items(items, key = { item ->
+									when (item) {
+										is SourceCatalogItem.Extension -> "ext_${item.packageName}_${item.action}_${item.storeId}"
+										is SourceCatalogItem.Hint -> "hint_${item.title}"
+										is ListHeader -> "hdr_${item.hashCode()}"
+										is ButtonFooter -> "btn_${item.textResId}"
+										else -> item.javaClass.simpleName
+									}
+								}) { item ->
+									when (item) {
+										is ListHeader -> {
+											Text(
+												text = item.getText(this@SourcesCatalogActivity)?.toString().orEmpty(),
+												style = MaterialTheme.typography.titleSmall,
+												fontWeight = FontWeight.SemiBold,
+												color = MaterialTheme.colorScheme.primary,
+												modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+											)
+										}
+
+										is ButtonFooter -> {
+											FilledTonalButton(
+												onClick = { viewModel.updateAllExtensions() },
+												shape = RoundedCornerShape(50),
+												modifier = Modifier.fillMaxWidth(),
+											) {
+												Text(text = stringResource(item.textResId))
+											}
+										}
+
+										is SourceCatalogItem.Extension -> {
+											ExtensionCatalogRow(
+												item = item,
+												onOpen = {
+													item.sourceName?.let { router.openList(MangaSource(it), null, null) }
+												},
+												onAction = { viewModel.onInstallEntryClick(item) },
+												onSettings = {
+													item.sourceName?.let { router.openSourceSettings(MangaSource(it)) }
+												},
+												onToggleHide = {
+													viewModel.setExtensionHidden(item.packageName, !item.isHidden)
+												},
+											)
+										}
+
+										is SourceCatalogItem.Hint -> {
+											Column(
+												modifier = Modifier
+													.fillMaxWidth()
+													.padding(24.dp),
+												horizontalAlignment = Alignment.CenterHorizontally,
+											) {
+												if (item.icon != 0) {
+													Icon(
+														painter = painterResource(item.icon),
+														contentDescription = null,
+														tint = MaterialTheme.colorScheme.onSurfaceVariant,
+														modifier = Modifier.size(48.dp),
+													)
+													Spacer(modifier = Modifier.height(12.dp))
+												}
+												Text(
+													text = stringResource(item.title),
+													style = MaterialTheme.typography.titleMedium,
+													textAlign = TextAlign.Center,
+												)
+												if (item.text != 0) {
+													Spacer(modifier = Modifier.height(4.dp))
+													Text(
+														text = stringResource(item.text),
+														style = MaterialTheme.typography.bodyMedium,
+														color = MaterialTheme.colorScheme.onSurfaceVariant,
+														textAlign = TextAlign.Center,
+													)
+												}
+											}
+										}
+
+										is LoadingState -> {
+											Box(
+												modifier = Modifier
+													.fillMaxWidth()
+													.padding(32.dp),
+												contentAlignment = Alignment.Center,
+											) {
+												CircularProgressIndicator()
+											}
+										}
+									}
+								}
+							}
+						}
+
+						if (showScrollTop) {
+							SmallFloatingActionButton(
+								onClick = { scope.launch { listState.animateScrollToItem(0) } },
+								modifier = Modifier
+									.align(Alignment.BottomEnd)
+									.padding(16.dp),
+							) {
+								Icon(painterResource(R.drawable.ic_arrow_up), contentDescription = null)
+							}
+						}
+					}
 				}
 			}
 		}
-		viewModel.isRefreshing.observe(this) {
-			pagesAdapter.setRefreshing(it)
-		}
-		viewModel.onOpenPackageInstaller.observeEvent(this) { requests ->
-			for (request in requests) {
-				confirmAndEnqueueInstall(request)
-			}
-		}
-		viewModel.onOpenUninstall.observeEvent(this) { pkg ->
-			if (settings.isPrivateInstallEnabled) {
-				MihonExtensionLoader.uninstallPrivateExtension(this, pkg)
-				storeManager.removeOwner(ExtensionInstallMode.SANDBOX, pkg)
-				viewModel.clearExtensionInProgress(pkg)
-				viewModel.onPrivateExtensionChanged()
-				return@observeEvent
-			}
-			val uri = Uri.fromParts("package", pkg, null)
-			val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-				Intent.ACTION_DELETE
-			} else {
-				@Suppress("DEPRECATION")
-				Intent.ACTION_UNINSTALL_PACKAGE
-			}
-			val intent = Intent(action, uri)
-			try {
-				pendingUninstallPackage = pkg
-				viewModel.setExtensionInProgress(pkg, true)
-				uninstallLauncher.launch(intent)
-			} catch (_: ActivityNotFoundException) {
-				pendingUninstallPackage = null
-				viewModel.clearExtensionInProgress(pkg)
-				Toast.makeText(this, R.string.operation_not_supported, Toast.LENGTH_SHORT).show()
-			}
-		}
-		viewModel.onShowMessage.observeEvent(this) { msg ->
-			Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-		}
-		viewModel.onExtensionInstalled.observeEvent(this) { sourceName ->
-			val source = MangaSource(sourceName)
-			Snackbar.make(viewBinding.pager, R.string.extension_installed, Snackbar.LENGTH_LONG)
-				.setAction(R.string.action_open) { router.openList(source, null, null) }
-				.show()
-		}
-		// Filters & tabs are rendered reactively inside composeHeader.
-		addMenuProvider(SourcesCatalogMenuProvider(this, viewModel, this))
-		if (!settings.isShizukuInstallerEnabled && !settings.isPrivateInstallEnabled) {
-			ensureInstallPermissionAccess()
-		}
-		if (isAutoMigrate && settings.isPrivateInstallEnabled && savedInstanceState == null) {
-			lifecycleScope.launch {
-				viewModel.isRefreshing.value = true
-				val count = withContext(Dispatchers.IO) {
-					viewModel.reloadAndCheckMigration()
+	}
+
+	@Composable
+	private fun ExtensionCatalogRow(
+		item: SourceCatalogItem.Extension,
+		onOpen: () -> Unit,
+		onAction: () -> Unit,
+		onSettings: () -> Unit,
+		onToggleHide: () -> Unit,
+	) {
+		val isInstalled = item.sourceName != null
+		Surface(
+			shape = RoundedCornerShape(16.dp),
+			color = MaterialTheme.colorScheme.surfaceContainerLow,
+			modifier = Modifier
+				.fillMaxWidth()
+				.clickable(enabled = isInstalled, onClick = onOpen),
+		) {
+			Row(
+				modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				val iconModel: Any? = item.iconUrl ?: item.sourceIconName?.let { MangaSource(it) }
+				if (iconModel != null) {
+					AsyncImage(
+						model = iconModel,
+						contentDescription = null,
+						contentScale = ContentScale.Crop,
+						modifier = Modifier
+							.size(40.dp)
+							.clip(RoundedCornerShape(10.dp)),
+					)
+					Spacer(modifier = Modifier.width(12.dp))
 				}
-				viewModel.isRefreshing.value = false
-				if (count <= 0) return@launch
-				if (!viewModel.hasExternalRepoConfigured()) {
-					Toast.makeText(
-						this@SourcesCatalogActivity,
-						R.string.private_extensions_no_repo,
-						Toast.LENGTH_LONG,
-					).show()
-					return@launch
+				Column(modifier = Modifier.weight(1f)) {
+					Text(
+						text = item.title,
+						style = MaterialTheme.typography.bodyLarge,
+						fontWeight = FontWeight.Medium,
+						maxLines = 1,
+						overflow = TextOverflow.Ellipsis,
+					)
+					if (item.subtitle.isNotBlank()) {
+						Text(
+							text = item.subtitle,
+							style = MaterialTheme.typography.bodySmall,
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
 				}
-				showConfirmDialog(
-					context = this@SourcesCatalogActivity,
-					icon = R.drawable.ic_migrate,
-					title = getString(R.string.private_extensions_migration_title),
-					message = getString(R.string.private_extensions_migration_message, count),
-				) {
-					viewModel.performMigration()
+				if (isInstalled) {
+					IconButton(onClick = onToggleHide, modifier = Modifier.size(36.dp)) {
+						Icon(
+							painter = painterResource(if (item.isHidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+							contentDescription = null,
+							modifier = Modifier.size(18.dp),
+						)
+					}
+					IconButton(onClick = onSettings, modifier = Modifier.size(36.dp)) {
+						Icon(
+							painter = painterResource(R.drawable.ic_settings),
+							contentDescription = stringResource(R.string.settings),
+							modifier = Modifier.size(18.dp),
+						)
+					}
+				}
+				Spacer(modifier = Modifier.width(4.dp))
+				if (item.isInProgress) {
+					CircularProgressIndicator(
+						modifier = Modifier
+							.padding(horizontal = 8.dp)
+							.size(22.dp),
+						strokeWidth = 2.dp,
+					)
+				} else {
+					FilledTonalButton(
+						onClick = onAction,
+						shape = RoundedCornerShape(50),
+						contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+						modifier = Modifier.height(34.dp),
+					) {
+						Icon(
+							painter = painterResource(item.action.iconRes),
+							contentDescription = stringResource(item.action.titleRes),
+							modifier = Modifier.size(16.dp),
+						)
+					}
 				}
 			}
 		}
-		viewBinding.buttonScrollToTop.setOnClickListener {
-			currentRecyclerView()?.smoothScrollToTop()
-		}
-		updateScrollToTopVisibility()
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-		applyRecyclerPadding(bars)
-		viewBinding.appbar.updatePadding(
-			left = bars.left,
-			right = bars.right,
-			top = bars.top,
-		)
-		viewBinding.buttonScrollToTop.updateLayoutParams<androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams> {
-			leftMargin = bars.left
-			rightMargin = bars.right
-			bottomMargin = bars.bottom + resources.getDimensionPixelOffset(R.dimen.margin_normal)
-		}
-		return WindowInsetsCompat.Builder(insets)
-			.setInsets(WindowInsetsCompat.Type.systemBars(), Insets.NONE)
-			.build()
-	}
-
-	override fun onExtensionActionClick(item: SourceCatalogItem.Extension) {
-		viewModel.onInstallEntryClick(item)
-	}
-
-	override fun onListHeaderClick(item: ListHeader, view: View) {
-		// Section headers on store tabs are labels only.
-	}
-
-	override fun onExtensionSettingsClick(item: SourceCatalogItem.Extension) {
-		val sourceName = item.sourceName ?: return
-		router.openSourceSettings(MangaSource(sourceName))
-	}
-
-	override fun onExtensionItemClick(item: SourceCatalogItem.Extension) {
-		val sourceName = item.sourceName ?: return
-		router.openList(MangaSource(sourceName), null, null)
-	}
-
-	override fun onExtensionHideClick(item: SourceCatalogItem.Extension) {
-		viewModel.setExtensionHidden(item.packageName, !item.isHidden)
-	}
-
-	override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-		pagesAdapter.setSearching(true)
-		setSearchTitleExpanded(true)
-		// The title inset that keeps a toolbar title clear of the back button also pushed the search
-		// field 16dp past it, leaving dead space. The field starts right after the button instead.
-		viewBinding.toolbar.contentInsetStartWithNavigation =
-			resources.getDimensionPixelSize(R.dimen.top_bar_navigation_button_margin_start) +
-			resources.getDimensionPixelSize(R.dimen.top_bar_navigation_button_size)
-		val sq = (item.actionView as? SearchView)?.query?.trim()?.toString().orEmpty()
-		viewModel.performSearch(sq)
-		return true
-	}
-
-	override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
-		pagesAdapter.setSearching(false)
-		setSearchTitleExpanded(false)
-		viewBinding.toolbar.contentInsetStartWithNavigation =
-			resources.getDimensionPixelSize(R.dimen.top_bar_title_inset_with_navigation)
-		viewModel.performSearch(null)
-		return true
-	}
-
-	private fun setSearchTitleExpanded(expanded: Boolean) {
-		val ctl = viewBinding.collapsingToolbarLayout
-		viewBinding.textTitleSearch.bindExpandedSearchTitle(ctl, ctl.title ?: title, expanded)
 	}
 
 	private fun openLocalesDialog() {
@@ -579,46 +785,6 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		)
 	}
 
-	fun onManageRepoRequested() {
-		router.openExtensionStores()
-	}
-
-	private fun updateScrollToTopVisibility() {
-		val layoutManager = currentRecyclerView()?.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager ?: return
-		val shouldShow = layoutManager.findFirstVisibleItemPosition() >= 6
-		if (shouldShow == isScrollToTopShown) {
-			return
-		}
-		isScrollToTopShown = shouldShow
-		viewBinding.buttonScrollToTop.animate().cancel()
-		if (shouldShow) {
-			viewBinding.buttonScrollToTop.alpha = 0f
-			viewBinding.buttonScrollToTop.visibility = View.VISIBLE
-			viewBinding.buttonScrollToTop.animate()
-				.alpha(1f)
-				.setDuration(160L)
-				.start()
-		} else {
-			viewBinding.buttonScrollToTop.animate()
-				.alpha(0f)
-				.setDuration(160L)
-				.withEndAction {
-					viewBinding.buttonScrollToTop.visibility = View.GONE
-				}
-				.start()
-		}
-	}
-
-	private fun applyRecyclerPadding(systemBars: Insets) {
-		if (::pagesAdapter.isInitialized) pagesAdapter.setInsets(systemBars)
-	}
-
-	private fun currentRecyclerView() =
-		(viewBinding.pager.recyclerView
-			?.findViewHolderForAdapterPosition(viewBinding.pager.currentItem) as? SourcesCatalogPagesAdapter.Holder)
-			?.binding
-			?.recyclerView
-
 	private fun enqueueInstall(request: SourcesCatalogViewModel.InstallRequest) {
 		val alreadyQueued = pendingInstallQueue.any { it.packageName == request.packageName && it.mode == request.mode } ||
 			downloadRequestsById.values.any { it.packageName == request.packageName && it.mode == request.mode } ||
@@ -636,8 +802,6 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			return
 		}
 		val keepCurrent = { viewModel.clearExtensionInProgress(request.packageName) }
-		// No spinner while asking: a rotation closes the popup without any answer, which would leave it spinning.
-		// Confirming sets it again in enqueueInstall.
 		keepCurrent()
 		showConfirmDialog(
 			context = this,
@@ -659,22 +823,15 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	}
 
 	private fun processInstallQueue() {
-		if (!settings.isPrivateInstallEnabled && !settings.isShizukuInstallerEnabled &&
-			!canInstallPackages()
-		) {
+		if (!settings.isPrivateInstallEnabled && !settings.isShizukuInstallerEnabled && !canInstallPackages()) {
 			requestInstallPackagesPermission()
 			return
 		}
-		// The apk lands in getExternalFilesDir(), which is app-scoped and needs no storage permission
-		// on any API level — an extra pre-Q permission round-trip here only spun forever.
 		downloadAndInstallExtension(pendingInstallQueue.removeFirstOrNull() ?: return)
 	}
 
 	private fun downloadAndInstallExtension(requestModel: SourcesCatalogViewModel.InstallRequest) {
-		// A novel plugin is plain javascript we evaluate and store ourselves — no apk, no installer.
 		val downloadId = nextDownloadId++
-		// One deterministic file per package in the cache dir, like Mihon: a retry overwrites the
-		// previous attempt instead of piling up, and the OS may reclaim it under storage pressure.
 		val fileName = "$EXTENSION_APK_PREFIX${requestModel.packageName}.apk"
 		downloadRequestsById[downloadId] = PendingDownload(
 			packageName = requestModel.packageName,
@@ -684,13 +841,9 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			isProviderReplacement = requestModel.replacement != null,
 		)
 		Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show()
-		// Download via the app's OkHttp client so proxy/DoH/SSL settings apply,
-		// unlike the system DownloadManager which ignores them
 		lifecycleScope.launch {
 			val result = runCatching {
-				withContext(Dispatchers.IO) {
-					downloadApk(requestModel.url, fileName)
-				}
+				withContext(Dispatchers.IO) { downloadApk(requestModel.url, fileName) }
 			}
 			if (result.isSuccess) {
 				pendingDownloadedInstalls += downloadId
@@ -703,32 +856,18 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		processInstallQueue()
 	}
 
-	private fun downloadText(url: String): String {
-		val request = Request.Builder().url(url).get().build()
-		return httpClient.newCall(request).execute().use { response ->
-			if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-			response.body.string()
-		}
-	}
-
 	private fun downloadApk(url: String, fileName: String) {
 		val destination = File(cacheDir, fileName)
 		val tmp = File(cacheDir, "$fileName.tmp")
 		try {
 			val request = Request.Builder().url(url).get().build()
 			httpClient.newCall(request).execute().use { response ->
-				if (!response.isSuccessful) {
-					throw IOException("HTTP ${response.code}")
-				}
+				if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
 				response.body.byteStream().use { input ->
-					tmp.outputStream().buffered().use { output ->
-						input.copyTo(output)
-					}
+					tmp.outputStream().buffered().use { output -> input.copyTo(output) }
 				}
 			}
-			if (!tmp.renameTo(destination)) {
-				tmp.copyTo(destination, overwrite = true)
-			}
+			if (!tmp.renameTo(destination)) tmp.copyTo(destination, overwrite = true)
 		} finally {
 			tmp.delete()
 		}
@@ -754,10 +893,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			return
 		}
 		val expectedPackage = pendingDownload.packageName
-		if (
-			pendingDownload.mode == ExtensionInstallMode.SANDBOX &&
-			apkFile.isFile
-		) {
+		if (pendingDownload.mode == ExtensionInstallMode.SANDBOX && apkFile.isFile) {
 			activeInstallerPackage = expectedPackage
 			activeInstallerStoreId = pendingDownload.storeId
 			activeInstallerMode = pendingDownload.mode
@@ -798,10 +934,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			launchSystemUninstall(expectedPackage)
 			return
 		}
-		if (
-			settings.isShizukuInstallerEnabled &&
-			apkFile.isFile
-		) {
+		if (settings.isShizukuInstallerEnabled && apkFile.isFile) {
 			activeInstallerPackage = expectedPackage
 			activeInstallerStoreId = pendingDownload.storeId
 			activeInstallerMode = pendingDownload.mode
@@ -812,25 +945,14 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 				when (val result = shizukuInstaller.install(apkFile, expectedPackage)) {
 					ShizukuExtensionInstaller.InstallResult.Success -> {
 						finishActiveInstaller(refresh = true, installSucceeded = true)
-						processDownloadedInstallerQueue()
 					}
 					ShizukuExtensionInstaller.InstallResult.Unavailable -> {
-						Toast.makeText(
-							this@SourcesCatalogActivity,
-							R.string.shizuku_not_running,
-							Toast.LENGTH_LONG,
-						).show()
+						Toast.makeText(this@SourcesCatalogActivity, R.string.shizuku_not_running, Toast.LENGTH_LONG).show()
 						finishActiveInstaller(refresh = false, installSucceeded = false)
-						processDownloadedInstallerQueue()
 					}
 					ShizukuExtensionInstaller.InstallResult.InvalidPackage -> {
-						Toast.makeText(
-							this@SourcesCatalogActivity,
-							R.string.shizuku_invalid_package,
-							Toast.LENGTH_LONG,
-						).show()
+						Toast.makeText(this@SourcesCatalogActivity, R.string.shizuku_invalid_package, Toast.LENGTH_LONG).show()
 						finishActiveInstaller(refresh = false, installSucceeded = false)
-						processDownloadedInstallerQueue()
 					}
 					is ShizukuExtensionInstaller.InstallResult.Failure -> {
 						Toast.makeText(
@@ -839,17 +961,10 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 							Toast.LENGTH_LONG,
 						).show()
 						finishActiveInstaller(refresh = false, installSucceeded = false)
-						processDownloadedInstallerQueue()
 					}
 				}
+				processDownloadedInstallerQueue()
 			}
-			return
-		}
-		if (settings.isShizukuInstallerEnabled) {
-			Toast.makeText(this, R.string.shizuku_invalid_package, Toast.LENGTH_LONG).show()
-			viewModel.clearExtensionInProgress(expectedPackage)
-			removeDownloadedApk(pendingDownload.fileName)
-			processDownloadedInstallerQueue()
 			return
 		}
 		downloadRequestsById[downloadId] = pendingDownload
@@ -909,19 +1024,13 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		return installIntent
 	}
 
-	private fun getDownloadedApkUri(fileName: String?): Uri? {
+	private fun getDownloadedApkUri(fileName: String?): Uri? =
 		getDownloadedApkFile(fileName)?.takeIf { it.isFile }?.let { file ->
-			return FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.files", file)
+			FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.files", file)
 		}
-		return null
-	}
 
-	private fun getDownloadedApkFile(fileName: String?): File? {
-		if (fileName.isNullOrBlank()) {
-			return null
-		}
-		return File(cacheDir, fileName).takeIf { it.exists() }
-	}
+	private fun getDownloadedApkFile(fileName: String?): File? =
+		if (fileName.isNullOrBlank()) null else File(cacheDir, fileName).takeIf { it.exists() }
 
 	@Suppress("DEPRECATION")
 	private fun getArchivePackageInfo(apkFile: File): PackageInfo? {
@@ -936,8 +1045,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	private fun needsSystemRemovalForReplacement(packageName: String, apkFile: File): Boolean {
 		val flags = PackageManager.GET_SIGNATURES or
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0
-		val installed = runCatching { packageManager.getPackageInfo(packageName, flags) }.getOrNull()
-			?: return false
+		val installed = runCatching { packageManager.getPackageInfo(packageName, flags) }.getOrNull() ?: return false
 		val archive = packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return true
 		val signerChanged = MihonExtensionLoader.getSignatures(installed).toSet() !=
 			MihonExtensionLoader.getSignatures(archive).toSet()
@@ -975,14 +1083,13 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	}
 
 	@Suppress("DEPRECATION")
-	private fun findPackageInstallerPackage(installIntent: Intent): String? {
-		return packageManager.queryIntentActivities(installIntent, PackageManager.MATCH_DEFAULT_ONLY)
+	private fun findPackageInstallerPackage(installIntent: Intent): String? =
+		packageManager.queryIntentActivities(installIntent, PackageManager.MATCH_DEFAULT_ONLY)
 			.firstOrNull { resolveInfo ->
 				val targetPackage = resolveInfo.activityInfo?.packageName ?: return@firstOrNull false
 				targetPackage.contains("packageinstaller", ignoreCase = true) ||
 					targetPackage.contains("package.installer", ignoreCase = true)
 			}?.activityInfo?.packageName
-	}
 
 	private fun finishActiveInstaller(
 		packageName: String? = activeInstallerPackage,
@@ -990,12 +1097,8 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 		refresh: Boolean,
 		installSucceeded: Boolean = false,
 	) {
-		val isCurrentInstaller = activeInstallerDownloadId == 0L ||
-			downloadId == 0L ||
-			activeInstallerDownloadId == downloadId
-		if (isCurrentInstaller) {
-			isInstallerActive = false
-		}
+		val isCurrentInstaller = activeInstallerDownloadId == 0L || downloadId == 0L || activeInstallerDownloadId == downloadId
+		if (isCurrentInstaller) isInstallerActive = false
 		viewModel.clearExtensionInProgress(packageName)
 		if (installSucceeded && packageName != null && activeInstallerStoreId != null && activeInstallerMode != null) {
 			storeManager.setOwner(activeInstallerMode!!, packageName, activeInstallerStoreId!!)
@@ -1011,9 +1114,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			activeInstallerStoreId = null
 			activeInstallerMode = null
 		}
-		if (refresh) {
-			viewModel.refresh()
-		}
+		if (refresh) viewModel.refresh()
 	}
 
 	private fun removeDownloadedApk(fileName: String?) {
@@ -1021,37 +1122,25 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	}
 
 	private fun processDownloadedInstallerQueue() {
-		if (isInstallerActive) {
-			return
-		}
+		if (isInstallerActive) return
 		while (!isInstallerActive) {
 			val downloadId = pendingDownloadedInstalls.removeFirstOrNull() ?: break
 			installDownloadedApk(downloadId)
 		}
 	}
 
-	private fun canInstallPackages(): Boolean {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-			return true
-		}
-		return packageManager.canRequestPackageInstalls()
-	}
+	private fun canInstallPackages(): Boolean =
+		Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
 
 	private fun requestInstallPackagesPermission() {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-			return
-		}
-		val intent = Intent(
-			Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-			Uri.parse("package:$packageName"),
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+		installPermissionLauncher.launch(
+			Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
 		)
-		installPermissionLauncher.launch(intent)
 	}
 
 	private fun ensureInstallPermissionAccess() {
-		if (canInstallPackages()) {
-			return
-		}
+		if (canInstallPackages()) return
 		showConfirmDialog(
 			context = this,
 			icon = R.drawable.ic_shield,
@@ -1075,15 +1164,11 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 	private fun clearOldApks() {
 		try {
 			cacheDir.listFiles()?.forEach { file ->
-				if (
-					file.name.startsWith(EXTENSION_APK_PREFIX) &&
-					System.currentTimeMillis() - file.lastModified() > STALE_APK_AGE_MS
-				) {
+				if (file.name.startsWith(EXTENSION_APK_PREFIX) && System.currentTimeMillis() - file.lastModified() > STALE_APK_AGE_MS) {
 					file.delete()
 				}
 			}
 		} catch (_: Exception) {
-			// Ignore
 		}
 	}
 
@@ -1098,9 +1183,5 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 
 	private companion object {
 		const val STALE_APK_AGE_MS = 24L * 60L * 60L * 1000L
-
-		/** Novel plugins are the requests whose download url is raw javascript rather than an apk. */
-		val SourcesCatalogViewModel.InstallRequest.isNovelPlugin: Boolean
-			get() = url.substringBefore('?').endsWith(".js", ignoreCase = true)
 	}
 }

@@ -1,14 +1,22 @@
 package app.kuroha.filter.ui.sheet
 
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -21,173 +29,81 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
-import androidx.core.view.updatePadding
-import com.google.android.material.shape.MaterialShapeDrawable
 import app.kuroha.R
 import app.kuroha.core.model.titleResId
 import app.kuroha.core.nav.router
 import app.kuroha.core.ui.model.titleRes
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_DRAGGING
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_EXPANDED
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_SETTLING
-import app.kuroha.core.ui.sheet.AdaptiveSheetCallback
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.ui.sheet.SheetChip
 import app.kuroha.core.ui.sheet.SheetChips
 import app.kuroha.core.ui.sheet.SheetContentPadding
 import app.kuroha.core.ui.sheet.SheetSection
 import app.kuroha.core.ui.sheet.SheetSelectorField
-import app.kuroha.core.util.ext.consume
+import app.kuroha.core.ui.util.syncedRangeSliderState
+import app.kuroha.core.ui.util.syncedSliderState
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.getDisplayName
-import app.kuroha.core.util.ext.getThemeColor
-import app.kuroha.core.util.ext.observe
-import app.kuroha.databinding.SheetFilterBinding
+import app.kuroha.databinding.SheetListModeBinding
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.filter.ui.model.FilterProperty
 import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.YEAR_UNKNOWN
 import kotlin.math.roundToInt
-import com.google.android.material.R as materialR
-import app.kuroha.core.ui.util.syncedSliderState
-import app.kuroha.core.ui.util.syncedRangeSliderState
 
-class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveSheetCallback {
+class FilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
 
-	private var systemBarsBottom = 0
-
-	// The pinned button row is positioned from the sheet's live top offset. Sheet callbacks alone
-	// don't cover every frame that offset can change (first layout, settle, the row's own height
-	// arriving late), which left the row sitting low or entirely off-screen — so it re-syncs before
-	// each draw and the work is skipped when nothing moved.
-	private var offsetSyncListener: ViewTreeObserver.OnPreDrawListener? = null
-	private var syncedSheetTop = Int.MIN_VALUE
-	private var syncedBarHeight = -1
-	private var syncedBarsBottom = -1
-
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetFilterBinding {
-		return SheetFilterBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
+		return SheetListModeBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetFilterBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
-		if (dialog == null) {
-			binding.adjustForEmbeddedLayout()
-		}
 		val filter = FilterCoordinator.require(this)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
 			KurohaTheme {
-				Content(filter)
+				Column(
+					modifier = Modifier
+						.fillMaxWidth()
+						.navigationBarsPadding(),
+				) {
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.weight(1f, fill = false)
+							.heightIn(max = 560.dp)
+							.verticalScroll(rememberScrollState())
+							.padding(top = 8.dp, bottom = 12.dp),
+					) {
+						Content(filter)
+					}
+					HorizontalDivider()
+					Row(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 16.dp, vertical = 10.dp),
+						horizontalArrangement = Arrangement.spacedBy(10.dp),
+					) {
+						OutlinedButton(
+							onClick = { filter.reset() },
+							shape = RoundedCornerShape(50),
+							modifier = Modifier.weight(1f),
+						) {
+							Text(text = stringResource(R.string.reset))
+						}
+						if (dialog != null) {
+							Button(
+								onClick = { dismiss() },
+								shape = RoundedCornerShape(50),
+								modifier = Modifier.weight(1f),
+							) {
+								Text(text = stringResource(R.string.done))
+							}
+						}
+					}
+				}
 			}
 		}
-		binding.buttonSave.visibility = View.GONE
-		binding.buttonReset.setOnClickListener { filter.reset() }
-		addSheetCallback(this, viewLifecycleOwner)
-		binding.layoutBottom.doOnLayout {
-			dialog?.findViewById<View>(materialR.id.design_bottom_sheet)?.let { sheet ->
-				updateLayoutForOffset(sheet)
-			}
-		}
-	}
-
-	override fun onStart() {
-		super.onStart()
-		attachOffsetSync()
-	}
-
-	override fun onStop() {
-		detachOffsetSync()
-		super.onStop()
-	}
-
-	private fun attachOffsetSync() {
-		if (offsetSyncListener != null) {
-			return
-		}
-		val sheet = dialog?.findViewById<View>(materialR.id.design_bottom_sheet) ?: return
-		val listener = ViewTreeObserver.OnPreDrawListener {
-			updateLayoutForOffset(sheet)
-			true
-		}
-		offsetSyncListener = listener
-		sheet.viewTreeObserver.addOnPreDrawListener(listener)
-	}
-
-	private fun detachOffsetSync() {
-		val listener = offsetSyncListener ?: return
-		offsetSyncListener = null
-		dialog?.findViewById<View>(materialR.id.design_bottom_sheet)
-			?.viewTreeObserver
-			?.removeOnPreDrawListener(listener)
-	}
-
-	override fun onStateChanged(sheet: View, newState: Int) {
-		updateLayoutForOffset(sheet)
-	}
-
-	override fun onSlide(sheet: View, slideOffset: Float) {
-		updateLayoutForOffset(sheet)
-	}
-
-	private fun updateLayoutForOffset(sheet: View) {
-		val binding = viewBinding ?: return
-		val top = sheet.top
-		val barHeight = binding.layoutBottom.height
-		// Called before every draw, so bail out unless something that feeds the layout actually moved.
-		if (top == syncedSheetTop && barHeight == syncedBarHeight && systemBarsBottom == syncedBarsBottom) {
-			return
-		}
-		syncedSheetTop = top
-		syncedBarHeight = barHeight
-		syncedBarsBottom = systemBarsBottom
-		binding.layoutBottom.translationY = -top.toFloat()
-
-		val surfaceColor = getSheetSurfaceColor(sheet)
-		binding.layoutBottom.setBackgroundColor(surfaceColor)
-
-		val basePadding = resources.getDimensionPixelOffset(R.dimen.margin_small)
-		binding.scrollView.updatePadding(
-			bottom = basePadding + systemBarsBottom + barHeight + top,
-		)
-	}
-
-	private fun getSheetSurfaceColor(sheet: View): Int {
-		val color = when (val background = sheet.background) {
-			is MaterialShapeDrawable -> background.fillColor?.defaultColor
-			is ColorDrawable -> background.color
-			else -> null
-		}
-		return color ?: requireContext().getThemeColor(android.R.attr.colorBackground)
-	}
-
-	private fun SheetFilterBinding.adjustForEmbeddedLayout() {
-		layoutBody.updatePadding(top = layoutBody.paddingBottom)
-		scrollView.scrollIndicators = 0
-		this.root.layoutParams?.height = ViewGroup.LayoutParams.MATCH_PARENT
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		val barsInsets = insets.getInsets(typeMask)
-		systemBarsBottom = barsInsets.bottom
-		// The action buttons now sit at the bottom, so the navigation-bar inset must keep them clear.
-		// Preserve the layout's own vertical breathing room on top of the system inset.
-		val basePadding = resources.getDimensionPixelOffset(R.dimen.margin_small)
-		viewBinding?.layoutBottom?.updatePadding(bottom = basePadding + barsInsets.bottom)
-		dialog?.findViewById<View>(materialR.id.design_bottom_sheet)?.let { sheet ->
-			updateLayoutForOffset(sheet)
-		} ?: run {
-			// Embedded layout fallback
-			viewBinding?.run {
-				val surfaceColor = requireContext().getThemeColor(android.R.attr.colorBackground)
-				layoutBottom.setBackgroundColor(surfaceColor)
-				scrollView.updatePadding(bottom = basePadding + barsInsets.bottom + layoutBottom.height)
-			}
-		}
-		return insets.consume(v, typeMask, bottom = true)
 	}
 
 	@Composable
@@ -208,7 +124,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 		val isMultipleTagsSupported = remember { filter.capabilities.isMultipleTagsSupported }
 
 		Column(modifier = Modifier.padding(bottom = 8.dp)) {
-			// Single-choice properties keep the "pick one" affordance of the spinners they replace.
 			if (!sortOrder.isEmpty()) {
 				SheetSection(title = stringResource(R.string.sort_order)) {
 					SingleChoiceField(
@@ -236,8 +151,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 					)
 				}
 			}
-
-			// Genres can fail to load on their own, so this section stays visible to carry the error.
 			if (!tags.isEmptyAndSuccess()) {
 				SheetSection(
 					title = stringResource(if (isMultipleTagsSupported) R.string.genres else R.string.genre),
@@ -278,7 +191,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 					ChipsField(
 						property = authors,
 						label = { it },
-						// One author at a time: tapping the active chip clears the filter.
 						onToggle = { author, isSelected -> filter.setAuthor(author.takeIf { isSelected }) },
 					)
 				}
@@ -319,7 +231,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 					)
 				}
 			}
-
 			if (!year.isEmpty()) {
 				val from = year.availableItems.first().toFloat()
 				val to = year.availableItems.last().toFloat()
@@ -331,7 +242,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 					Slider(
 						state = syncedSliderState(if (selected == YEAR_UNKNOWN) from else selected.toFloat().coerceIn(from, to), from..to),
 						onValueChange = { value ->
-							// The low end of the track means "any year", as on the slider it replaces.
 							filter.setYear(if (value <= from) YEAR_UNKNOWN else value.roundToInt())
 						},
 						modifier = Modifier.padding(horizontal = SheetContentPadding),
@@ -354,7 +264,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 					RangeSlider(
 						state = syncedRangeSliderState(selectedFrom..selectedTo, from..to),
 						onValueChange = { range ->
-							// Either handle parked against the track edge means "unbounded" on that side.
 							filter.setYearRange(
 								valueFrom = if (range.start <= from) YEAR_UNKNOWN else range.start.roundToInt(),
 								valueTo = if (range.endInclusive >= to) YEAR_UNKNOWN else range.endInclusive.roundToInt(),
@@ -367,7 +276,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 		}
 	}
 
-	/** Dropdown over a property's available items, showing the selected one. */
 	@Composable
 	private fun <T> SingleChoiceField(
 		property: FilterProperty<T>,
@@ -383,7 +291,6 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 		)
 	}
 
-	/** Wrapping chip row over a property; [onToggle] receives the item and its new selected state. */
 	@Composable
 	private fun <T> ChipsField(
 		property: FilterProperty<T>,
@@ -399,10 +306,5 @@ class FilterSheetFragment : BaseAdaptiveSheet<SheetFilterBinding>(), AdaptiveShe
 			},
 			modifier = Modifier.padding(horizontal = SheetContentPadding),
 		)
-	}
-
-	private companion object {
-		// Slide offset (0 = half, 1 = full screen) at which the drag handle starts collapsing. Kept above
-		// the half-expanded resting offset so the handle stays full at the centre position.
 	}
 }

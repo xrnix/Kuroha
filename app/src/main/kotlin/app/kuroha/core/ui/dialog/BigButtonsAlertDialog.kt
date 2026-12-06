@@ -2,41 +2,64 @@ package app.kuroha.core.ui.dialog
 
 import android.content.Context
 import android.content.DialogInterface
-import android.view.LayoutInflater
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isGone
-import androidx.core.view.isVisible
-import com.google.android.material.button.MaterialButton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import app.kuroha.databinding.DialogTwoButtonsBinding
+import app.kuroha.core.ui.compose.KurohaTheme
 
 class BigButtonsAlertDialog private constructor(
-	private val delegate: AlertDialog
+	private val delegate: AlertDialog,
 ) : DialogInterface by delegate {
 
 	fun show() = delegate.show()
 
-	class Builder(context: Context) {
+	class Builder(private val context: Context) {
 
-		private val binding = DialogTwoButtonsBinding.inflate(LayoutInflater.from(context))
+		private var titleText: CharSequence? = null
+		@DrawableRes
+		private var iconResId: Int = 0
+		private var positive: ButtonSpec? = null
+		private var neutral: ButtonSpec? = null
+		private var negative: ButtonSpec? = null
 
-		private val delegate = MaterialAlertDialogBuilder(context)
-			.setView(binding.root)
+		private data class ButtonSpec(
+			val which: Int,
+			@StringRes val textId: Int,
+			val listener: DialogInterface.OnClickListener?,
+		)
 
 		fun setTitle(@StringRes titleResId: Int): Builder {
-			binding.title.setText(titleResId)
+			titleText = context.getString(titleResId)
 			return this
 		}
 
 		fun setTitle(title: CharSequence): Builder {
-			binding.title.text = title
+			titleText = title
 			return this
 		}
 
 		fun setIcon(@DrawableRes iconId: Int): Builder {
-			binding.icon.setImageResource(iconId)
+			iconResId = iconId
 			return this
 		}
 
@@ -44,67 +67,86 @@ class BigButtonsAlertDialog private constructor(
 			@StringRes textId: Int,
 			listener: DialogInterface.OnClickListener,
 		): Builder {
-			initButton(binding.button1, DialogInterface.BUTTON_POSITIVE, textId, listener)
+			positive = ButtonSpec(DialogInterface.BUTTON_POSITIVE, textId, listener)
 			return this
 		}
 
 		fun setNegativeButton(
 			@StringRes textId: Int,
-			listener: DialogInterface.OnClickListener? = null
+			listener: DialogInterface.OnClickListener? = null,
 		): Builder {
-			initButton(binding.button3, DialogInterface.BUTTON_NEGATIVE, textId, listener)
+			negative = ButtonSpec(DialogInterface.BUTTON_NEGATIVE, textId, listener)
 			return this
 		}
 
 		fun setNeutralButton(
 			@StringRes textId: Int,
-			listener: DialogInterface.OnClickListener? = null
+			listener: DialogInterface.OnClickListener? = null,
 		): Builder {
-			initButton(binding.button2, DialogInterface.BUTTON_NEUTRAL, textId, listener)
+			neutral = ButtonSpec(DialogInterface.BUTTON_NEUTRAL, textId, listener)
 			return this
 		}
 
 		fun create(): BigButtonsAlertDialog {
-			with(binding) {
-				button1.adjustCorners(isFirst = true, isLast = button2.isGone && button3.isGone)
-				button2.adjustCorners(isFirst = button1.isGone, isLast = button3.isGone)
-				button3.adjustCorners(isFirst = button1.isGone && button2.isGone, isLast = true)
+			val buttons = listOfNotNull(positive, neutral, negative)
+			lateinit var dialog: AlertDialog
+			val composeView = ComposeView(context).apply {
+				setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+				setContent {
+					KurohaTheme {
+						Column(
+							modifier = Modifier
+								.fillMaxWidth()
+								.padding(24.dp),
+							horizontalAlignment = Alignment.CenterHorizontally,
+							verticalArrangement = Arrangement.spacedBy(8.dp),
+						) {
+							if (iconResId != 0) {
+								Icon(
+									painter = painterResource(iconResId),
+									contentDescription = null,
+									tint = MaterialTheme.colorScheme.secondary,
+									modifier = Modifier.size(32.dp),
+								)
+							}
+							val t = titleText
+							if (!t.isNullOrEmpty()) {
+								Text(
+									text = t.toString(),
+									style = MaterialTheme.typography.headlineSmall,
+									textAlign = TextAlign.Center,
+								)
+							}
+							Spacer(modifier = Modifier.height(8.dp))
+							buttons.forEachIndexed { index, spec ->
+								val topCorner = if (index == 0) 20.dp else 6.dp
+								val bottomCorner = if (index == buttons.lastIndex) 20.dp else 6.dp
+								FilledTonalButton(
+									onClick = {
+										spec.listener?.onClick(dialog, spec.which)
+										dialog.dismiss()
+									},
+									shape = RoundedCornerShape(
+										topStart = topCorner,
+										topEnd = topCorner,
+										bottomStart = bottomCorner,
+										bottomEnd = bottomCorner,
+									),
+									modifier = Modifier
+										.fillMaxWidth()
+										.height(52.dp),
+								) {
+									Text(text = context.getString(spec.textId))
+								}
+							}
+						}
+					}
+				}
 			}
-
-			val dialog = delegate.create()
-			binding.root.tag = dialog
+			dialog = MaterialAlertDialogBuilder(context)
+				.setView(composeView)
+				.create()
 			return BigButtonsAlertDialog(dialog)
-		}
-
-		private fun MaterialButton.adjustCorners(isFirst: Boolean, isLast: Boolean) {
-			if (!isVisible) {
-				return
-			}
-			shapeAppearanceModel = shapeAppearanceModel.toBuilder().apply {
-				if (!isFirst) {
-					setTopLeftCornerSize(0f)
-					setTopRightCornerSize(0f)
-				}
-				if (!isLast) {
-					setBottomLeftCornerSize(0f)
-					setBottomRightCornerSize(0f)
-				}
-			}.build()
-		}
-
-		private fun initButton(
-			button: MaterialButton,
-			which: Int,
-			@StringRes textId: Int,
-			listener: DialogInterface.OnClickListener?,
-		) {
-			button.setText(textId)
-			button.isVisible = true
-			button.setOnClickListener {
-				val dialog = binding.root.tag as DialogInterface
-				listener?.onClick(dialog, which)
-				dialog.dismiss()
-			}
 		}
 	}
 }

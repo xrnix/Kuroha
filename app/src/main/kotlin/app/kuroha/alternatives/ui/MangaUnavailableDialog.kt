@@ -2,24 +2,37 @@ package app.kuroha.alternatives.ui
 
 import android.content.Context
 import android.content.DialogInterface
-import android.view.LayoutInflater
 import androidx.annotation.UiContext
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.kuroha.R
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.model.isLocal
-import app.kuroha.databinding.DialogMangaUnavailableBinding
+import app.kuroha.core.ui.dialog.DialogCornerAction
+import app.kuroha.core.ui.dialog.ExpressiveDialogCard
+import app.kuroha.core.ui.dialog.ExpressivePillButton
+import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.Manga
 
-/**
- * Prompt shown when a manga the user just opened is gone from its source (404 / removed), offering to
- * look for the same title elsewhere instead of leaving them with a dead-end error.
- */
 class MangaUnavailableDialog private constructor(
 	private val delegate: AlertDialog,
-	private val binding: DialogMangaUnavailableBinding,
-	private val manga: Manga,
 ) : DialogInterface by delegate {
 
 	val isShowing: Boolean
@@ -27,40 +40,77 @@ class MangaUnavailableDialog private constructor(
 
 	fun show() {
 		delegate.show()
-		// After show(), so the view is attached and Coil can bind to the dialog's lifecycle.
-		binding.imageViewCover.setImageAsync(manga.coverUrl, manga)
 	}
 
-	class Builder(@UiContext context: Context, private val manga: Manga) {
+	class Builder(@UiContext private val context: Context, private val manga: Manga) {
 
-		private val binding = DialogMangaUnavailableBinding.inflate(LayoutInflater.from(context))
+		private var onAlternatives: Runnable? = null
 
-		private val delegate = MaterialAlertDialogBuilder(context)
-			.setView(binding.root)
+		fun setOnAlternativesClickListener(listener: Runnable) = apply {
+			onAlternatives = listener
+		}
 
-		init {
-			binding.textViewTitle.setText(R.string.manga_unavailable_title)
+		fun create(): MangaUnavailableDialog {
 			val sourceTitle = if (manga.isLocal) null else manga.source.getTitle(context)
-			binding.textViewMessage.text = if (sourceTitle != null) {
+			val message = if (sourceTitle != null) {
 				context.getString(R.string.manga_unavailable_message, manga.title, sourceTitle)
 			} else {
 				context.getString(R.string.manga_unavailable_message_no_source, manga.title)
 			}
-		}
 
-		fun setOnAlternativesClickListener(listener: Runnable) = apply {
-			binding.button1.setOnClickListener {
-				val dialog = binding.root.tag as DialogInterface
-				dialog.dismiss()
-				listener.run()
+			lateinit var dialog: AlertDialog
+			val composeView = ComposeView(context).apply {
+				setContent {
+					KurohaTheme {
+						ExpressiveDialogCard(
+							icon = painterResource(R.drawable.ic_error_large),
+							title = stringResource(R.string.manga_unavailable_title),
+							cornerAction = DialogCornerAction(
+								icon = painterResource(R.drawable.ic_close),
+								label = stringResource(R.string.close),
+								onClick = { dialog.dismiss() },
+							),
+							footer = {
+								ExpressivePillButton(
+									text = stringResource(R.string.alternatives),
+									primary = true,
+								) {
+									dialog.dismiss()
+									onAlternatives?.run()
+								}
+							},
+						) {
+							Row(
+								modifier = Modifier.fillMaxWidth(),
+								verticalAlignment = Alignment.CenterVertically,
+							) {
+								AsyncImage(
+									model = manga.coverUrl,
+									contentDescription = manga.title,
+									contentScale = ContentScale.Crop,
+									modifier = Modifier
+										.width(64.dp)
+										.aspectRatio(13f / 18f)
+										.clip(RoundedCornerShape(12.dp)),
+								)
+								Spacer(Modifier.width(12.dp))
+								Text(
+									text = message,
+									style = MaterialTheme.typography.bodyMedium,
+									color = MaterialTheme.colorScheme.onSurfaceVariant,
+									modifier = Modifier.weight(1f),
+								)
+							}
+						}
+					}
+				}
 			}
-		}
 
-		fun create(): MangaUnavailableDialog {
-			val dialog = delegate.create()
-			binding.root.tag = dialog
-			binding.buttonClose.setOnClickListener { dialog.dismiss() }
-			return MangaUnavailableDialog(dialog, binding, manga)
+			dialog = MaterialAlertDialogBuilder(context)
+				.setView(composeView)
+				.create()
+			dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+			return MangaUnavailableDialog(dialog)
 		}
 	}
 }

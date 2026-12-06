@@ -2,45 +2,72 @@ package app.kuroha.backups.ui.backup
 
 import android.net.Uri
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.ViewGroup
+import android.view.View
 import android.widget.Toast
-import androidx.core.view.isVisible
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.viewModels
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.ui.AlertDialogFragment
+import app.kuroha.core.ui.ComposeAlertDialogFragment
+import app.kuroha.core.ui.dialog.ExpressiveDialogCard
+import app.kuroha.core.ui.dialog.ExpressivePillButton
 import app.kuroha.core.util.ext.getDisplayMessage
-import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.progress.Progress
-import app.kuroha.databinding.DialogProgressBinding
 
 @AndroidEntryPoint
-class BackupDialogFragment : AlertDialogFragment<DialogProgressBinding>() {
+class BackupDialogFragment : ComposeAlertDialogFragment() {
 
 	private val viewModel by viewModels<BackupViewModel>()
 
-	override fun onCreateViewBinding(
-		inflater: LayoutInflater,
-		container: ViewGroup?,
-	) = DialogProgressBinding.inflate(inflater, container, false)
-
-	override fun onViewBindingCreated(binding: DialogProgressBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		binding.textViewTitle.setText(R.string.create_backup)
-		binding.textViewSubtitle.setText(R.string.processing_)
-
-		viewModel.progress.observe(viewLifecycleOwner, this::onProgressChanged)
-		viewModel.onBackupDone.observeEvent(viewLifecycleOwner, this::onBackupDone)
-		viewModel.onError.observeEvent(viewLifecycleOwner, this::onError)
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		isCancelable = false
 	}
 
-	override fun onBuildDialog(builder: MaterialAlertDialogBuilder): MaterialAlertDialogBuilder {
-		return super.onBuildDialog(builder)
-			.setCancelable(false)
-			.setNegativeButton(android.R.string.cancel, null)
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		viewModel.onBackupDone.observeEvent(viewLifecycleOwner, ::onBackupDone)
+		viewModel.onError.observeEvent(viewLifecycleOwner, ::onError)
+	}
+
+	@Composable
+	override fun Content() {
+		val progress by viewModel.progress.collectAsState()
+
+		ExpressiveDialogCard(
+			icon = painterResource(R.drawable.ic_backup_restore),
+			title = stringResource(R.string.create_backup),
+			message = stringResource(R.string.processing_),
+			footer = {
+				ExpressivePillButton(
+					text = stringResource(android.R.string.cancel),
+					primary = false,
+				) {
+					dismiss()
+				}
+			},
+		) {
+			Spacer(Modifier.height(8.dp))
+			if (progress.isIndeterminate || progress.total <= 0) {
+				LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+			} else {
+				LinearProgressIndicator(
+					progress = { (progress.progress.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
+					modifier = Modifier.fillMaxWidth(),
+				)
+			}
+		}
 	}
 
 	private fun onError(e: Throwable) {
@@ -50,18 +77,6 @@ class BackupDialogFragment : AlertDialogFragment<DialogProgressBinding>() {
 			.setMessage(e.getDisplayMessage(resources))
 			.show()
 		dismiss()
-	}
-
-	private fun onProgressChanged(value: Progress) {
-		with(requireViewBinding().progressBar) {
-			isVisible = true
-			val wasIndeterminate = isIndeterminate
-			isIndeterminate = value.isIndeterminate
-			if (!value.isIndeterminate) {
-				max = value.total
-				setProgressCompat(value.progress, !wasIndeterminate)
-			}
-		}
 	}
 
 	private fun onBackupDone(uri: Uri) {

@@ -1,144 +1,216 @@
 package app.kuroha.settings.nav
 
-import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.RecyclerView
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.prefs.NavItem
-import app.kuroha.core.ui.BaseFragment
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.core.ui.dialog.buildAlertDialog
-import app.kuroha.core.ui.dialog.setRecyclerViewList
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.ui.util.RecyclerViewOwner
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.container
-import app.kuroha.core.util.ext.end
-import app.kuroha.core.util.ext.observe
-import app.kuroha.core.util.ext.start
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.FragmentSettingsSourcesBinding
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.model.ListModel
-import app.kuroha.settings.nav.adapter.navAddAD
-import app.kuroha.settings.nav.adapter.navAvailableAD
-import app.kuroha.settings.nav.adapter.navConfigAD
+import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.nav.model.NavItemAddModel
+import app.kuroha.settings.nav.model.NavItemConfigModel
 
 @AndroidEntryPoint
-class NavConfigFragment : BaseFragment<FragmentSettingsSourcesBinding>(), RecyclerViewOwner,
-	OnListItemClickListener<NavItem>, View.OnClickListener {
+class NavConfigFragment : Fragment() {
 
-	private var reorderHelper: ItemTouchHelper? = null
 	private val viewModel by viewModels<NavConfigViewModel>()
 
-	override val recyclerView: RecyclerView?
-		get() = viewBinding?.recyclerView
-
-	override fun onCreateViewBinding(
+	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	): FragmentSettingsSourcesBinding {
-		return FragmentSettingsSourcesBinding.inflate(inflater, container, false)
-	}
-
-	override fun onViewBindingCreated(
-		binding: FragmentSettingsSourcesBinding,
 		savedInstanceState: Bundle?,
-	) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		val navConfigAdapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.NAV_ITEM, navConfigAD(this))
-			.addDelegate(ListItemType.FOOTER_LOADING, navAddAD(this))
-		with(binding.recyclerView) {
-			setHasFixedSize(true)
-			adapter = navConfigAdapter
-			reorderHelper = ItemTouchHelper(ReorderCallback()).also {
-				it.attachToRecyclerView(this)
+	): View {
+		return ComposeView(requireContext()).apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				KurohaTheme {
+					NavConfigScreen(viewModel = viewModel)
+				}
 			}
 		}
-		viewModel.content.observe(viewLifecycleOwner, navConfigAdapter)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		val isTablet = !resources.getBoolean(R.bool.is_tablet)
-		val isMaster = container?.id == R.id.container_master
-		v.setPaddingRelative(
-			if (isTablet && !isMaster) 0 else barsInsets.start(v),
-			0,
-			if (isTablet && isMaster) 0 else barsInsets.end(v),
-			barsInsets.bottom,
-		)
-		return insets.consumeAllSystemBarsInsets()
 	}
 
 	override fun onResume() {
 		super.onResume()
 		activity?.setTitle(R.string.main_screen_sections)
 	}
+}
 
-	override fun onDestroyView() {
-		reorderHelper = null
-		super.onDestroyView()
+@Composable
+private fun NavConfigScreen(viewModel: NavConfigViewModel) {
+	val content by viewModel.content.collectAsState()
+	val navModels = content.filterIsInstance<NavItemConfigModel>()
+	val addModel = content.filterIsInstance<NavItemAddModel>().firstOrNull()
+	var showAddDialog by remember { mutableStateOf(false) }
+
+	if (showAddDialog) {
+		val available = viewModel.availableItems
+		AlertDialog(
+			onDismissRequest = { showAddDialog = false },
+			title = { Text(text = stringResource(R.string.add)) },
+			text = {
+				Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+					available.forEach { item: NavItem ->
+						Surface(
+							shape = RoundedCornerShape(12.dp),
+							color = MaterialTheme.colorScheme.surfaceContainerLow,
+							modifier = Modifier
+								.fillMaxWidth()
+								.clickable {
+									viewModel.addItem(item)
+									showAddDialog = false
+								},
+						) {
+							Row(
+								modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+								verticalAlignment = Alignment.CenterVertically,
+							) {
+								Icon(
+									painter = painterResource(item.icon),
+									contentDescription = null,
+									modifier = Modifier.size(22.dp),
+								)
+								Spacer(modifier = Modifier.width(12.dp))
+								Text(
+									text = stringResource(item.title),
+									style = MaterialTheme.typography.bodyLarge,
+								)
+							}
+						}
+					}
+				}
+			},
+			confirmButton = {},
+			dismissButton = {
+				TextButton(onClick = { showAddDialog = false }) {
+					Text(text = stringResource(android.R.string.cancel))
+				}
+			},
+		)
 	}
 
-	override fun onClick(v: View) {
-		var dialog: DialogInterface? = null
-		val listener = OnListItemClickListener<NavItem> { item, _ ->
-			viewModel.addItem(item)
-			dialog?.dismiss()
-		}
-		dialog = buildAlertDialog(v.context) {
-			setTitle(R.string.add)
-			setCancelable(true)
-			setRecyclerViewList(viewModel.availableItems, navAvailableAD(listener))
-			setNegativeButton(android.R.string.cancel, null)
-		}.apply { show() }
-	}
-
-	override fun onItemClick(item: NavItem, view: View) {
-		viewModel.removeItem(item)
-	}
-
-	override fun onItemLongClick(item: NavItem, view: View): Boolean {
-		val holder = viewBinding?.recyclerView?.findContainingViewHolder(view) ?: return false
-		reorderHelper?.startDrag(holder)
-		return true
-	}
-
-	private inner class ReorderCallback : ItemTouchHelper.SimpleCallback(
-		ItemTouchHelper.DOWN or ItemTouchHelper.UP,
-		0,
+	LazyColumn(
+		contentPadding = PaddingValues(16.dp),
+		verticalArrangement = Arrangement.spacedBy(10.dp),
+		modifier = Modifier
+			.fillMaxSize()
+			.navigationBarsPadding(),
 	) {
-
-		override fun onMove(
-			recyclerView: RecyclerView,
-			viewHolder: RecyclerView.ViewHolder,
-			target: RecyclerView.ViewHolder,
-		): Boolean = target.itemViewType == ListItemType.NAV_ITEM.ordinal
-
-		override fun onMoved(
-			recyclerView: RecyclerView,
-			viewHolder: RecyclerView.ViewHolder,
-			fromPos: Int,
-			target: RecyclerView.ViewHolder,
-			toPos: Int,
-			x: Int,
-			y: Int,
-		) {
-			super.onMoved(recyclerView, viewHolder, fromPos, target, toPos, x, y)
-			viewModel.reorder(fromPos, toPos)
+		itemsIndexed(navModels, key = { _, model -> model.item.name }) { index, model ->
+			Surface(
+				shape = RoundedCornerShape(16.dp),
+				color = MaterialTheme.colorScheme.surfaceContainerLow,
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				Row(
+					modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+					verticalAlignment = Alignment.CenterVertically,
+				) {
+					Icon(
+						painter = painterResource(model.item.icon),
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.primary,
+						modifier = Modifier.size(24.dp),
+					)
+					Spacer(modifier = Modifier.width(12.dp))
+					Column(modifier = Modifier.weight(1f)) {
+						Text(
+							text = stringResource(model.item.title),
+							style = MaterialTheme.typography.bodyLarge,
+						)
+						if (model.disabledHintResId != 0) {
+							Text(
+								text = stringResource(model.disabledHintResId),
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.error,
+							)
+						}
+					}
+					IconButton(
+						onClick = { viewModel.reorder(index, index - 1) },
+						enabled = index > 0,
+					) {
+						Icon(
+							painter = painterResource(R.drawable.ic_arrow_up),
+							contentDescription = null,
+						)
+					}
+					IconButton(
+						onClick = { viewModel.reorder(index, index + 1) },
+						enabled = index < navModels.lastIndex,
+					) {
+						Icon(
+							painter = painterResource(R.drawable.ic_arrow_down),
+							contentDescription = null,
+						)
+					}
+					IconButton(onClick = { viewModel.removeItem(model.item) }) {
+						Icon(
+							painter = painterResource(R.drawable.ic_close),
+							contentDescription = stringResource(R.string.remove),
+						)
+					}
+				}
+			}
 		}
 
-		override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
-
-		override fun isLongPressDragEnabled() = false
+		if (addModel != null && addModel.canAdd) {
+			item(key = "add_button") {
+				Button(
+					onClick = { showAddDialog = true },
+					shape = RoundedCornerShape(50),
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(top = 6.dp),
+				) {
+					Icon(
+						painter = painterResource(R.drawable.ic_add),
+						contentDescription = null,
+						modifier = Modifier.size(18.dp),
+					)
+					Spacer(modifier = Modifier.width(8.dp))
+					Text(text = stringResource(R.string.add))
+				}
+			}
+		}
 	}
 }

@@ -4,60 +4,107 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.recyclerview.widget.AsyncListDiffer.ListListener
-import androidx.recyclerview.widget.LinearLayoutManager
 import dagger.hilt.android.AndroidEntryPoint
-import app.kuroha.core.ui.BaseFragment
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.util.ext.consumeAll
-import app.kuroha.core.util.ext.observe
-import app.kuroha.databinding.FragmentSearchSuggestionBinding
-import app.kuroha.list.ui.adapter.ListItemType
+import app.kuroha.core.ui.compose.KurohaTheme
 
 @AndroidEntryPoint
-class SettingsSearchFragment : BaseFragment<FragmentSearchSuggestionBinding>(),
-	OnListItemClickListener<SettingsItem>,
-	ListListener<SettingsItem> {
+class SettingsSearchFragment : Fragment() {
 
 	private val viewModel: SettingsSearchViewModel by activityViewModels()
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): FragmentSearchSuggestionBinding {
-		return FragmentSearchSuggestionBinding.inflate(inflater, container, false)
+	override fun onCreateView(
+		inflater: LayoutInflater,
+		container: ViewGroup?,
+		savedInstanceState: Bundle?,
+	): View {
+		return ComposeView(requireContext()).apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				KurohaTheme {
+					SettingsSearchScreen(
+						viewModel = viewModel,
+						onItemClick = { viewModel.navigateToPreference(it) },
+					)
+				}
+			}
+		}
+	}
+}
+
+@Composable
+private fun SettingsSearchScreen(
+	viewModel: SettingsSearchViewModel,
+	onItemClick: (SettingsItem) -> Unit,
+) {
+	val items by viewModel.content.collectAsState()
+	val listState = rememberLazyListState()
+
+	LaunchedEffect(items.size) {
+		listState.scrollToItem(0)
 	}
 
-	override fun onViewBindingCreated(binding: FragmentSearchSuggestionBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		val adapter = BaseListAdapter<SettingsItem>()
-			.addDelegate(ListItemType.NAV_ITEM, settingsItemAD(this))
-		adapter.addListListener(this)
-		binding.root.adapter = adapter
-		binding.root.setHasFixedSize(true)
-		viewModel.content.observe(viewLifecycleOwner, adapter)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val type = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.systemBars()
-		val barsInsets = insets.getInsets(type)
-		v.setPadding(
-			barsInsets.left,
-			0,
-			barsInsets.right,
-			barsInsets.bottom,
-		)
-		return insets.consumeAll(type)
-	}
-
-	override fun onItemClick(item: SettingsItem, view: View) = viewModel.navigateToPreference(item)
-
-	override fun onCurrentListChanged(
-		previousList: List<SettingsItem?>,
-		currentList: List<SettingsItem?>
+	LazyColumn(
+		state = listState,
+		contentPadding = PaddingValues(16.dp),
+		verticalArrangement = Arrangement.spacedBy(8.dp),
+		modifier = Modifier
+			.fillMaxSize()
+			.imePadding()
+			.navigationBarsPadding(),
 	) {
-		if (currentList.size != previousList.size) {
-			(viewBinding?.root?.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+		items(items, key = { "${it.fragmentClass.name}_${it.key}" }) { item ->
+			Surface(
+				shape = RoundedCornerShape(16.dp),
+				color = MaterialTheme.colorScheme.surfaceContainerLow,
+				modifier = Modifier
+					.fillMaxWidth()
+					.clickable { onItemClick(item) },
+			) {
+				Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+					Text(
+						text = item.title.toString(),
+						style = MaterialTheme.typography.bodyLarge,
+						fontWeight = FontWeight.Medium,
+					)
+					if (item.breadcrumbs.isNotEmpty()) {
+						Spacer(modifier = Modifier.height(2.dp))
+						Text(
+							text = item.breadcrumbs.joinToString(" › "),
+							style = MaterialTheme.typography.bodySmall,
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+						)
+					}
+				}
+			}
 		}
 	}
 }

@@ -1,333 +1,593 @@
 package app.kuroha.alternatives.ui
 
 import android.os.Bundle
-import android.view.Menu
-import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
-import androidx.appcompat.widget.PopupMenu
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
-import androidx.core.view.updatePadding
-import coil3.ImageLoader
-import com.google.android.material.chip.Chip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.alternatives.domain.AlternativeSearchStatus
 import app.kuroha.alternatives.domain.AlternativeSortOrder
-import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
+import app.kuroha.alternatives.domain.AlternativeSourceScope
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.core.ui.dialog.buildAlertDialog
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.ui.util.OptionsMenuBadgeHelper
-import app.kuroha.core.ui.widgets.ChipsView
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.getQuantityStringSafe
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityAlternativesBinding
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.adapter.ListStateHolderListener
-import app.kuroha.list.ui.adapter.TypedListSpacingDecoration
-import app.kuroha.list.ui.adapter.emptyStateListAD
-import app.kuroha.list.ui.adapter.loadingFooterAD
-import app.kuroha.list.ui.adapter.loadingStateAD
-import app.kuroha.list.ui.model.ListModel
+import app.kuroha.list.ui.model.EmptyState
+import app.kuroha.list.ui.model.LoadingFooter
+import app.kuroha.list.ui.model.LoadingState
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
-import javax.inject.Inject
-import androidx.appcompat.R as appcompatR
 
 @AndroidEntryPoint
-class AlternativesActivity : BaseActivity<ActivityAlternativesBinding>(),
-	ListStateHolderListener,
-	OnListItemClickListener<MangaAlternativeModel>,
-	ChipsView.OnChipClickListener,
-	ChipsView.OnChipCloseClickListener {
-
-	@Inject
-	lateinit var coil: ImageLoader
+class AlternativesActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<AlternativesViewModel>()
-	private lateinit var filterBadge: OptionsMenuBadgeHelper
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityAlternativesBinding.inflate(layoutInflater))
-		supportActionBar?.setDisplayHomeAsUpEnabled(true)
-		viewBinding.planningProgressContainer.isVisible = false
-		viewBinding.summaryContainer.isVisible = false
-		viewBinding.recyclerView.isVisible = true
-		supportActionBar?.subtitle = buildReferenceSubtitle(MangaAlternativeReference(viewModel.manga))
-		addMenuProvider(AlternativesMenuProvider(this, viewModel))
-		filterBadge = OptionsMenuBadgeHelper(viewBinding.toolbar, R.id.action_alternatives_filter)
-		viewBinding.chipsSummary.onChipClickListener = this
-		viewBinding.chipsSummary.onChipCloseClickListener = this
-
-		val listAdapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.MANGA_LIST_DETAILED, alternativeAD(coil, this, this))
-			.addDelegate(ListItemType.STATE_EMPTY, emptyStateListAD(null))
-			.addDelegate(ListItemType.FOOTER_LOADING, loadingFooterAD())
-			.addDelegate(ListItemType.STATE_LOADING, loadingStateAD())
-		with(viewBinding.recyclerView) {
-			setHasFixedSize(true)
-			addItemDecoration(TypedListSpacingDecoration(context, addHorizontalPadding = false))
-			adapter = listAdapter
-		}
-
-		viewModel.onError.observeEvent(this, SnackbarErrorObserver(viewBinding.recyclerView, null))
-		viewModel.list.observe(this, listAdapter)
-		viewModel.options.observe(this) {
-			updateSummaryChips()
-			viewBinding.toolbar.post { filterBadge.setBadgeVisible(viewModel.hasCustomOptions()) }
-			invalidateMenu()
-		}
-		viewModel.scopeOptions.observe(this) {
-			updateSummaryChips()
-			invalidateMenu()
-		}
-		viewModel.searchStatus.observe(this) {
-			updateSearchProgress(it)
-			updateSummaryChips()
-		}
-		viewModel.referenceManga.observe(this) {
-			supportActionBar?.subtitle = buildReferenceSubtitle(it)
-		}
 		viewModel.onMigrated.observeEvent(this) {
 			Toast.makeText(this, R.string.migration_completed, Toast.LENGTH_SHORT).show()
 			router.openDetails(it)
 			finishAfterTransition()
 		}
+		setComposeContent {
+			AlternativesScreen(
+				viewModel = viewModel,
+				onBack = { finish() },
+				onOpenDetails = { router.openDetails(it) },
+				onOpenSourceSearch = { source, q -> router.openSearch(source, q) },
+			)
+		}
 	}
+}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.recyclerView.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
-		)
-		viewBinding.appbar.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			top = barsInsets.top,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlternativesScreen(
+	viewModel: AlternativesViewModel,
+	onBack: () -> Unit,
+	onOpenDetails: (Manga) -> Unit,
+	onOpenSourceSearch: (org.koitharu.kotatsu.parsers.model.MangaSource, String) -> Unit,
+) {
+	val context = LocalContext.current
+	val list by viewModel.list.collectAsState()
+	val options by viewModel.options.collectAsState()
+	val scopeOptions by viewModel.scopeOptions.collectAsState()
+	val searchStatus by viewModel.searchStatus.collectAsState()
+	val reference by viewModel.referenceManga.collectAsState()
+	val snackbarHostState = remember { SnackbarHostState() }
 
-	override fun onItemClick(item: MangaAlternativeModel, view: View) {
-		when (view.id) {
-			R.id.chip_source -> router.openSearch(item.manga.source, viewModel.options.value.query)
-			R.id.button_migrate -> if (item.isMigrationEnabled && item.chaptersCount > 0) {
-				confirmMigration(item.manga)
-			}
-			else -> router.openDetails(item.manga)
+	var searchOpen by remember { mutableStateOf(false) }
+	var queryInput by remember(options.query) { mutableStateOf(options.query) }
+	var showScopeMenu by remember { mutableStateOf(false) }
+	var showSortMenu by remember { mutableStateOf(false) }
+	var showFilterMenu by remember { mutableStateOf(false) }
+	var migrateTarget by remember { mutableStateOf<Manga?>(null) }
+
+	LaunchedEffect(viewModel) {
+		viewModel.onError.collect { event ->
+			val error = event.consume() ?: return@collect
+			snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString())
 		}
 	}
 
-	override fun onRetryClick(error: Throwable) = viewModel.retry()
-
-	override fun onEmptyActionClick() = Unit
-
-	override fun onChipClick(chip: Chip, data: Any?) {
-		when (data as? SummaryChip) {
-			SummaryChip.QUERY -> viewBinding.toolbar.menu.findItem(R.id.action_search)?.expandActionView()
-			SummaryChip.SOURCE_SCOPE -> showSourceScopeMenu(chip)
-			SummaryChip.SORT -> showSortMenu(chip)
-			SummaryChip.RESET -> viewModel.resetOptions()
-			SummaryChip.STATUS, null -> Unit
-			else -> viewBinding.toolbar.menu.performIdentifierAction(R.id.action_alternatives_filter, 0)
-		}
-	}
-
-	private fun showSourceScopeMenu(anchor: View) {
-		PopupMenu(this, anchor).apply {
-			val scopeOptions = viewModel.scopeOptions.value
-			SourceScopeMenu.populate(menu, POPUP_GROUP, scopeOptions, viewModel.options.value.sourceScope)
-			setOnMenuItemClickListener { item ->
-				val scope = SourceScopeMenu.scopeFor(item.itemId, scopeOptions)
-					?: return@setOnMenuItemClickListener false
-				viewModel.setSourceScope(scope)
-				true
-			}
-			show()
-		}
-	}
-
-	private fun showSortMenu(anchor: View) {
-		PopupMenu(this, anchor).apply {
-			AlternativeSortOrder.entries.forEachIndexed { index, sortOrder ->
-				menu.add(POPUP_GROUP, ACTION_SORT_FIRST + index, index, sortOrder.titleRes).apply {
-					isChecked = viewModel.options.value.sortOrder == sortOrder
-				}
-			}
-			menu.setGroupCheckable(POPUP_GROUP, true, true)
-			setOnMenuItemClickListener { item ->
-				val sortOrder = AlternativeSortOrder.entries.getOrNull(item.itemId - ACTION_SORT_FIRST)
-					?: return@setOnMenuItemClickListener false
-				viewModel.setSortOrder(sortOrder)
-				true
-			}
-			show()
-		}
-	}
-
-	override fun onChipCloseClick(chip: Chip, data: Any?) {
-		when (data as? SummaryChip) {
-			SummaryChip.QUERY -> viewModel.setQuery(viewModel.manga.title)
-			SummaryChip.SOURCE_SCOPE -> viewModel.setSourceScope(viewModel.defaultScopeForReset())
-			SummaryChip.LANGUAGE -> viewModel.setSameLanguageOnly(false)
-			SummaryChip.CONTENT_TYPE -> viewModel.setSameContentTypeOnly(false)
-			SummaryChip.HAS_CHAPTERS -> viewModel.setHideNoChapters(false)
-			SummaryChip.SORT -> viewModel.setSortOrder(AlternativeSortOrder.BEST_MATCH)
-			SummaryChip.RESET -> viewModel.resetOptions()
-			SummaryChip.STATUS, null -> Unit
-		}
-	}
-
-	private fun confirmMigration(target: Manga) {
-		buildAlertDialog(this, isCentered = true) {
-			setIcon(R.drawable.ic_replace)
-			setTitle(R.string.manga_migration)
-			setMessage(
-				getString(
-					R.string.migrate_confirmation,
-					viewModel.manga.title,
-					viewModel.manga.source.getTitle(context),
-					target.title,
-					target.source.getTitle(context),
+	val refSubtitle = remember(reference) {
+		buildList {
+			add(reference.manga.source.getTitle(context))
+			(reference.manga.source as? ParserMangaSource)?.locale?.uppercase()?.let(::add)
+			add(
+				context.resources.getQuantityStringSafe(
+					R.plurals.chapters,
+					reference.chaptersCount,
+					reference.chaptersCount,
 				),
 			)
-			setNegativeButton(android.R.string.cancel, null)
-			setPositiveButton(R.string.migrate) { _, _ -> viewModel.migrate(target) }
-		}.show()
+		}.joinToString(" • ")
 	}
 
-	private fun buildReferenceSubtitle(reference: MangaAlternativeReference): String = buildList {
-		add(reference.manga.source.getTitle(this@AlternativesActivity))
-		(reference.manga.source as? ParserMangaSource)?.locale?.uppercase()?.let(::add)
-		add(
-			resources.getQuantityStringSafe(
-				R.plurals.chapters,
-				reference.chaptersCount,
-				reference.chaptersCount,
-			),
-		)
-	}.joinToString(" • ")
-
-	private fun updateSummaryChips() {
-		val options = viewModel.options.value
-		val status = viewModel.searchStatus.value
-		val resultCount = resources.getQuantityString(
-			R.plurals.search_results_count,
-			status.resultsCount,
-			status.resultsCount,
-		)
-		val statusText = when {
-			!status.isRunning -> resultCount
-			status.totalSources == 0 -> getString(R.string.preparing_search)
-			else -> getString(R.string.searching_sources_progress, status.completedSources, status.totalSources)
-		}
-		val sourceScopeTitle = SourceScopeMenu.title(this, options.sourceScope, viewModel.scopeOptions.value)
-		viewBinding.chipsSummary.setChips(
-			buildList {
-				add(
-					ChipsView.ChipModel(
-						title = options.query,
-						icon = appcompatR.drawable.abc_ic_search_api_material,
-						isCloseable = options.query != viewModel.manga.title,
-						data = SummaryChip.QUERY,
+	migrateTarget?.let { target ->
+		AlertDialog(
+			onDismissRequest = { migrateTarget = null },
+			icon = { Icon(painterResource(R.drawable.ic_replace), contentDescription = null) },
+			title = { Text(stringResource(R.string.manga_migration)) },
+			text = {
+				Text(
+					text = stringResource(
+						R.string.migrate_confirmation,
+						viewModel.manga.title,
+						viewModel.manga.source.getTitle(context),
+						target.title,
+						target.source.getTitle(context),
 					),
 				)
-				add(ChipsView.ChipModel(title = statusText, isLoading = status.isRunning, data = SummaryChip.STATUS))
-				add(
-					ChipsView.ChipModel(
-						title = sourceScopeTitle,
-						icon = R.drawable.ic_manga_source,
-						isCloseable = options.sourceScope != viewModel.defaultScopeForReset(),
-						data = SummaryChip.SOURCE_SCOPE,
-					),
-				)
-				if (options.sameLanguageOnly) add(
-					ChipsView.ChipModel(
-						titleResId = R.string.same_language,
-						icon = R.drawable.ic_language,
-						isCloseable = true,
-						data = SummaryChip.LANGUAGE,
-					),
-				)
-				if (options.sameContentTypeOnly) add(
-					ChipsView.ChipModel(
-						titleResId = R.string.same_content_type,
-						isCloseable = true,
-						data = SummaryChip.CONTENT_TYPE,
-					),
-				)
-				if (options.hideNoChapters) add(
-					ChipsView.ChipModel(
-						titleResId = R.string.has_chapters,
-						icon = R.drawable.ic_current_chapter,
-						isCloseable = true,
-						data = SummaryChip.HAS_CHAPTERS,
-					),
-				)
-				add(
-					ChipsView.ChipModel(
-						titleResId = options.sortOrder.titleRes,
-						icon = R.drawable.ic_sort_desc,
-						isCloseable = options.sortOrder != AlternativeSortOrder.BEST_MATCH,
-						data = SummaryChip.SORT,
-					),
-				)
-				if (viewModel.hasCustomOptions()) add(
-					ChipsView.ChipModel(
-						titleResId = R.string.reset,
-						icon = R.drawable.ic_clear_all,
-						data = SummaryChip.RESET,
-					),
-				)
+			},
+			confirmButton = {
+				Button(
+					onClick = {
+						migrateTarget = null
+						viewModel.migrate(target)
+					},
+					shape = RoundedCornerShape(50),
+				) {
+					Text(stringResource(R.string.migrate))
+				}
+			},
+			dismissButton = {
+				TextButton(onClick = { migrateTarget = null }) {
+					Text(stringResource(android.R.string.cancel))
+				}
 			},
 		)
 	}
 
-	private fun updateSearchProgress(status: AlternativeSearchStatus) {
-		with(viewBinding.progressSources) {
-			if (status.totalSources > 0) {
-				isIndeterminate = false
-				max = status.totalSources
-				setProgressCompat(status.completedSources.coerceAtMost(status.totalSources), true)
-			} else {
-				isIndeterminate = true
+	Scaffold(
+		topBar = {
+			TopAppBar(
+				title = {
+					Column {
+						Text(
+							text = stringResource(R.string.alternatives),
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+						)
+						Text(
+							text = refSubtitle,
+							style = MaterialTheme.typography.bodySmall,
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
+				},
+				navigationIcon = {
+					IconButton(onClick = onBack) {
+						Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
+					}
+				},
+				actions = {
+					IconButton(onClick = { searchOpen = !searchOpen }) {
+						Icon(
+							painter = painterResource(if (searchOpen) R.drawable.ic_close else R.drawable.ic_search),
+							contentDescription = stringResource(R.string.search),
+						)
+					}
+					Box {
+						IconButton(onClick = { showFilterMenu = true }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_filter_menu),
+								contentDescription = stringResource(R.string.filter),
+							)
+						}
+						DropdownMenu(
+							expanded = showFilterMenu,
+							onDismissRequest = { showFilterMenu = false },
+						) {
+							DropdownMenuItem(
+								text = { Text(stringResource(R.string.same_language)) },
+								trailingIcon = {
+									if (options.sameLanguageOnly) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setSameLanguageOnly(!options.sameLanguageOnly)
+									showFilterMenu = false
+								},
+							)
+							DropdownMenuItem(
+								text = { Text(stringResource(R.string.same_content_type)) },
+								trailingIcon = {
+									if (options.sameContentTypeOnly) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setSameContentTypeOnly(!options.sameContentTypeOnly)
+									showFilterMenu = false
+								},
+							)
+							DropdownMenuItem(
+								text = { Text(stringResource(R.string.has_chapters)) },
+								trailingIcon = {
+									if (options.hideNoChapters) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setHideNoChapters(!options.hideNoChapters)
+									showFilterMenu = false
+								},
+							)
+							if (viewModel.hasCustomOptions()) {
+								DropdownMenuItem(
+									text = { Text(stringResource(R.string.reset)) },
+									onClick = {
+										viewModel.resetOptions()
+										showFilterMenu = false
+									},
+								)
+							}
+						}
+					}
+				},
+			)
+		},
+		snackbarHost = { SnackbarHost(snackbarHostState) },
+	) { padding ->
+		Column(
+			modifier = Modifier
+				.fillMaxSize()
+				.padding(padding),
+		) {
+			if (searchStatus.isRunning) {
+				if (searchStatus.totalSources > 0) {
+					LinearProgressIndicator(
+						progress = {
+							(searchStatus.completedSources.toFloat() / searchStatus.totalSources.coerceAtLeast(1))
+								.coerceIn(0f, 1f)
+						},
+						modifier = Modifier.fillMaxWidth(),
+					)
+				} else {
+					LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+				}
 			}
-			isVisible = status.isRunning
+
+			if (searchOpen) {
+				OutlinedTextField(
+					value = queryInput,
+					onValueChange = { queryInput = it },
+					placeholder = { Text(stringResource(R.string.search_manga)) },
+					singleLine = true,
+					shape = RoundedCornerShape(50),
+					keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+					keyboardActions = KeyboardActions(
+						onSearch = {
+							viewModel.setQuery(queryInput)
+							searchOpen = false
+						},
+					),
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(horizontal = 16.dp, vertical = 8.dp),
+				)
+			}
+
+			val statusText = when {
+				!searchStatus.isRunning -> pluralStringResource(
+					R.plurals.search_results_count,
+					searchStatus.resultsCount,
+					searchStatus.resultsCount,
+				)
+				searchStatus.totalSources == 0 -> stringResource(R.string.preparing_search)
+				else -> stringResource(
+					R.string.searching_sources_progress,
+					searchStatus.completedSources,
+					searchStatus.totalSources,
+				)
+			}
+			val scopeTitle = SourceScopeMenu.title(context, options.sourceScope, scopeOptions)
+
+			Row(
+				modifier = Modifier
+					.fillMaxWidth()
+					.horizontalScroll(rememberScrollState())
+					.padding(horizontal = 16.dp, vertical = 6.dp),
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				AssistChip(
+					onClick = {},
+					label = { Text(statusText) },
+				)
+				Box {
+					FilterChip(
+						selected = options.sourceScope != viewModel.defaultScopeForReset(),
+						onClick = { showScopeMenu = true },
+						label = { Text(scopeTitle) },
+					)
+					DropdownMenu(
+						expanded = showScopeMenu,
+						onDismissRequest = { showScopeMenu = false },
+					) {
+						scopeOptions?.presets?.forEach { preset ->
+							val scope = AlternativeSourceScope.Preset(preset.id)
+							DropdownMenuItem(
+								text = { Text(preset.title) },
+								trailingIcon = {
+									if (options.sourceScope == scope) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setSourceScope(scope)
+									showScopeMenu = false
+								},
+							)
+						}
+						DropdownMenuItem(
+							text = { Text(stringResource(R.string.enabled_sources)) },
+							trailingIcon = {
+								if (options.sourceScope == AlternativeSourceScope.Enabled) Icon(painterResource(R.drawable.ic_check), null)
+							},
+							onClick = {
+								viewModel.setSourceScope(AlternativeSourceScope.Enabled)
+								showScopeMenu = false
+							},
+						)
+						if (scopeOptions?.hasDisabledSources == true) {
+							DropdownMenuItem(
+								text = { Text(stringResource(R.string.disabled_sources)) },
+								trailingIcon = {
+									if (options.sourceScope == AlternativeSourceScope.Disabled) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setSourceScope(AlternativeSourceScope.Disabled)
+									showScopeMenu = false
+								},
+							)
+						}
+					}
+				}
+				Box {
+					FilterChip(
+						selected = options.sortOrder != AlternativeSortOrder.BEST_MATCH,
+						onClick = { showSortMenu = true },
+						label = { Text(stringResource(options.sortOrder.titleResId())) },
+					)
+					DropdownMenu(
+						expanded = showSortMenu,
+						onDismissRequest = { showSortMenu = false },
+					) {
+						AlternativeSortOrder.entries.forEach { order ->
+							DropdownMenuItem(
+								text = { Text(stringResource(order.titleResId())) },
+								trailingIcon = {
+									if (options.sortOrder == order) Icon(painterResource(R.drawable.ic_check), null)
+								},
+								onClick = {
+									viewModel.setSortOrder(order)
+									showSortMenu = false
+								},
+							)
+						}
+					}
+				}
+				if (viewModel.hasCustomOptions()) {
+					AssistChip(
+						onClick = { viewModel.resetOptions() },
+						label = { Text(stringResource(R.string.reset)) },
+					)
+				}
+			}
+
+			LazyColumn(
+				contentPadding = PaddingValues(16.dp),
+				verticalArrangement = Arrangement.spacedBy(10.dp),
+				modifier = Modifier.fillMaxSize(),
+			) {
+				items(list, key = { item ->
+					when (item) {
+						is MangaAlternativeModel -> "alt_${item.manga.id}"
+						else -> item.javaClass.simpleName
+					}
+				}) { item ->
+					when (item) {
+						is MangaAlternativeModel -> {
+							AlternativeMangaCard(
+								item = item,
+								onOpenDetails = { onOpenDetails(item.manga) },
+								onSourceClick = { onOpenSourceSearch(item.manga.source, options.query) },
+								onMigrateClick = if (item.isMigrationEnabled && item.chaptersCount > 0) {
+									{ migrateTarget = item.manga }
+								} else null,
+							)
+						}
+
+						is LoadingState, is LoadingFooter -> {
+							Box(
+								modifier = Modifier
+									.fillMaxWidth()
+									.padding(vertical = 24.dp),
+								contentAlignment = Alignment.Center,
+							) {
+								CircularProgressIndicator()
+							}
+						}
+
+						is EmptyState -> {
+							Column(
+								modifier = Modifier
+									.fillMaxWidth()
+									.padding(32.dp),
+								horizontalAlignment = Alignment.CenterHorizontally,
+							) {
+								if (item.icon != 0) {
+									Icon(
+										painter = painterResource(item.icon),
+										contentDescription = null,
+										tint = MaterialTheme.colorScheme.onSurfaceVariant,
+										modifier = Modifier.size(48.dp),
+									)
+									Spacer(modifier = Modifier.height(12.dp))
+								}
+								Text(
+									text = stringResource(item.textPrimary),
+									style = MaterialTheme.typography.titleMedium,
+									textAlign = TextAlign.Center,
+								)
+								if (item.textSecondary != 0) {
+									Spacer(modifier = Modifier.height(4.dp))
+									Text(
+										text = stringResource(item.textSecondary),
+										style = MaterialTheme.typography.bodyMedium,
+										color = MaterialTheme.colorScheme.onSurfaceVariant,
+										textAlign = TextAlign.Center,
+									)
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
+}
 
-	private val AlternativeSortOrder.titleRes: Int
-		get() = when (this) {
-			AlternativeSortOrder.BEST_MATCH -> R.string.best_match
-			AlternativeSortOrder.MOST_CHAPTERS -> R.string.most_chapters
-			AlternativeSortOrder.CLOSEST_CHAPTER_COUNT -> R.string.closest_chapter_count
-			AlternativeSortOrder.SOURCE_PRIORITY -> R.string.source_priority
+@Composable
+internal fun AlternativeMangaCard(
+	item: MangaAlternativeModel,
+	onOpenDetails: () -> Unit,
+	onSourceClick: () -> Unit,
+	onMigrateClick: (() -> Unit)?,
+) {
+	val context = LocalContext.current
+	Surface(
+		shape = RoundedCornerShape(18.dp),
+		color = MaterialTheme.colorScheme.surfaceContainerLow,
+		modifier = Modifier
+			.fillMaxWidth()
+			.clickable(onClick = onOpenDetails),
+	) {
+		Row(
+			modifier = Modifier.padding(12.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			AsyncImage(
+				model = ImageRequest.Builder(context)
+					.data(item.manga.coverUrl)
+					.mangaSourceExtra(item.manga.source)
+					.build(),
+				contentDescription = null,
+				contentScale = ContentScale.Crop,
+				modifier = Modifier
+					.width(64.dp)
+					.aspectRatio(2f / 3f)
+					.clip(RoundedCornerShape(10.dp)),
+			)
+			Spacer(modifier = Modifier.width(12.dp))
+			Column(modifier = Modifier.weight(1f)) {
+				Text(
+					text = item.manga.title,
+					style = MaterialTheme.typography.titleSmall,
+					fontWeight = FontWeight.SemiBold,
+					maxLines = 2,
+					overflow = TextOverflow.Ellipsis,
+				)
+				Spacer(modifier = Modifier.height(4.dp))
+				val chaptersText = buildString {
+					append(
+						context.resources.getQuantityStringSafe(
+							R.plurals.chapters,
+							item.chaptersCount,
+							item.chaptersCount,
+						),
+					)
+					val diff = item.chaptersDiff
+					if (diff != 0) {
+						append(if (diff > 0) " (+$diff)" else " ($diff)")
+					}
+				}
+				Text(
+					text = chaptersText,
+					style = MaterialTheme.typography.bodySmall,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+				Spacer(modifier = Modifier.height(6.dp))
+				Row(
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+				) {
+					AssistChip(
+						onClick = onSourceClick,
+						label = {
+							Text(
+								text = item.manga.source.getTitle(context),
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+						},
+					)
+					if (onMigrateClick != null) {
+						FilledTonalButton(
+							onClick = onMigrateClick,
+							shape = RoundedCornerShape(50),
+							contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+							modifier = Modifier.height(34.dp),
+						) {
+							Text(
+								text = stringResource(R.string.migrate),
+								style = MaterialTheme.typography.labelMedium,
+							)
+						}
+					}
+				}
+			}
 		}
-
-	private enum class SummaryChip {
-		QUERY,
-		SOURCE_SCOPE,
-		LANGUAGE,
-		CONTENT_TYPE,
-		HAS_CHAPTERS,
-		SORT,
-		STATUS,
-		RESET,
 	}
+}
 
-	private companion object {
-		const val POPUP_GROUP = Menu.FIRST + 2000
-		const val ACTION_SORT_FIRST = Menu.FIRST + 2010
-	}
+private fun AlternativeSortOrder.titleResId(): Int = when (this) {
+	AlternativeSortOrder.BEST_MATCH -> R.string.best_match
+	AlternativeSortOrder.MOST_CHAPTERS -> R.string.most_chapters
+	AlternativeSortOrder.CLOSEST_CHAPTER_COUNT -> R.string.closest_chapter_count
+	AlternativeSortOrder.SOURCE_PRIORITY -> R.string.source_priority
 }

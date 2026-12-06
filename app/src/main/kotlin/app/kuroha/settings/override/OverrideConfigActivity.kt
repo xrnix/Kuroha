@@ -3,68 +3,66 @@ package app.kuroha.settings.override
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
 import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.core.text.parseAsHtml
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePaddingRelative
 import coil3.ImageLoader
-import kotlinx.coroutines.flow.filterNotNull
-import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.filterNotNull
 import app.kuroha.R
-import app.kuroha.core.ui.BaseActivity
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.core.ui.dialog.showTextInputDialog
-import app.kuroha.core.util.ext.end
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.isHttpUrl
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.start
 import app.kuroha.core.util.ext.tryLaunch
-import app.kuroha.databinding.ActivityOverrideEditBinding
 import app.kuroha.picker.ui.PageImagePickContract
 import app.kuroha.scrobbling.common.domain.model.ScrobblingInfo
-import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
 
-/**
- * Hosts [OverrideEditScreen]. The activity owns only the window: the toolbar with its Save action,
- * the system pickers a cover can come from, and the typed text, which lives here so Save can read
- * it without the screen having to push every keystroke into the view model.
- */
 @AndroidEntryPoint
-class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), ActivityResultCallback<Uri?> {
+class OverrideConfigActivity : BaseComposeActivity(), ActivityResultCallback<Uri?> {
 
 	@Inject
 	lateinit var coil: ImageLoader
 
 	private val viewModel: OverrideConfigViewModel by viewModels()
 
-	private val bottomInset = mutableIntStateOf(0)
 	private val isImportSheetShown = mutableStateOf(false)
 	private val titleText = mutableStateOf<String?>(null)
 	private val descriptionText = mutableStateOf<String?>(null)
 	private val errorText = mutableStateOf<String?>(null)
+	private var snackbarMessage by mutableStateOf<String?>(null)
 
 	private val pickCoverFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument(), this)
 	private val pickPageLauncher = registerForActivityResult(PageImagePickContract(), this)
-
-	// The photo picker grants temporary read access (no persistable permission), which lasts long
-	// enough for the cover to be copied into app storage when the override is saved.
 	private val pickCoverGalleryLauncher = registerForActivityResult(
 		ActivityResultContracts.PickVisualMedia(),
 	) { uri ->
@@ -73,55 +71,9 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 		}
 	}
 
+	@OptIn(ExperimentalMaterial3Api::class)
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityOverrideEditBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
-		setTitle(R.string.edit)
-		viewBinding.composeView.setViewCompositionStrategy(
-			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
-		)
-		viewBinding.composeView.setContent {
-			KurohaTheme {
-				val density = LocalDensity.current
-				val data by viewModel.data.collectAsState()
-				val isLoading by viewModel.isLoading.collectAsState()
-				data?.let { (manga, override) ->
-					OverrideEditScreen(
-						manga = manga,
-						coverUrl = override.coverUrl,
-						title = titleText.value.orEmpty(),
-						description = descriptionText.value.orEmpty(),
-						originalDescription = remember(manga) {
-							manga.description?.parseAsHtml()?.toString()?.trim()
-						},
-						isLoading = isLoading,
-						error = errorText.value,
-						bottomInset = with(density) { bottomInset.intValue.toDp() },
-						imageLoader = coil,
-						onTitleChange = { titleText.value = it },
-						onDescriptionChange = { descriptionText.value = it },
-						onCoverPick = ::onCoverPick,
-						onCoverReset = { viewModel.updateCover(null) },
-					)
-					val trackers by viewModel.trackers.collectAsState()
-					if (isImportSheetShown.value) {
-						TrackerImportSheet(
-							manga = manga,
-							trackers = trackers,
-							imageLoader = coil,
-							onImport = { tracker, fields ->
-								applyImport(tracker, fields)
-								isImportSheetShown.value = false
-							},
-							onDismiss = { isImportSheetShown.value = false },
-						)
-					}
-				}
-			}
-		}
-		// Seed the fields from the stored override once; a later re-emission must never overwrite
-		// what is being typed.
 		viewModel.data.filterNotNull().observe(this) { (_, override) ->
 			if (titleText.value == null) {
 				titleText.value = override.title.orEmpty()
@@ -133,46 +85,96 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 			finish()
 		}
 		viewModel.onError.observeEvent(this) { errorText.value = it.getDisplayMessage(resources) }
-		viewModel.trackers.observe(this) { invalidateOptionsMenu() }
-	}
 
-	override fun onCreateOptionsMenu(menu: Menu?): Boolean {
-		menuInflater.inflate(R.menu.opt_override_edit, menu)
-		menu?.findItem(R.id.action_done)?.actionView?.setOnClickListener { save() }
-		return super.onCreateOptionsMenu(menu)
-	}
+		setComposeContent {
+			val data by viewModel.data.collectAsState()
+			val isLoading by viewModel.isLoading.collectAsState()
+			val trackers by viewModel.trackers.collectAsState()
+			val snackbarHostState = remember { SnackbarHostState() }
 
-	override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-		// Greyed out while there is nothing to import from — but still tappable, so a tap can say
-		// why instead of doing nothing. A disabled item would keep its full-strength icon anyway.
-		val hasTrackers = viewModel.trackers.value.isNotEmpty()
-		menu.findItem(R.id.action_import)?.icon?.alpha = if (hasTrackers) 255 else 97
-		return super.onPrepareOptionsMenu(menu)
-	}
-
-	override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-		R.id.action_done -> {
-			save()
-			true
-		}
-
-		R.id.action_import -> {
-			if (viewModel.trackers.value.isEmpty()) {
-				Snackbar.make(
-					viewBinding.composeView,
-					R.string.import_from_tracker_empty,
-					Snackbar.LENGTH_SHORT,
-				).show()
-			} else {
-				isImportSheetShown.value = true
+			LaunchedEffect(snackbarMessage) {
+				val msg = snackbarMessage ?: return@LaunchedEffect
+				snackbarHostState.showSnackbar(msg)
+				snackbarMessage = null
 			}
-			true
-		}
 
-		else -> super.onOptionsItemSelected(item)
+			Scaffold(
+				topBar = {
+					TopAppBar(
+						title = { Text(stringResource(R.string.edit)) },
+						navigationIcon = {
+							IconButton(onClick = { finishAfterTransition() }) {
+								Icon(
+									painter = painterResource(R.drawable.ic_close),
+									contentDescription = stringResource(R.string.close),
+								)
+							}
+						},
+						actions = {
+							IconButton(
+								onClick = {
+									if (trackers.isEmpty()) {
+										snackbarMessage = getString(R.string.import_from_tracker_empty)
+									} else {
+										isImportSheetShown.value = true
+									}
+								},
+							) {
+								Icon(
+									painter = painterResource(R.drawable.ic_download),
+									contentDescription = stringResource(R.string.import_from_tracker),
+									modifier = Modifier.alpha(if (trackers.isNotEmpty()) 1f else 0.38f),
+								)
+							}
+							TextButton(onClick = ::save) {
+								Text(stringResource(R.string.save))
+							}
+						},
+					)
+				},
+				snackbarHost = { SnackbarHost(snackbarHostState) },
+			) { padding ->
+				Box(
+					modifier = Modifier
+						.fillMaxSize()
+						.padding(padding),
+				) {
+					data?.let { (manga, override) ->
+						OverrideEditScreen(
+							manga = manga,
+							coverUrl = override.coverUrl,
+							title = titleText.value.orEmpty(),
+							description = descriptionText.value.orEmpty(),
+							originalDescription = remember(manga) {
+								manga.description?.parseAsHtml()?.toString()?.trim()
+							},
+							isLoading = isLoading,
+							error = errorText.value,
+							bottomInset = 0.dp,
+							imageLoader = coil,
+							onTitleChange = { titleText.value = it },
+							onDescriptionChange = { descriptionText.value = it },
+							onCoverPick = ::onCoverPick,
+							onCoverReset = { viewModel.updateCover(null) },
+						)
+						if (isImportSheetShown.value) {
+							TrackerImportSheet(
+								manga = manga,
+								trackers = trackers,
+								imageLoader = coil,
+								onImport = { tracker, fields ->
+									applyImport(tracker, fields)
+									isImportSheetShown.value = false
+								},
+								onDismiss = { isImportSheetShown.value = false },
+							)
+						}
+					}
+				}
+			}
+		}
 	}
 
-	/** Fills the editor with the tracker's values; saving them stays the user's call. */
 	private fun applyImport(tracker: ScrobblingInfo, fields: Set<ImportField>) {
 		if (ImportField.COVER in fields) {
 			viewModel.updateCover(tracker.coverUrl)
@@ -191,17 +193,6 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 			title = titleText.value?.trim(),
 			description = descriptionText.value?.trim(),
 		)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-		viewBinding.appbar.updatePaddingRelative(
-			start = bars.start(v),
-			top = bars.top,
-			end = bars.end(v),
-		)
-		bottomInset.intValue = bars.bottom
-		return insets
 	}
 
 	override fun onActivityResult(result: Uri?) {
@@ -234,7 +225,7 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 	}
 
 	private fun showNotSupported() {
-		Snackbar.make(viewBinding.composeView, R.string.operation_not_supported, Snackbar.LENGTH_SHORT).show()
+		snackbarMessage = getString(R.string.operation_not_supported)
 	}
 
 	private fun showCoverUrlDialog() {
@@ -251,7 +242,7 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 			if (url.isHttpUrl()) {
 				viewModel.updateCover(url)
 			} else {
-				Snackbar.make(viewBinding.composeView, R.string.invalid_url, Snackbar.LENGTH_SHORT).show()
+				snackbarMessage = getString(R.string.invalid_url)
 			}
 		}
 	}

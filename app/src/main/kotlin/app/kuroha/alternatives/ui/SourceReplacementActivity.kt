@@ -1,135 +1,84 @@
 package app.kuroha.alternatives.ui
 
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
-import android.view.SubMenu
-import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
-import androidx.appcompat.widget.SearchView
-import androidx.core.view.isVisible
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
-import coil3.ImageLoader
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
+import app.kuroha.alternatives.domain.AlternativeSourceScope
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.core.ui.dialog.buildAlertDialog
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityAlternativesBinding
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.adapter.ListStateHolderListener
-import app.kuroha.list.ui.adapter.TypedListSpacingDecoration
-import app.kuroha.list.ui.adapter.buttonFooterAD
-import app.kuroha.list.ui.adapter.loadingFooterAD
-import app.kuroha.list.ui.adapter.loadingStateAD
-import app.kuroha.list.ui.model.ListModel
+import app.kuroha.list.ui.model.ButtonFooter
+import app.kuroha.list.ui.model.EmptyState
+import app.kuroha.list.ui.model.LoadingFooter
+import app.kuroha.list.ui.model.LoadingState
 import org.koitharu.kotatsu.parsers.model.Manga
-import javax.inject.Inject
 
 @AndroidEntryPoint
-class SourceReplacementActivity : BaseActivity<ActivityAlternativesBinding>(),
-	ListStateHolderListener,
-	OnListItemClickListener<MangaAlternativeModel> {
-
-	@Inject
-	lateinit var coil: ImageLoader
+class SourceReplacementActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<SourceReplacementViewModel>()
-	private var sourceMenuItem: MenuItem? = null
-	private var sourceScopeMenuItem: MenuItem? = null
-	private var sourceScopeSubMenu: SubMenu? = null
-	private var searchMenuItem: MenuItem? = null
-	private var nextSourceMenuItem: MenuItem? = null
-	private var skipMenuItem: MenuItem? = null
-	private var isShowingSummary = false
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityAlternativesBinding.inflate(layoutInflater))
-		supportActionBar?.setDisplayHomeAsUpEnabled(true)
-		viewBinding.progressSources.isVisible = false
-		viewBinding.scrollViewSummary.isVisible = false
-		val listAdapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.MANGA_LIST_DETAILED, alternativeAD(coil, this, this))
-			.addDelegate(ListItemType.SOURCE_REPLACEMENT, sourceReplacementAD(viewModel::selectSource))
-			.addDelegate(
-				ListItemType.STATE_EMPTY,
-				sourceReplacementEmptyStateAD(
-					onEditTitle = { searchMenuItem?.expandActionView() },
-					onSkip = viewModel::skipCurrent,
-				),
-			)			.addDelegate(ListItemType.FOOTER_LOADING, loadingFooterAD())
-			.addDelegate(ListItemType.STATE_LOADING, loadingStateAD())
-			.addDelegate(ListItemType.FOOTER_BUTTON, buttonFooterAD(this))
-		with(viewBinding.recyclerView) {
-			setHasFixedSize(true)
-			addItemDecoration(TypedListSpacingDecoration(context, addHorizontalPadding = false))
-			adapter = listAdapter
-		}
-
-		viewModel.onError.observeEvent(this, SnackbarErrorObserver(viewBinding.recyclerView, null))
-		viewModel.list.observe(this, listAdapter)
-		viewModel.currentManga.observe(this) {
-			updateHeader()
-		}
-		viewModel.queuePosition.observe(this) {
-			updateHeader()
-		}
-		viewModel.queueSize.observe(this) {
-			updateHeader()
-		}
-		viewModel.selectedSource.observe(this) {
-			updateHeader()
-		}
-		viewModel.matchedCount.observe(this) {
-			updateHeader()
-		}
-		viewModel.isPlanning.observe(this) {
-			updateHeader()
-			updatePlanningProgress()
-		}
-		viewModel.planningStep.observe(this) {
-			updatePlanningProgress()
-		}
-		viewModel.planningProgress.observe(this) {
-			updateHeader()
-			updatePlanningProgress()
-		}
-		viewModel.planningTotal.observe(this) {
-			updateHeader()
-			updatePlanningProgress()
-		}
-		viewModel.planningSourcesRemaining.observe(this) {
-			updatePlanningProgress()
-		}
-		viewModel.planningSampleSize.observe(this) {
-			updatePlanningProgress()
-		}
-		viewModel.planningCurrentSource.observe(this) {
-			updatePlanningProgress()
-		}
-		viewModel.isManualMode.observe(this) {
-			updateHeader()
-		}
-		viewModel.isComparingSources.observe(this) {
-			updateHeader()
-		}
-		viewModel.sourceScope.observe(this) {
-			updateSourceScopeMenu()
-		}
-		viewModel.scopeOptions.observe(this) {
-			updateSourceScopeMenu()
-		}
 		viewModel.onMigrated.observeEvent(this) { result ->
 			if (result.remaining > 0) {
 				Toast.makeText(this, R.string.migration_completed, Toast.LENGTH_SHORT).show()
@@ -145,14 +94,16 @@ class SourceReplacementActivity : BaseActivity<ActivityAlternativesBinding>(),
 				Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 			}
 		}
-		viewModel.replacementSummary.observe(this) { summary ->
-			summary?.let(::showReplacementSummary)
-		}
 		viewModel.onPlanReady.observeEvent(this) {
 			viewModel.showSourceComparison()
 		}
-		updateHeader()
-		updatePlanningProgress()
+		setComposeContent {
+			SourceReplacementScreen(
+				viewModel = viewModel,
+				onBack = { finishAfterTransition() },
+				onOpenDetails = { router.openDetails(it) },
+			)
+		}
 	}
 
 	override fun onStop() {
@@ -161,329 +112,519 @@ class SourceReplacementActivity : BaseActivity<ActivityAlternativesBinding>(),
 		}
 		super.onStop()
 	}
+}
 
-	override fun onCreateOptionsMenu(menu: Menu): Boolean {
-		super.onCreateOptionsMenu(menu)
-		menuInflater.inflate(R.menu.opt_alternatives, menu)
-		sourceMenuItem = menu.findItem(R.id.action_choose_source)
-		searchMenuItem = menu.add(Menu.NONE, R.id.action_search, Menu.NONE, R.string.search).apply {
-			setIcon(androidx.appcompat.R.drawable.abc_ic_search_api_material)
-			setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
-			actionView = SearchView(this@SourceReplacementActivity).apply {
-				queryHint = getString(R.string.search_manga)
-				setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-					override fun onQueryTextSubmit(query: String?): Boolean {
-						viewModel.search(query.orEmpty())
-						clearFocus()
-						return true
-					}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceReplacementScreen(
+	viewModel: SourceReplacementViewModel,
+	onBack: () -> Unit,
+	onOpenDetails: (Manga) -> Unit,
+) {
+	val context = LocalContext.current
+	val list by viewModel.list.collectAsState()
+	val currentManga by viewModel.currentManga.collectAsState()
+	val queuePosition by viewModel.queuePosition.collectAsState()
+	val queueSize by viewModel.queueSize.collectAsState()
+	val selectedSource by viewModel.selectedSource.collectAsState()
+	val isPlanning by viewModel.isPlanning.collectAsState()
+	val planningStep by viewModel.planningStep.collectAsState()
+	val planningProgress by viewModel.planningProgress.collectAsState()
+	val planningTotal by viewModel.planningTotal.collectAsState()
+	val planningSourcesRemaining by viewModel.planningSourcesRemaining.collectAsState()
+	val planningSampleSize by viewModel.planningSampleSize.collectAsState()
+	val planningCurrentSource by viewModel.planningCurrentSource.collectAsState()
+	val isManualMode by viewModel.isManualMode.collectAsState()
+	val isComparingSources by viewModel.isComparingSources.collectAsState()
+	val sourceScope by viewModel.sourceScope.collectAsState()
+	val scopeOptions by viewModel.scopeOptions.collectAsState()
+	val summary by viewModel.replacementSummary.collectAsState()
 
-					override fun onQueryTextChange(newText: String?): Boolean = false
-				})
-			}
-			setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
-				override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-					(item.actionView as? SearchView)?.setQuery(viewModel.manga.title, false)
-					return true
+	val snackbarHostState = remember { SnackbarHostState() }
+	var searchOpen by remember { mutableStateOf(false) }
+	var queryInput by remember(currentManga.title) { mutableStateOf(currentManga.title) }
+	var menuExpanded by remember { mutableStateOf(false) }
+	var migrateTarget by remember { mutableStateOf<Manga?>(null) }
+
+	LaunchedEffect(viewModel) {
+		viewModel.onError.collect { event ->
+			val error = event.consume() ?: return@collect
+			snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString())
+		}
+	}
+
+	migrateTarget?.let { target ->
+		AlertDialog(
+			onDismissRequest = { migrateTarget = null },
+			icon = { Icon(painterResource(R.drawable.ic_replace), contentDescription = null) },
+			title = { Text(stringResource(R.string.replace_source)) },
+			text = {
+				Text(
+					text = stringResource(
+						R.string.migrate_confirmation,
+						viewModel.manga.title,
+						viewModel.manga.source.getTitle(context),
+						target.title,
+						target.source.getTitle(context),
+					),
+				)
+			},
+			confirmButton = {
+				Button(
+					onClick = {
+						migrateTarget = null
+						viewModel.migrate(target)
+					},
+					shape = RoundedCornerShape(50),
+				) {
+					Text(stringResource(R.string.replace))
 				}
-
-				override fun onMenuItemActionCollapse(item: MenuItem): Boolean = true
-			})
-		}
-		nextSourceMenuItem = menu.add(Menu.NONE, ACTION_NEXT_SOURCE, Menu.NONE, R.string.next).apply {
-			setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-		}
-		skipMenuItem = menu.add(Menu.NONE, ACTION_SKIP, Menu.NONE, R.string.skip).apply {
-			setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-		}
-		val scopeMenu = menu.addSubMenu(
-			Menu.NONE,
-			ACTION_SOURCE_SCOPE,
-			Menu.NONE,
-			R.string.preset_sources,
-		)
-		sourceScopeMenuItem = scopeMenu.item.apply {
-			setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-		}
-		sourceScopeSubMenu = scopeMenu
-		updateSourceScopeMenu()
-		updateHeader()
-		return true
-	}
-
-	override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-		android.R.id.home -> {
-			finishAfterTransition()
-			true
-		}
-
-		R.id.action_choose_source -> {
-			viewModel.showSourceComparison()
-			true
-		}
-
-		ACTION_NEXT_SOURCE -> {
-			viewModel.selectNextSource()
-			true
-		}
-
-		ACTION_SKIP -> {
-			viewModel.skipCurrent()
-			true
-		}
-
-		else -> {
-			val scope = SourceScopeMenu.scopeFor(item.itemId, viewModel.scopeOptions.value)
-			if (scope != null) {
-				viewModel.selectSourceScope(scope)
-				true
-			} else {
-				super.onOptionsItemSelected(item)
-			}
-		}
-	}
-
-	override fun onApplyWindowInsets(
-		v: View,
-		insets: WindowInsetsCompat,
-	): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.recyclerView.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
-		)
-		viewBinding.summaryContainer.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
-		)
-		viewBinding.appbar.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			top = barsInsets.top,
-		)
-		return insets.consumeAllSystemBarsInsets()
-	}
-
-	override fun onItemClick(item: MangaAlternativeModel, view: View) {
-		when (view.id) {
-			R.id.chip_source -> viewModel.selectSource(item.manga.source)
-			R.id.button_migrate -> confirmMigration(item.manga)
-			else -> router.openDetails(item.manga)
-		}
-	}
-
-	override fun onRetryClick(error: Throwable) = viewModel.retry()
-
-	override fun onEmptyActionClick() {
-		if (viewModel.selectedSource.value == null) {
-			viewModel.showSourceComparison()
-		} else {
-			searchMenuItem?.expandActionView()
-		}
-	}
-
-	override fun onFooterButtonClick() {
-		if (viewModel.isComparingSources.value) {
-			viewModel.skipRemaining()
-		} else {
-			viewModel.skipCurrent()
-		}
-	}
-	private fun confirmMigration(target: Manga) {
-		val source = viewModel.manga
-		buildAlertDialog(this, isCentered = true) {
-			setIcon(R.drawable.ic_replace)
-			setTitle(R.string.replace_source)
-			setMessage(
-				getString(
-					R.string.migrate_confirmation,
-					source.title,
-					source.source.getTitle(context),
-					target.title,
-					target.source.getTitle(context),
-				),
-			)
-			setNegativeButton(android.R.string.cancel, null)
-			setPositiveButton(R.string.replace) { _, _ ->
-				viewModel.migrate(target)
-			}
-		}.show()
-	}
-
-	private fun updateHeader() {
-		if (isShowingSummary) {
-			supportActionBar?.subtitle = null
-			sourceMenuItem?.isVisible = false
-			sourceScopeMenuItem?.isVisible = false
-			searchMenuItem?.isVisible = false
-			nextSourceMenuItem?.isVisible = false
-			skipMenuItem?.isVisible = false
-			return
-		}
-		val total = viewModel.queueSize.value
-		if (viewModel.isPlanning.value) {
-			supportActionBar?.subtitle = null
-			sourceMenuItem?.isEnabled = false
-			sourceScopeMenuItem?.isEnabled = false
-			searchMenuItem?.isVisible = false
-			nextSourceMenuItem?.isVisible = false
-			skipMenuItem?.isVisible = false
-			return
-		}
-		if (viewModel.isComparingSources.value) {
-			supportActionBar?.subtitle = getString(R.string.compare_source_matches)
-			sourceMenuItem?.isVisible = false
-			searchMenuItem?.isVisible = false
-			nextSourceMenuItem?.isVisible = false
-			skipMenuItem?.isVisible = viewModel.isManualMode.value
-			return
-		}
-		sourceMenuItem?.isVisible = true
-		sourceScopeMenuItem?.isVisible = true
-		sourceScopeMenuItem?.isEnabled = true
-		val manual = viewModel.isManualMode.value
-		searchMenuItem?.isVisible = manual && viewModel.selectedSource.value != null
-		nextSourceMenuItem?.isVisible = manual
-		skipMenuItem?.isVisible = manual
-		val target = viewModel.selectedSource.value?.getTitle(this) ?: getString(R.string.top_source_matches)
-		val manga = viewModel.manga
-		supportActionBar?.subtitle = if (total > 1) {
-			getString(
-				R.string.source_replacement_subtitle_batch,
-				manga.title,
-				viewModel.queuePosition.value,
-				total,
-				target,
-			)
-		} else {
-			getString(R.string.source_replacement_subtitle, manga.title, target)
-		}
-		sourceMenuItem?.title = if (viewModel.selectedSource.value == null) {
-			getString(R.string.choose_source)
-		} else {
-			getString(R.string.source_selected, target)
-		}
-		sourceMenuItem?.isEnabled = true
-	}
-
-	private fun updateSourceScopeMenu() {
-		val scopeOptions = viewModel.scopeOptions.value
-		sourceScopeSubMenu?.let { subMenu ->
-			subMenu.clear()
-			SourceScopeMenu.populate(subMenu, SOURCE_SCOPE_GROUP, scopeOptions, viewModel.sourceScope.value)
-		}
-		val selectedTitle = SourceScopeMenu.title(this, viewModel.sourceScope.value, scopeOptions)
-		sourceScopeMenuItem?.title = getString(R.string.preset_sources) + ": " + selectedTitle
-	}
-
-	private fun showReplacementSummary(summary: SourceReplacementViewModel.ReplacementSummary) {
-		isShowingSummary = true
-		viewBinding.recyclerView.isVisible = false
-		viewBinding.planningProgressContainer.isVisible = false
-		viewBinding.summaryContainer.isVisible = true
-		supportActionBar?.title = getString(R.string.source_replacement_summary_title)
-		supportActionBar?.subtitle = null
-		sourceMenuItem?.isVisible = false
-
-		viewBinding.textViewSummaryTitle.setText(
-			when (summary.replaced) {
-				0 -> R.string.source_replacement_summary_zero_title
-				1 -> R.string.source_replacement_summary_one_title
-				else -> R.string.source_replacement_summary_many_title
+			},
+			dismissButton = {
+				TextButton(onClick = { migrateTarget = null }) {
+					Text(stringResource(android.R.string.cancel))
+				}
 			},
 		)
-		viewBinding.textViewSummaryMessage.text = when (summary.replaced) {
-			0 -> getString(R.string.source_replacement_summary_zero_message)
-			1 -> getString(R.string.source_replacement_summary_one_message)
-			else -> getString(R.string.source_replacement_summary_many_message, summary.replaced)
-		}
-		viewBinding.textViewSummaryReplaced.text = summary.replaced.toString()
-		viewBinding.textViewSummarySources.text = summary.sources.size.toString()
-		viewBinding.summaryMixContainer.isVisible = summary.sources.isNotEmpty()
-		viewBinding.textViewSummaryMix.text = summary.sources.joinToString(separator = " • ") {
-			getString(
-				R.string.source_replacement_summary_source_item,
-				it.source.getTitle(this),
-				it.count,
-			)
-		}
-		viewBinding.buttonSummaryDone.setOnClickListener {
-			finishAfterTransition()
-		}
 	}
 
-	private fun updatePlanningProgress() {
-		val planning = viewModel.isPlanning.value
-		viewBinding.planningProgressContainer.isVisible = planning
-		if (!planning) {
-			return
-		}
-		val completed = viewModel.planningProgress.value
-		val total = viewModel.planningTotal.value
-		val remaining = (total - completed).coerceAtLeast(0)
-		viewBinding.textViewPlanningStep.text = when (viewModel.planningStep.value) {
-			SourceReplacementStep.COMPARING_SOURCES -> if (total == 0) {
-				getString(R.string.source_replacement_step_preparing)
-			} else {
-				getString(R.string.source_replacement_step_comparing, viewModel.planningSampleSize.value)
-			}
+	val titleText = if (summary != null) {
+		stringResource(R.string.source_replacement_summary_title)
+	} else {
+		stringResource(R.string.replace_source)
+	}
 
-			SourceReplacementStep.MATCHING_TITLES -> getString(
-				R.string.source_replacement_step_matching,
-				viewModel.selectedSource.value?.getTitle(this) ?: getString(R.string.automatic),
-			)
-
-			SourceReplacementStep.SMART_MIX -> getString(
-				R.string.source_replacement_step_smart_mix,
-				viewModel.planningCurrentSource.value?.getTitle(this) ?: getString(R.string.automatic),
-			)
-
-			SourceReplacementStep.APPLYING_MATCHES -> getString(R.string.source_replacement_step_applying)
-		}
-		viewBinding.textViewPlanningRemaining.text = when (viewModel.planningStep.value) {
-			SourceReplacementStep.COMPARING_SOURCES -> if (total == 0) {
-				null
-			} else {
-				getString(
-					R.string.source_replacement_remaining_checks,
-					viewModel.planningSourcesRemaining.value,
-					remaining,
+	val subtitleText = when {
+		summary != null || isPlanning -> null
+		isComparingSources -> stringResource(R.string.compare_source_matches)
+		else -> {
+			val target = selectedSource?.getTitle(context) ?: stringResource(R.string.top_source_matches)
+			if (queueSize > 1) {
+				stringResource(
+					R.string.source_replacement_subtitle_batch,
+					currentManga.title,
+					queuePosition,
+					queueSize,
+					target,
 				)
-			}
-
-			SourceReplacementStep.MATCHING_TITLES -> getString(
-				R.string.source_replacement_remaining_titles,
-				remaining,
-			)
-
-			SourceReplacementStep.SMART_MIX -> getString(
-				R.string.source_replacement_remaining_mix,
-				viewModel.planningSourcesRemaining.value,
-				remaining,
-			)
-
-			SourceReplacementStep.APPLYING_MATCHES -> getString(
-				R.string.source_replacement_remaining_replacements,
-				remaining,
-			)
-		}
-		with(viewBinding.planningProgressBar) {
-			if (total == 0) {
-				isIndeterminate = true
 			} else {
-				isIndeterminate = false
-				max = total
-				setProgressCompat(completed.coerceIn(0, total), true)
+				stringResource(R.string.source_replacement_subtitle, currentManga.title, target)
 			}
 		}
 	}
 
-	private companion object {
-		const val ACTION_SOURCE_SCOPE = Menu.FIRST + 1000
-		const val SOURCE_SCOPE_GROUP = Menu.FIRST + 1003
-		const val ACTION_NEXT_SOURCE = Menu.FIRST + 1004
-		const val ACTION_SKIP = Menu.FIRST + 1005
+	Scaffold(
+		topBar = {
+			TopAppBar(
+				title = {
+					Column {
+						Text(text = titleText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+						if (!subtitleText.isNullOrEmpty()) {
+							Text(
+								text = subtitleText,
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+						}
+					}
+				},
+				navigationIcon = {
+					IconButton(onClick = onBack) {
+						Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
+					}
+				},
+				actions = {
+					if (summary == null && !isPlanning) {
+						if (isManualMode && !isComparingSources && selectedSource != null) {
+							IconButton(onClick = { searchOpen = !searchOpen }) {
+								Icon(
+									painter = painterResource(if (searchOpen) R.drawable.ic_close else R.drawable.ic_search),
+									contentDescription = stringResource(R.string.search),
+								)
+							}
+						}
+						Box {
+							IconButton(onClick = { menuExpanded = true }) {
+								Icon(painterResource(R.drawable.ic_more_horiz), contentDescription = null)
+							}
+							DropdownMenu(
+								expanded = menuExpanded,
+								onDismissRequest = { menuExpanded = false },
+							) {
+								if (!isComparingSources) {
+									DropdownMenuItem(
+										text = { Text(stringResource(R.string.choose_source)) },
+										onClick = {
+											menuExpanded = false
+											viewModel.showSourceComparison()
+										},
+									)
+								}
+								if (isManualMode && !isComparingSources) {
+									DropdownMenuItem(
+										text = { Text(stringResource(R.string.next)) },
+										onClick = {
+											menuExpanded = false
+											viewModel.selectNextSource()
+										},
+									)
+								}
+								if (isManualMode) {
+									DropdownMenuItem(
+										text = { Text(stringResource(R.string.skip)) },
+										onClick = {
+											menuExpanded = false
+											viewModel.skipCurrent()
+										},
+									)
+								}
+								scopeOptions?.presets?.forEach { preset ->
+									val scope = AlternativeSourceScope.Preset(preset.id)
+									DropdownMenuItem(
+										text = { Text(preset.title) },
+										trailingIcon = {
+											if (sourceScope == scope) Icon(painterResource(R.drawable.ic_check), null)
+										},
+										onClick = {
+											menuExpanded = false
+											viewModel.selectSourceScope(scope)
+										},
+									)
+								}
+								DropdownMenuItem(
+									text = { Text(stringResource(R.string.enabled_sources)) },
+									trailingIcon = {
+										if (sourceScope == AlternativeSourceScope.Enabled) Icon(painterResource(R.drawable.ic_check), null)
+									},
+									onClick = {
+										menuExpanded = false
+										viewModel.selectSourceScope(AlternativeSourceScope.Enabled)
+									},
+								)
+								if (scopeOptions?.hasDisabledSources == true) {
+									DropdownMenuItem(
+										text = { Text(stringResource(R.string.disabled_sources)) },
+										trailingIcon = {
+											if (sourceScope == AlternativeSourceScope.Disabled) Icon(painterResource(R.drawable.ic_check), null)
+										},
+										onClick = {
+											menuExpanded = false
+											viewModel.selectSourceScope(AlternativeSourceScope.Disabled)
+										},
+									)
+								}
+							}
+						}
+					}
+				},
+			)
+		},
+		snackbarHost = { SnackbarHost(snackbarHostState) },
+	) { padding ->
+		Box(
+			modifier = Modifier
+				.fillMaxSize()
+				.padding(padding),
+		) {
+			val repSummary = summary
+			when {
+				repSummary != null -> {
+					Column(
+						modifier = Modifier
+							.fillMaxSize()
+							.padding(24.dp),
+						verticalArrangement = Arrangement.Center,
+						horizontalAlignment = Alignment.CenterHorizontally,
+					) {
+						Text(
+							text = stringResource(
+								when (repSummary.replaced) {
+									0 -> R.string.source_replacement_summary_zero_title
+									1 -> R.string.source_replacement_summary_one_title
+									else -> R.string.source_replacement_summary_many_title
+								},
+							),
+							style = MaterialTheme.typography.headlineSmall,
+							fontWeight = FontWeight.SemiBold,
+							textAlign = TextAlign.Center,
+						)
+						Spacer(modifier = Modifier.height(8.dp))
+						Text(
+							text = when (repSummary.replaced) {
+								0 -> stringResource(R.string.source_replacement_summary_zero_message)
+								1 -> stringResource(R.string.source_replacement_summary_one_message)
+								else -> stringResource(R.string.source_replacement_summary_many_message, repSummary.replaced)
+							},
+							style = MaterialTheme.typography.bodyMedium,
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+							textAlign = TextAlign.Center,
+						)
+						if (repSummary.sources.isNotEmpty()) {
+							Spacer(modifier = Modifier.height(16.dp))
+							Text(
+								text = repSummary.sources.joinToString(" • ") {
+									context.getString(
+										R.string.source_replacement_summary_source_item,
+										it.source.getTitle(context),
+										it.count,
+									)
+								},
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.primary,
+								textAlign = TextAlign.Center,
+							)
+						}
+						Spacer(modifier = Modifier.height(24.dp))
+						Button(
+							onClick = onBack,
+							shape = RoundedCornerShape(50),
+							modifier = Modifier.fillMaxWidth(),
+						) {
+							Text(stringResource(R.string.done))
+						}
+					}
+				}
+
+				isPlanning -> {
+					val remaining = (planningTotal - planningProgress).coerceAtLeast(0)
+					val stepText = when (planningStep) {
+						SourceReplacementStep.COMPARING_SOURCES -> if (planningTotal == 0) {
+							stringResource(R.string.source_replacement_step_preparing)
+						} else {
+							stringResource(R.string.source_replacement_step_comparing, planningSampleSize)
+						}
+						SourceReplacementStep.MATCHING_TITLES -> stringResource(
+							R.string.source_replacement_step_matching,
+							selectedSource?.getTitle(context) ?: stringResource(R.string.automatic),
+						)
+						SourceReplacementStep.SMART_MIX -> stringResource(
+							R.string.source_replacement_step_smart_mix,
+							planningCurrentSource?.getTitle(context) ?: stringResource(R.string.automatic),
+						)
+						SourceReplacementStep.APPLYING_MATCHES -> stringResource(R.string.source_replacement_step_applying)
+					}
+					val remText = when (planningStep) {
+						SourceReplacementStep.COMPARING_SOURCES -> if (planningTotal == 0) null else stringResource(
+							R.string.source_replacement_remaining_checks,
+							planningSourcesRemaining,
+							remaining,
+						)
+						SourceReplacementStep.MATCHING_TITLES -> stringResource(
+							R.string.source_replacement_remaining_titles,
+							remaining,
+						)
+						SourceReplacementStep.SMART_MIX -> stringResource(
+							R.string.source_replacement_remaining_mix,
+							planningSourcesRemaining,
+							remaining,
+						)
+						SourceReplacementStep.APPLYING_MATCHES -> stringResource(
+							R.string.source_replacement_remaining_replacements,
+							remaining,
+						)
+					}
+					Column(
+						modifier = Modifier
+							.fillMaxSize()
+							.padding(32.dp),
+						verticalArrangement = Arrangement.Center,
+						horizontalAlignment = Alignment.CenterHorizontally,
+					) {
+						Text(
+							text = stepText,
+							style = MaterialTheme.typography.titleMedium,
+							textAlign = TextAlign.Center,
+						)
+						if (remText != null) {
+							Spacer(modifier = Modifier.height(6.dp))
+							Text(
+								text = remText,
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								textAlign = TextAlign.Center,
+							)
+						}
+						Spacer(modifier = Modifier.height(16.dp))
+						if (planningTotal > 0) {
+							LinearProgressIndicator(
+								progress = { (planningProgress.toFloat() / planningTotal).coerceIn(0f, 1f) },
+								modifier = Modifier.fillMaxWidth(),
+							)
+						} else {
+							LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+						}
+					}
+				}
+
+				else -> {
+					Column(modifier = Modifier.fillMaxSize()) {
+						if (searchOpen) {
+							OutlinedTextField(
+								value = queryInput,
+								onValueChange = { queryInput = it },
+								placeholder = { Text(stringResource(R.string.search_manga)) },
+								singleLine = true,
+								shape = RoundedCornerShape(50),
+								keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+								keyboardActions = KeyboardActions(
+									onSearch = {
+										viewModel.search(queryInput)
+										searchOpen = false
+									},
+								),
+								modifier = Modifier
+									.fillMaxWidth()
+									.padding(horizontal = 16.dp, vertical = 8.dp),
+							)
+						}
+
+						LazyColumn(
+							contentPadding = PaddingValues(16.dp),
+							verticalArrangement = Arrangement.spacedBy(10.dp),
+							modifier = Modifier.fillMaxSize(),
+						) {
+							items(list, key = { item ->
+								when (item) {
+									is MangaAlternativeModel -> "alt_${item.manga.id}"
+									is SourceReplacementModel -> "sr_${item.source?.name ?: "manual"}"
+									else -> item.javaClass.simpleName
+								}
+							}) { item ->
+								when (item) {
+									is MangaAlternativeModel -> {
+										AlternativeMangaCard(
+											item = item,
+											onOpenDetails = { onOpenDetails(item.manga) },
+											onSourceClick = { viewModel.selectSource(item.manga.source) },
+											onMigrateClick = { migrateTarget = item.manga },
+										)
+									}
+
+									is SourceReplacementModel -> {
+										val src = item.source
+										Surface(
+											shape = RoundedCornerShape(16.dp),
+											color = MaterialTheme.colorScheme.surfaceContainerLow,
+											modifier = Modifier
+												.fillMaxWidth()
+												.clickable { viewModel.selectSource(src) },
+										) {
+											Column(modifier = Modifier.padding(14.dp)) {
+												Row(verticalAlignment = Alignment.CenterVertically) {
+													Text(
+														text = src?.getTitle(context)
+															?: stringResource(R.string.handle_remaining_manually),
+														style = MaterialTheme.typography.titleSmall,
+														fontWeight = FontWeight.Medium,
+														modifier = Modifier.weight(1f),
+													)
+													if (src != null) {
+														Text(
+															text = stringResource(R.string.percent_format, item.matchPercent),
+															style = MaterialTheme.typography.labelLarge,
+															color = MaterialTheme.colorScheme.primary,
+														)
+													}
+													if (item.isSelected) {
+														Spacer(modifier = Modifier.width(6.dp))
+														Icon(
+															painter = painterResource(R.drawable.ic_check),
+															contentDescription = null,
+															tint = MaterialTheme.colorScheme.primary,
+															modifier = Modifier.size(18.dp),
+														)
+													}
+												}
+												Spacer(modifier = Modifier.height(4.dp))
+												Text(
+													text = if (src == null) {
+														stringResource(R.string.handle_remaining_manually_summary)
+													} else {
+														stringResource(R.string.source_match_rate_summary, item.matched, item.total)
+													},
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+												)
+												if (src != null) {
+													Spacer(modifier = Modifier.height(8.dp))
+													LinearProgressIndicator(
+														progress = { (item.matchPercent / 100f).coerceIn(0f, 1f) },
+														modifier = Modifier.fillMaxWidth(),
+													)
+												}
+											}
+										}
+									}
+
+									is EmptyState -> {
+										Column(
+											modifier = Modifier
+												.fillMaxWidth()
+												.padding(24.dp),
+											horizontalAlignment = Alignment.CenterHorizontally,
+										) {
+											Text(
+												text = stringResource(item.textPrimary),
+												style = MaterialTheme.typography.titleMedium,
+												textAlign = TextAlign.Center,
+											)
+											if (item.textSecondary != 0) {
+												Spacer(modifier = Modifier.height(4.dp))
+												Text(
+													text = stringResource(item.textSecondary),
+													style = MaterialTheme.typography.bodyMedium,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+													textAlign = TextAlign.Center,
+												)
+											}
+											Spacer(modifier = Modifier.height(14.dp))
+											Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+												FilledTonalButton(
+													onClick = { searchOpen = true },
+													shape = RoundedCornerShape(50),
+												) {
+													Text(stringResource(R.string.search))
+												}
+												OutlinedButton(
+													onClick = { viewModel.skipCurrent() },
+													shape = RoundedCornerShape(50),
+												) {
+													Text(stringResource(R.string.skip))
+												}
+											}
+										}
+									}
+
+									is ButtonFooter -> {
+										FilledTonalButton(
+											onClick = {
+												if (isComparingSources) viewModel.skipRemaining() else viewModel.skipCurrent()
+											},
+											shape = RoundedCornerShape(50),
+											modifier = Modifier.fillMaxWidth(),
+										) {
+											Text(stringResource(item.textResId))
+										}
+									}
+
+									is LoadingState, is LoadingFooter -> {
+										Box(
+											modifier = Modifier
+												.fillMaxWidth()
+												.padding(vertical = 20.dp),
+											contentAlignment = Alignment.Center,
+										) {
+											CircularProgressIndicator()
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }

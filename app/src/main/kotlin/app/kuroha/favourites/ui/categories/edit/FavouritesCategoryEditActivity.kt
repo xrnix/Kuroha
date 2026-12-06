@@ -1,33 +1,36 @@
 package app.kuroha.favourites.ui.categories.edit
 
 import android.os.Bundle
-import android.view.View
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.model.FavouriteCategory
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.getSerializableCompat
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityCategoryEditBinding
 import app.kuroha.list.domain.ListSortOrder
-import app.kuroha.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
-class FavouritesCategoryEditActivity :
-	BaseActivity<ActivityCategoryEditBinding>(),
-	View.OnClickListener {
+class FavouritesCategoryEditActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<FavouritesCategoryEditViewModel>()
 
@@ -37,11 +40,12 @@ class FavouritesCategoryEditActivity :
 	private val isTrackerEnabled = mutableStateOf(true)
 	private val isShelfEnabled = mutableStateOf(true)
 	private val error = mutableStateOf<String?>(null)
-	private val bottomInset = mutableIntStateOf(0)
+	private val isEditMode = mutableStateOf(false)
 
 	private var isSeeded = false
 	private var baseline = FormState()
 
+	@OptIn(ExperimentalMaterial3Api::class)
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		if (savedInstanceState == null) {
@@ -49,67 +53,78 @@ class FavouritesCategoryEditActivity :
 			enabledSortChips.value = initialChips
 			baseline = baseline.copy(enabledSortChips = initialChips)
 		}
-		setContentView(ActivityCategoryEditBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
-		viewBinding.buttonDone.setOnClickListener(this)
-		viewBinding.composeView.setViewCompositionStrategy(
-			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
-		)
-		viewBinding.composeView.setContent {
-			KurohaTheme {
-				val density = LocalDensity.current
-				val isLoading by viewModel.isLoading.collectAsState()
-				val isTrackerSectionVisible by viewModel.isTrackerEnabled.collectAsState()
-
-				FavouritesCategoryEditScreen(
-					name = name.value,
-					onNameChange = {
-						name.value = it
-						updateDoneButton()
-					},
-					enabledSortChips = enabledSortChips.value,
-					onToggleSortChip = { chipName ->
-						val next = enabledSortChips.value.toMutableSet()
-						if (!next.add(chipName)) {
-							next.remove(chipName)
-						}
-						enabledSortChips.value = next
-						updateDoneButton()
-					},
-					isTrackerSectionVisible = isTrackerSectionVisible,
-					isTrackerEnabled = isTrackerEnabled.value,
-					onTrackerChange = {
-						isTrackerEnabled.value = it
-						updateDoneButton()
-					},
-					isShelfEnabled = isShelfEnabled.value,
-					onShelfChange = {
-						isShelfEnabled.value = it
-						updateDoneButton()
-					},
-					error = error.value,
-					enabled = !isLoading,
-					bottomInset = with(density) { bottomInset.intValue.toDp() },
-				)
-			}
-		}
-
 		viewModel.onSaved.observeEvent(this) { finishAfterTransition() }
 		viewModel.category.observe(this, ::onCategoryChanged)
-		viewModel.isLoading.observe(this) { updateDoneButton() }
 		viewModel.onError.observeEvent(this) { e ->
 			error.value = e.getDisplayMessage(resources)
 		}
-	}
 
-	override fun onApplyWindowInsets(
-		v: View,
-		insets: WindowInsetsCompat
-	): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.root.setPadding(barsInsets.left, barsInsets.top, barsInsets.right, 0)
-		bottomInset.intValue = barsInsets.bottom
-		return insets.consumeAllSystemBarsInsets()
+		setComposeContent {
+			val isLoading by viewModel.isLoading.collectAsState()
+			val isTrackerSectionVisible by viewModel.isTrackerEnabled.collectAsState()
+			val canSave = name.value.isNotBlank() && !isLoading && currentFormState() != baseline
+
+			Scaffold(
+				topBar = {
+					TopAppBar(
+						title = {
+							Text(stringResource(if (isEditMode.value) R.string.edit_category else R.string.create_category))
+						},
+						navigationIcon = {
+							IconButton(onClick = { finishAfterTransition() }) {
+								Icon(
+									painter = painterResource(R.drawable.ic_close),
+									contentDescription = stringResource(R.string.close),
+								)
+							}
+						},
+						actions = {
+							TextButton(
+								enabled = canSave,
+								onClick = {
+									viewModel.save(
+										title = name.value.trim(),
+										sortOrder = sortOrder.value,
+										isTrackerEnabled = isTrackerEnabled.value,
+										isVisibleOnShelf = isShelfEnabled.value,
+										enabledSortChips = enabledSortChips.value,
+									)
+								},
+							) {
+								Text(stringResource(R.string.save))
+							}
+						},
+					)
+				},
+			) { padding ->
+				Box(
+					modifier = Modifier
+						.fillMaxSize()
+						.padding(padding),
+				) {
+					FavouritesCategoryEditScreen(
+						name = name.value,
+						onNameChange = { name.value = it },
+						enabledSortChips = enabledSortChips.value,
+						onToggleSortChip = { chipName ->
+							val next = enabledSortChips.value.toMutableSet()
+							if (!next.add(chipName)) {
+								next.remove(chipName)
+							}
+							enabledSortChips.value = next
+						},
+						isTrackerSectionVisible = isTrackerSectionVisible,
+						isTrackerEnabled = isTrackerEnabled.value,
+						onTrackerChange = { isTrackerEnabled.value = it },
+						isShelfEnabled = isShelfEnabled.value,
+						onShelfChange = { isShelfEnabled.value = it },
+						error = error.value,
+						enabled = !isLoading,
+						bottomInset = 0.dp,
+					)
+				}
+			}
+		}
 	}
 
 	override fun onSaveInstanceState(outState: Bundle) {
@@ -129,23 +144,10 @@ class FavouritesCategoryEditActivity :
 		isTrackerEnabled.value = savedInstanceState.getBoolean(KEY_TRACKER, true)
 		isShelfEnabled.value = savedInstanceState.getBoolean(KEY_SHELF, true)
 		isSeeded = true
-		updateDoneButton()
-	}
-
-	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.button_done -> viewModel.save(
-				title = name.value.trim(),
-				sortOrder = sortOrder.value,
-				isTrackerEnabled = isTrackerEnabled.value,
-				isVisibleOnShelf = isShelfEnabled.value,
-				enabledSortChips = enabledSortChips.value,
-			)
-		}
 	}
 
 	private fun onCategoryChanged(category: FavouriteCategory?) {
-		setTitle(if (category == null) R.string.create_category else R.string.edit_category)
+		isEditMode.value = category != null
 		if (category == null) {
 			return
 		}
@@ -164,7 +166,6 @@ class FavouritesCategoryEditActivity :
 			isShelfEnabled.value = baseline.isShelfEnabled
 			enabledSortChips.value = baseline.enabledSortChips
 		}
-		updateDoneButton()
 	}
 
 	private fun currentFormState() = FormState(
@@ -175,12 +176,6 @@ class FavouritesCategoryEditActivity :
 		enabledSortChips = enabledSortChips.value,
 	)
 
-	private fun updateDoneButton() {
-		viewBinding.buttonDone.isEnabled = name.value.isNotBlank() &&
-			!viewModel.isLoading.value &&
-			currentFormState() != baseline
-	}
-
 	private data class FormState(
 		val name: String = "",
 		val sortOrder: ListSortOrder = ListSortOrder.NEWEST,
@@ -190,7 +185,6 @@ class FavouritesCategoryEditActivity :
 	)
 
 	companion object {
-
 		const val NO_ID = -1L
 		private const val KEY_SORT_ORDER = "sort"
 		private const val KEY_NAME = "name"

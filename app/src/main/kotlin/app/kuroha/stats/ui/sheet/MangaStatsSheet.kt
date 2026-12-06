@@ -15,21 +15,21 @@ import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.core.nav.router
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.consume
-import app.kuroha.databinding.SheetStatsMangaBinding
+import app.kuroha.databinding.SheetListModeBinding
 import app.kuroha.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
-class MangaStatsSheet : BaseAdaptiveSheet<SheetStatsMangaBinding>() {
+class MangaStatsSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	private val viewModel: MangaStatsViewModel by viewModels()
 
 	private val bottomInset = mutableIntStateOf(0)
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetStatsMangaBinding {
-		return SheetStatsMangaBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
+		return SheetListModeBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetStatsMangaBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		binding.composeView.setViewCompositionStrategy(
 			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,

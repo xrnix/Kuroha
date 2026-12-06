@@ -55,14 +55,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.viewinterop.AndroidView
-import android.view.LayoutInflater
-import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.RecyclerView
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.databinding.ItemRecommendationBinding
-import app.kuroha.explore.ui.adapter.setUpMangaCarousel
-import app.kuroha.list.ui.model.ListModel
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import app.kuroha.core.util.ext.mangaSourceExtra
 import android.graphics.Typeface
 import android.text.Spanned
 import android.text.style.StrikethroughSpan
@@ -550,28 +549,40 @@ internal fun RelatedSection(
 	onItemClick: (Manga) -> Unit,
 ) {
 	SectionHeader(title = stringResource(R.string.related_manga), action = stringResource(R.string.show_all), accent = accent, onAction = onMore)
-	val currentOnItemClick by rememberUpdatedState(onItemClick)
-	// Explore's list clips the carousel 8dp inside the screen, and tiles stop 4dp short of that
-	// clip: the 8dp inset here gives the same 12dp edge gap. The first tile still sits on the page's
-	// content edge: inset + side padding + the tile's own 2dp margin.
-	val sidePadding = with(LocalDensity.current) { (SCREEN_PADDING - RELATED_EDGE_INSET - 2.dp).roundToPx() }
-	// Explore's suggestions carousel itself, so both look and scroll exactly the same.
-	AndroidView(
-		factory = { context ->
-			val binding = ItemRecommendationBinding.inflate(LayoutInflater.from(context))
-			binding.recyclerView.updatePadding(left = sidePadding, right = sidePadding)
-			binding.recyclerView.setUpMangaCarousel { manga, _ -> currentOnItemClick(manga) }
-			binding.root
-		},
-		update = { root ->
-			@Suppress("UNCHECKED_CAST")
-			(root.findViewById<RecyclerView>(R.id.recyclerView).adapter as BaseListAdapter<ListModel>).items = items
-		},
-		modifier = Modifier
-			.fillMaxWidth()
-			.padding(horizontal = RELATED_EDGE_INSET)
-			.height(244.dp),
-	)
+	val ctx = LocalContext.current
+	LazyRow(
+		contentPadding = PaddingValues(horizontal = SCREEN_PADDING),
+		horizontalArrangement = Arrangement.spacedBy(10.dp),
+		modifier = Modifier.fillMaxWidth(),
+	) {
+		items(items, key = { it.id }) { model ->
+			Column(
+				modifier = Modifier
+					.width(108.dp)
+					.clickable { onItemClick(model.manga) },
+			) {
+				AsyncImage(
+					model = ImageRequest.Builder(ctx)
+						.data(model.coverUrl)
+						.mangaSourceExtra(model.manga.source)
+						.build(),
+					contentDescription = null,
+					contentScale = ContentScale.Crop,
+					modifier = Modifier
+						.fillMaxWidth()
+						.aspectRatio(2f / 3f)
+						.clip(RoundedCornerShape(12.dp)),
+				)
+				Spacer(modifier = Modifier.height(6.dp))
+				Text(
+					text = model.title,
+					style = MaterialTheme.typography.bodySmall,
+					maxLines = 2,
+					overflow = TextOverflow.Ellipsis,
+				)
+			}
+		}
+	}
 }
 
 private val RELATED_EDGE_INSET = 8.dp

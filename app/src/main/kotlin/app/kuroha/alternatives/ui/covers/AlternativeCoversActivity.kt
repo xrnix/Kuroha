@@ -1,111 +1,80 @@
 package app.kuroha.alternatives.ui.covers
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.viewModels
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
-import androidx.core.view.updatePadding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
+import app.kuroha.core.model.getTitle
 import app.kuroha.core.model.parcelable.ParcelableManga
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.model.getTitle
-import app.kuroha.core.ui.BaseListAdapter
-import app.kuroha.core.ui.list.OnListItemClickListener
-import app.kuroha.core.util.ext.consumeAll
-import app.kuroha.core.util.ext.observe
-import app.kuroha.databinding.ActivityAlternativeCoversBinding
-import app.kuroha.list.ui.adapter.ListItemType
-import app.kuroha.list.ui.model.ListModel
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.util.ext.mangaSourceExtra
 import org.koitharu.kotatsu.parsers.model.Manga
 
-/**
- * Covers for the same title from other sources, to be compared against the current one and picked.
- *
- * A full screen rather than a sheet: this searches every enabled source, so it needs room for a grid
- * and for an honest progress readout while it works.
- */
 @AndroidEntryPoint
-class AlternativeCoversActivity :
-	BaseActivity<ActivityAlternativeCoversBinding>(),
-	OnListItemClickListener<AlternativeCoverModel> {
+class AlternativeCoversActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<AlternativeCoversViewModel>()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityAlternativeCoversBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
-		title = getString(R.string.alternative_covers)
-
-		val adapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.MANGA_GRID, alternativeCoverAD(this))
-		viewBinding.recyclerView.adapter = adapter
-		viewBinding.buttonApply.setOnClickListener { applySelection() }
-
-		viewModel.covers.observe(this) { covers ->
-			adapter.items = covers
-			updateEmptyState()
+		setComposeContent {
+			AlternativeCoversScreen(
+				viewModel = viewModel,
+				onClose = { finish() },
+				onApply = ::applySelection,
+			)
 		}
-		viewModel.selectedUrl.observe(this) { url ->
-			val selected = viewModel.covers.value.firstOrNull { it.coverUrl == url }
-			viewBinding.imageViewPreview.setImageAsync(url, selected?.manga ?: viewModel.manga)
-			viewBinding.textViewStatus.text = when {
-				selected == null -> null
-				selected.isCurrent -> getString(R.string.current_cover)
-				else -> selected.source.getTitle(this)
-			}
-			// Re-picking the cover already in use would be a no-op write.
-			viewBinding.buttonApply.isEnabled = selected != null && !selected.isCurrent
-		}
-		viewModel.progress.observe(this) { (completed, total) ->
-			viewBinding.progress.max = total.coerceAtLeast(1)
-			viewBinding.progress.setProgressCompat(completed, true)
-			supportActionBar?.subtitle = if (total > 0) {
-				getString(R.string.alternative_covers_progress, completed, total)
-			} else {
-				null
-			}
-		}
-		viewModel.isRunning.observe(this) { isRunning ->
-			viewBinding.progress.isVisible = isRunning
-			if (!isRunning) {
-				supportActionBar?.subtitle = null
-			}
-			updateEmptyState()
-		}
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		val barsInsets = insets.getInsets(typeMask)
-		viewBinding.root.updatePadding(left = barsInsets.left, top = barsInsets.top, right = barsInsets.right)
-		viewBinding.root.updatePadding(bottom = barsInsets.bottom)
-		return insets.consumeAll(typeMask)
-	}
-
-	private fun updateEmptyState() {
-		// Count only alternatives: the current cover leads the list, but is absent entirely when the
-		// manga has no cover of its own, so a size check would misreport one found cover as none.
-		val showEmpty = viewModel.covers.value.none { !it.isCurrent } && !viewModel.isRunning.value
-		viewBinding.textViewEmpty.isVisible = showEmpty
-		viewBinding.recyclerView.isVisible = !showEmpty
-	}
-
-	/** Tapping the carousel only previews; applying is a deliberate second step. */
-	override fun onItemClick(item: AlternativeCoverModel, view: View) {
-		viewModel.select(item.coverUrl)
 	}
 
 	private fun applySelection() {
 		val url = viewModel.selectedUrl.value ?: return
-		// Whatever is still in flight is no longer worth fetching.
 		viewModel.cancelSearch()
 		setResult(RESULT_OK, Intent().putExtra(EXTRA_COVER_URL, url))
 		finish()
@@ -125,7 +94,171 @@ class AlternativeCoversActivity :
 	}
 
 	private companion object {
-
 		const val EXTRA_COVER_URL = "cover_url"
+	}
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlternativeCoversScreen(
+	viewModel: AlternativeCoversViewModel,
+	onClose: () -> Unit,
+	onApply: () -> Unit,
+) {
+	val context = LocalContext.current
+	val covers by viewModel.covers.collectAsState()
+	val selectedUrl by viewModel.selectedUrl.collectAsState()
+	val progress by viewModel.progress.collectAsState()
+	val isRunning by viewModel.isRunning.collectAsState()
+
+	val selected = covers.firstOrNull { it.coverUrl == selectedUrl }
+	val showEmpty = covers.none { !it.isCurrent } && !isRunning
+	val (completed, total) = progress
+
+	Scaffold(
+		topBar = {
+			TopAppBar(
+				title = {
+					Column {
+						Text(
+							text = stringResource(R.string.alternative_covers),
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+						)
+						if (isRunning && total > 0) {
+							Text(
+								text = stringResource(R.string.alternative_covers_progress, completed, total),
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+						}
+					}
+				},
+				navigationIcon = {
+					IconButton(onClick = onClose) {
+						Icon(
+							painter = painterResource(R.drawable.ic_close),
+							contentDescription = stringResource(R.string.close),
+						)
+					}
+				},
+			)
+		},
+	) { padding ->
+		Column(
+			modifier = Modifier
+				.fillMaxSize()
+				.padding(padding)
+				.navigationBarsPadding(),
+		) {
+			if (isRunning) {
+				if (total > 0) {
+					LinearProgressIndicator(
+						progress = { (completed.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f) },
+						modifier = Modifier.fillMaxWidth(),
+					)
+				} else {
+					LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+				}
+			}
+
+			Box(
+				modifier = Modifier
+					.fillMaxWidth()
+					.weight(1f)
+					.background(MaterialTheme.colorScheme.surfaceContainer)
+					.padding(16.dp),
+				contentAlignment = Alignment.Center,
+			) {
+				if (selectedUrl != null) {
+					val previewSource = selected?.source ?: viewModel.manga.source
+					AsyncImage(
+						model = ImageRequest.Builder(context)
+							.data(selectedUrl)
+							.mangaSourceExtra(previewSource)
+							.build(),
+						contentDescription = null,
+						contentScale = ContentScale.Fit,
+						modifier = Modifier
+							.fillMaxSize()
+							.clip(RoundedCornerShape(16.dp)),
+					)
+				}
+			}
+
+			val statusText = when {
+				selected == null -> ""
+				selected.isCurrent -> stringResource(R.string.current_cover)
+				else -> selected.source.getTitle(context)
+			}
+			Text(
+				text = statusText,
+				style = MaterialTheme.typography.bodyMedium,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+				textAlign = TextAlign.Center,
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = 16.dp, vertical = 8.dp),
+			)
+
+			if (showEmpty) {
+				Text(
+					text = stringResource(R.string.no_alternative_covers),
+					style = MaterialTheme.typography.bodyMedium,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+					textAlign = TextAlign.Center,
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(16.dp),
+				)
+			} else {
+				LazyRow(
+					contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+					horizontalArrangement = Arrangement.spacedBy(10.dp),
+					modifier = Modifier.fillMaxWidth(),
+				) {
+					items(covers, key = { it.coverUrl }) { item ->
+						Surface(
+							shape = RoundedCornerShape(12.dp),
+							border = if (item.isSelected) {
+								BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+							} else {
+								BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+							},
+							modifier = Modifier
+								.width(76.dp)
+								.aspectRatio(2f / 3f)
+								.clickable { viewModel.select(item.coverUrl) },
+						) {
+							AsyncImage(
+								model = ImageRequest.Builder(context)
+									.data(item.coverUrl)
+									.mangaSourceExtra(item.source)
+									.build(),
+								contentDescription = null,
+								contentScale = ContentScale.Crop,
+								modifier = Modifier.fillMaxSize(),
+							)
+						}
+					}
+				}
+			}
+
+			Spacer(modifier = Modifier.height(8.dp))
+
+			Button(
+				onClick = onApply,
+				enabled = selected != null && !selected.isCurrent,
+				shape = RoundedCornerShape(50),
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = 16.dp, vertical = 12.dp)
+					.height(52.dp),
+			) {
+				Text(text = stringResource(R.string.use_this_cover))
+			}
+		}
 	}
 }

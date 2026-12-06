@@ -1,233 +1,403 @@
 package app.kuroha.favourites.ui.categories
 
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup.MarginLayoutParams
 import androidx.activity.viewModels
-import androidx.appcompat.view.ActionMode
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.RecyclerView
-import coil3.ImageLoader
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
 import app.kuroha.core.model.FavouriteCategory
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.ui.list.ListSelectionController
-import app.kuroha.core.util.ext.consumeAllSystemBarsInsets
-import app.kuroha.core.util.ext.end
-import app.kuroha.core.util.ext.observe
-import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.systemBarsInsets
-import app.kuroha.databinding.ActivityCategoriesBinding
-import app.kuroha.favourites.ui.categories.adapter.CategoriesAdapter
-import app.kuroha.list.ui.adapter.ListStateHolderListener
-import app.kuroha.list.ui.adapter.TypedListSpacingDecoration
-import app.kuroha.list.ui.model.ListModel
-import javax.inject.Inject
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.util.ext.getDisplayMessage
+import app.kuroha.favourites.ui.categories.adapter.AllCategoriesListModel
+import app.kuroha.favourites.ui.categories.adapter.CategoryListModel
+import app.kuroha.favourites.ui.container.FavouritesContainerViewModel
+import app.kuroha.list.ui.model.LoadingState
 
 @AndroidEntryPoint
-class FavouriteCategoriesActivity :
-	BaseActivity<ActivityCategoriesBinding>(),
-	FavouriteCategoriesListListener,
-	View.OnClickListener,
-	ListStateHolderListener {
-
-	@Inject
-	lateinit var coil: ImageLoader
+class FavouriteCategoriesActivity : BaseComposeActivity() {
 
 	private val viewModel by viewModels<FavouritesCategoriesViewModel>()
 
-	private lateinit var adapter: CategoriesAdapter
-	private lateinit var selectionController: ListSelectionController
-	private lateinit var reorderHelper: ItemTouchHelper
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityCategoriesBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
-		adapter = CategoriesAdapter(this, this)
-		selectionController = ListSelectionController(
-			appCompatDelegate = delegate,
-			decoration = CategoriesSelectionDecoration(this),
-			registryOwner = this,
-			callback = CategoriesSelectionCallback(viewBinding.recyclerView, viewModel),
+		setComposeContent {
+			FavouriteCategoriesScreen(
+				viewModel = viewModel,
+				onBack = { finish() },
+				onCreateCategory = { router.openFavoriteCategoryCreate() },
+				onOpenCategory = { category -> router.openFavorites(category) },
+				onEditCategory = { category -> router.openFavoriteCategoryEdit(category.id) },
+				onOpenSpecial = { id ->
+					when (id) {
+						FavouritesContainerViewModel.ID_BOOKMARKS ->
+							router.openBookmarks()
+
+						FavouritesContainerViewModel.ID_LOCAL ->
+							router.openFavorites(id, getString(R.string.on_device))
+
+						FavouritesContainerViewModel.ID_TRACKING ->
+							router.openFavorites(id, getString(R.string.tracking))
+
+						else ->
+							router.openFavorites(0L, getString(R.string.all_favourites))
+					}
+				},
+			)
+		}
+	}
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun FavouriteCategoriesScreen(
+	viewModel: FavouritesCategoriesViewModel,
+	onBack: () -> Unit,
+	onCreateCategory: () -> Unit,
+	onOpenCategory: (FavouriteCategory) -> Unit,
+	onEditCategory: (FavouriteCategory) -> Unit,
+	onOpenSpecial: (Long) -> Unit,
+) {
+	val context = LocalContext.current
+	val content by viewModel.content.collectAsState()
+	val snackbarHostState = remember { SnackbarHostState() }
+	var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+	var showDeleteConfirm by remember { mutableStateOf(false) }
+
+	LaunchedEffect(viewModel) {
+		viewModel.onError.collect { event ->
+			val error = event.consume() ?: return@collect
+			snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString())
+		}
+	}
+
+	if (showDeleteConfirm) {
+		AlertDialog(
+			onDismissRequest = { showDeleteConfirm = false },
+			title = { Text(text = stringResource(R.string.remove_category)) },
+			text = { Text(text = stringResource(R.string.categories_delete_confirm)) },
+			confirmButton = {
+				Button(
+					onClick = {
+						viewModel.deleteCategories(selectedIds)
+						selectedIds = emptySet()
+						showDeleteConfirm = false
+					},
+					shape = RoundedCornerShape(50),
+				) {
+					Text(text = stringResource(R.string.remove))
+				}
+			},
+			dismissButton = {
+				TextButton(onClick = { showDeleteConfirm = false }) {
+					Text(text = stringResource(android.R.string.cancel))
+				}
+			},
 		)
-		selectionController.attachToRecyclerView(viewBinding.recyclerView)
-		viewBinding.recyclerView.setHasFixedSize(true)
-		viewBinding.recyclerView.adapter = adapter
-		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, false))
-		viewBinding.fabAdd.setOnClickListener(this)
-
-		reorderHelper = ItemTouchHelper(ReorderHelperCallback()).apply {
-			attachToRecyclerView(viewBinding.recyclerView)
-		}
-
-		viewModel.content.observe(this, ::onCategoriesChanged)
-		viewModel.onError.observeEvent(this, SnackbarErrorObserver(viewBinding.recyclerView, null))
 	}
 
-	override fun onApplyWindowInsets(
-		v: View,
-		insets: WindowInsetsCompat
-	): WindowInsetsCompat {
-		val barsInsets = insets.systemBarsInsets
-		viewBinding.recyclerView.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
-		)
-		viewBinding.appbar.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			top = barsInsets.top,
-		)
-		viewBinding.fabAdd.updateLayoutParams<MarginLayoutParams> {
-			marginEnd = topMargin + barsInsets.end(v)
-			bottomMargin = topMargin + barsInsets.bottom
-		}
-		return insets.consumeAllSystemBarsInsets()
-	}
+	val customCategories = remember(content) { content.filterIsInstance<CategoryListModel>() }
 
-	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.fab_add -> router.openFavoriteCategoryCreate()
-		}
-	}
-
-	override fun onItemClick(item: FavouriteCategory?, view: View) {
-		if (item == null) {
-			if (selectionController.count == 0) {
-				router.openFavorites()
-			}
-			return
-		}
-		if (selectionController.onItemClick(item.id)) {
-			return
-		}
-		router.openFavorites(item)
-	}
-
-	override fun onEditClick(item: FavouriteCategory, view: View) {
-		if (selectionController.onItemClick(item.id)) {
-			return
-		}
-		router.openFavoriteCategoryEdit(item.id)
-	}
-
-	override fun onItemLongClick(item: FavouriteCategory?, view: View): Boolean {
-		return item != null && selectionController.onItemLongClick(view, item.id)
-	}
-
-	override fun onItemContextClick(item: FavouriteCategory?, view: View): Boolean {
-		return item != null && selectionController.onItemContextClick(view, item.id)
-	}
-
-	override fun onSupportActionModeStarted(mode: ActionMode) {
-		super.onSupportActionModeStarted(mode)
-		viewBinding.fabAdd.hide()
-		viewModel.setActionsEnabled(false)
-	}
-
-	override fun onSupportActionModeFinished(mode: ActionMode) {
-		super.onSupportActionModeFinished(mode)
-		viewBinding.fabAdd.show()
-		viewModel.setActionsEnabled(true)
-	}
-
-	override fun onShowAllClick(id: Long, isChecked: Boolean) {
-		viewModel.setSpecialCategoryVisible(id, isChecked)
-	}
-
-	override fun onSpecialItemClick(id: Long, view: View) {
-		if (selectionController.count > 0) {
-			return
-		}
-		when (id) {
-			app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS ->
-				router.openBookmarks()
-
-			app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL ->
-				router.openFavorites(id, getString(R.string.on_device))
-
-			app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING ->
-				router.openFavorites(id, getString(R.string.tracking))
-
-			else ->
-				router.openFavorites(0L, getString(R.string.all_favourites))
-		}
-	}
-
-	override fun onSpecialEditClick(id: Long, view: View) = Unit
-
-	override fun onSpecialItemLongClick(id: Long, view: View): Boolean = false
-
-	override fun onDragHandleTouch(holder: RecyclerView.ViewHolder): Boolean {
-		reorderHelper.startDrag(holder)
-		return true
-	}
-
-	override fun onRetryClick(error: Throwable) = Unit
-
-	override fun onEmptyActionClick() = Unit
-
-	private suspend fun onCategoriesChanged(categories: List<ListModel>) {
-		adapter.emit(categories)
-		invalidateOptionsMenu()
-	}
-
-	private inner class ReorderHelperCallback : ItemTouchHelper.SimpleCallback(
-		ItemTouchHelper.DOWN or ItemTouchHelper.UP,
-		0,
-	) {
-
-		override fun getDragDirs(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
-			return if (actionModeDelegate.isActionModeStarted) {
-				0
+	Scaffold(
+		topBar = {
+			if (selectedIds.isNotEmpty()) {
+				TopAppBar(
+					title = { Text(text = selectedIds.size.toString()) },
+					navigationIcon = {
+						IconButton(onClick = { selectedIds = emptySet() }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_close),
+								contentDescription = stringResource(R.string.close),
+							)
+						}
+					},
+					actions = {
+						IconButton(onClick = {
+							viewModel.setIsVisible(selectedIds, true)
+							selectedIds = emptySet()
+						}) {
+							Icon(
+								painter = painterResource(R.drawable.ic_visibility),
+								contentDescription = stringResource(R.string.show),
+							)
+						}
+						IconButton(onClick = {
+							viewModel.setIsVisible(selectedIds, false)
+							selectedIds = emptySet()
+						}) {
+							Icon(
+								painter = painterResource(R.drawable.ic_visibility_off),
+								contentDescription = stringResource(R.string.hide),
+							)
+						}
+						IconButton(onClick = { showDeleteConfirm = true }) {
+							Icon(
+								painter = painterResource(R.drawable.ic_delete),
+								contentDescription = stringResource(R.string.remove),
+							)
+						}
+					},
+				)
 			} else {
-				super.getDragDirs(recyclerView, viewHolder)
+				TopAppBar(
+					title = { Text(text = stringResource(R.string.favourites_categories)) },
+					navigationIcon = {
+						IconButton(onClick = onBack) {
+							Icon(
+								painter = painterResource(R.drawable.ic_arrow_back),
+								contentDescription = null,
+							)
+						}
+					},
+				)
 			}
-		}
-
-		override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
-
-		override fun onMove(
-			recyclerView: RecyclerView,
-			viewHolder: RecyclerView.ViewHolder,
-			target: RecyclerView.ViewHolder,
-		): Boolean {
-			if (viewHolder.itemViewType != target.itemViewType) {
-				return false
+		},
+		floatingActionButton = {
+			if (selectedIds.isEmpty()) {
+				FloatingActionButton(onClick = onCreateCategory) {
+					Icon(
+						painter = painterResource(R.drawable.ic_add),
+						contentDescription = stringResource(R.string.add),
+					)
+				}
 			}
-			val fromPos = viewHolder.bindingAdapterPosition
-			val toPos = target.bindingAdapterPosition
-			if (fromPos == toPos || fromPos == RecyclerView.NO_POSITION || toPos == RecyclerView.NO_POSITION) {
-				return false
+		},
+		snackbarHost = { SnackbarHost(snackbarHostState) },
+	) { padding ->
+		if (content.singleOrNull() is LoadingState) {
+			Box(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding),
+				contentAlignment = Alignment.Center,
+			) {
+				CircularProgressIndicator()
 			}
-			adapter.reorderItems(fromPos, toPos)
-			return true
-		}
+		} else {
+			LazyColumn(
+				contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+				verticalArrangement = Arrangement.spacedBy(8.dp),
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(padding),
+			) {
+				itemsIndexed(content, key = { _, item ->
+					when (item) {
+						is AllCategoriesListModel -> "special_${item.id}"
+						is CategoryListModel -> "cat_${item.category.id}"
+						else -> item.hashCode()
+					}
+				}) { _, item ->
+					when (item) {
+						is AllCategoriesListModel -> {
+							Surface(
+								shape = RoundedCornerShape(16.dp),
+								color = MaterialTheme.colorScheme.surfaceContainerLow,
+								modifier = Modifier
+									.fillMaxWidth()
+									.combinedClickable(
+										onClick = {
+											if (selectedIds.isEmpty()) {
+												onOpenSpecial(item.id)
+											}
+										},
+									),
+							) {
+								Row(
+									modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+									verticalAlignment = Alignment.CenterVertically,
+								) {
+									Column(modifier = Modifier.weight(1f)) {
+										Text(
+											text = stringResource(item.titleResId),
+											style = MaterialTheme.typography.bodyLarge,
+											fontWeight = FontWeight.Medium,
+										)
+										if (item.mangaCount > 0) {
+											Text(
+												text = pluralStringResource(R.plurals.items, item.mangaCount, item.mangaCount),
+												style = MaterialTheme.typography.bodySmall,
+												color = MaterialTheme.colorScheme.onSurfaceVariant,
+											)
+										}
+									}
+									Switch(
+										checked = item.isVisible,
+										onCheckedChange = { checked ->
+											viewModel.setSpecialCategoryVisible(item.id, checked)
+										},
+									)
+								}
+							}
+						}
 
-		override fun canDropOver(
-			recyclerView: RecyclerView,
-			current: RecyclerView.ViewHolder,
-			target: RecyclerView.ViewHolder,
-		): Boolean = current.itemViewType == target.itemViewType
+						is CategoryListModel -> {
+							val cat = item.category
+							val isSelected = cat.id in selectedIds
+							val customIdx = customCategories.indexOfFirst { it.category.id == cat.id }
 
-		override fun isLongPressDragEnabled(): Boolean = false
-
-		override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
-			super.onSelectedChanged(viewHolder, actionState)
-			viewBinding.recyclerView.isNestedScrollingEnabled = actionState == ItemTouchHelper.ACTION_STATE_IDLE
-		}
-
-		override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
-			super.clearView(recyclerView, viewHolder)
-			viewModel.saveOrder(adapter.items ?: return)
+							Surface(
+								shape = RoundedCornerShape(16.dp),
+								color = if (isSelected) {
+									MaterialTheme.colorScheme.secondaryContainer
+								} else {
+									MaterialTheme.colorScheme.surfaceContainerLow
+								},
+								border = if (isSelected) {
+									BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+								} else {
+									null
+								},
+								modifier = Modifier
+									.fillMaxWidth()
+									.combinedClickable(
+										onClick = {
+											if (selectedIds.isNotEmpty()) {
+												selectedIds = if (isSelected) selectedIds - cat.id else selectedIds + cat.id
+											} else {
+												onOpenCategory(cat)
+											}
+										},
+										onLongClick = {
+											selectedIds = if (isSelected) selectedIds - cat.id else selectedIds + cat.id
+										},
+									),
+							) {
+								Row(
+									modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+									verticalAlignment = Alignment.CenterVertically,
+								) {
+									val coverUrl = item.covers.firstOrNull()?.url
+									if (!coverUrl.isNullOrEmpty()) {
+										AsyncImage(
+											model = coverUrl,
+											contentDescription = null,
+											contentScale = ContentScale.Crop,
+											modifier = Modifier
+												.width(38.dp)
+												.aspectRatio(2f / 3f)
+												.clip(RoundedCornerShape(8.dp)),
+										)
+										Spacer(modifier = Modifier.width(12.dp))
+									}
+									Column(modifier = Modifier.weight(1f)) {
+										Text(
+											text = cat.title,
+											style = MaterialTheme.typography.bodyLarge,
+											fontWeight = FontWeight.Medium,
+											maxLines = 1,
+											overflow = TextOverflow.Ellipsis,
+										)
+										Text(
+											text = pluralStringResource(R.plurals.items, item.mangaCount, item.mangaCount),
+											style = MaterialTheme.typography.bodySmall,
+											color = MaterialTheme.colorScheme.onSurfaceVariant,
+										)
+									}
+									if (selectedIds.isEmpty()) {
+										if (customCategories.size > 1 && customIdx >= 0) {
+											IconButton(
+												onClick = {
+													val reordered = customCategories.toMutableList()
+													val moved = reordered.removeAt(customIdx)
+													reordered.add(customIdx - 1, moved)
+													viewModel.saveOrder(reordered)
+												},
+												enabled = customIdx > 0,
+												modifier = Modifier.size(34.dp),
+											) {
+												Icon(
+													painter = painterResource(R.drawable.ic_arrow_up),
+													contentDescription = null,
+													modifier = Modifier.size(18.dp),
+												)
+											}
+											IconButton(
+												onClick = {
+													val reordered = customCategories.toMutableList()
+													val moved = reordered.removeAt(customIdx)
+													reordered.add(customIdx + 1, moved)
+													viewModel.saveOrder(reordered)
+												},
+												enabled = customIdx < customCategories.lastIndex,
+												modifier = Modifier.size(34.dp),
+											) {
+												Icon(
+													painter = painterResource(R.drawable.ic_arrow_down),
+													contentDescription = null,
+													modifier = Modifier.size(18.dp),
+												)
+											}
+										}
+										IconButton(
+											onClick = { onEditCategory(cat) },
+											modifier = Modifier.size(36.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_edit),
+												contentDescription = stringResource(R.string.edit),
+												modifier = Modifier.size(18.dp),
+											)
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 }
