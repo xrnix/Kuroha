@@ -65,7 +65,7 @@
 			android:summary="@string/webtoon_zoom_summary"
 			android:title="@string/webtoon_zoom" />
 
-		<org.koitharu.kotatsu.settings.utils.SliderPreference
+		<app.kuroha.settings.utils.SliderPreference
 			android:dependency="webtoon_zoom"
 			android:icon="@drawable/ic_size_large"
 			android:key="webtoon_zoom_out"
@@ -216,7 +216,7 @@
 			android:title="@string/reader_multitask" />
 
 		<PreferenceScreen
-			android:fragment="org.koitharu.kotatsu.settings.EInkSettingsFragment"
+			android:fragment="app.kuroha.settings.EInkSettingsFragment"
 			android:icon="@drawable/ic_flash"
 			android:key="eink"
 			android:title="@string/e_ink" />

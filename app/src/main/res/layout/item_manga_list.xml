@@ -8,7 +8,7 @@
 	android:background="@drawable/list_selector"
 	android:clipChildren="false">
 
-	<org.koitharu.kotatsu.image.ui.CoverImageView
+	<app.kuroha.image.ui.CoverImageView
 		android:id="@+id/imageView_cover"
 		android:layout_width="48dp"
 		android:layout_height="48dp"
@@ -76,7 +76,7 @@
 		tools:ignore="ContentDescription"
 		tools:visibility="visible" />
 
-	<org.koitharu.kotatsu.core.ui.widgets.BadgeView
+	<app.kuroha.core.ui.widgets.BadgeView
 		android:id="@+id/badge"
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"

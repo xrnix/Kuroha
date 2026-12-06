@@ -16,12 +16,12 @@
 -dontwarn com.google.j2objc.annotations.**
 -dontwarn coil3.PlatformContext
 
--keep class org.koitharu.kotatsu.settings.NotificationSettingsLegacyFragment
--keep class org.koitharu.kotatsu.settings.about.changelog.ChangelogFragment
+-keep class app.kuroha.settings.NotificationSettingsLegacyFragment
+-keep class app.kuroha.settings.about.changelog.ChangelogFragment
 
--keep class org.koitharu.kotatsu.core.exceptions.* { *; }
--keep class org.koitharu.kotatsu.core.prefs.ScreenshotsPolicy { *; }
--keep class org.koitharu.kotatsu.backups.ui.periodical.PeriodicalBackupSettingsFragment { *; }
+-keep class app.kuroha.core.exceptions.* { *; }
+-keep class app.kuroha.core.prefs.ScreenshotsPolicy { *; }
+-keep class app.kuroha.backups.ui.periodical.PeriodicalBackupSettingsFragment { *; }
 -keep class org.jsoup.parser.Tag
 -keep class org.jsoup.internal.StringUtil
 
@@ -35,7 +35,7 @@
 -keep class uy.kohesive.injekt.** { *; }
 -keep class * extends uy.kohesive.injekt.api.TypeReference { *; }
 -keep class * extends uy.kohesive.injekt.api.FullTypeReference { *; }
--keep class org.koitharu.kotatsu.mihon.compat.** { *; }
+-keep class app.kuroha.mihon.compat.** { *; }
 -keep class eu.kanade.tachiyomi.** { *; }
 -keep class rx.** { *; }
 -keep class okhttp3.** { *; }

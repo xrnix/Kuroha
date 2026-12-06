@@ -14,7 +14,7 @@
 	android:layout_marginEnd="@dimen/list_spacing_normal_negative"
 	android:layout_marginBottom="@dimen/margin_small">
 
-	<org.koitharu.kotatsu.core.ui.widgets.CarouselRecyclerView
+	<app.kuroha.core.ui.widgets.CarouselRecyclerView
 		android:id="@+id/recyclerView"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"

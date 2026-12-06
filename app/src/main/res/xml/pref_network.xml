@@ -40,7 +40,7 @@
 	<PreferenceCategory android:title="@string/connection">
 
 		<PreferenceScreen
-			android:fragment="org.koitharu.kotatsu.settings.ProxySettingsFragment"
+			android:fragment="app.kuroha.settings.ProxySettingsFragment"
 			android:icon="@drawable/ic_split_horizontal"
 			android:key="proxy"
 			android:title="@string/proxy" />

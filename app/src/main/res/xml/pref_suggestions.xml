@@ -21,7 +21,7 @@
 			android:summary="@string/suggestions_disabled_sources_summary"
 			android:title="@string/include_disabled_sources" />
 
-		<org.koitharu.kotatsu.settings.utils.MultiAutoCompleteTextViewPreference
+		<app.kuroha.settings.utils.MultiAutoCompleteTextViewPreference
 			android:dependency="suggestions"
 			android:icon="@drawable/ic_tag"
 			android:key="suggestions_exclude_tags"

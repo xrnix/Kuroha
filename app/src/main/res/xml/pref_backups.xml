@@ -19,7 +19,7 @@
         android:title="@string/restore_backup" />
 
     <PreferenceScreen
-        android:fragment="org.koitharu.kotatsu.backups.ui.periodical.PeriodicalBackupSettingsFragment"
+        android:fragment="app.kuroha.backups.ui.periodical.PeriodicalBackupSettingsFragment"
         android:icon="@drawable/ic_timer_run"
         android:key="backup_periodic"
         android:persistent="false"

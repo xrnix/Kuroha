@@ -24,7 +24,7 @@
 		app:layout_insetEdge="bottom"
 		tools:visibility="visible" />
 
-	<org.koitharu.kotatsu.core.ui.widgets.ZoomControl
+	<app.kuroha.core.ui.widgets.ZoomControl
 		android:id="@+id/zoomControl"
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"
@@ -36,7 +36,7 @@
 		app:layout_dodgeInsetEdges="bottom"
 		tools:visibility="visible" />
 
-	<org.koitharu.kotatsu.reader.ui.ReaderInfoBarView
+	<app.kuroha.reader.ui.ReaderInfoBarView
 		android:id="@+id/infoBar"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
@@ -46,7 +46,7 @@
 		android:visibility="gone"
 		tools:visibility="visible" />
 
-	<org.koitharu.kotatsu.reader.ui.ScrollTimerControlView
+	<app.kuroha.reader.ui.ScrollTimerControlView
 		android:id="@+id/timerControl"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
@@ -126,7 +126,7 @@
 		app:marginLeftSystemWindowInsets="false"
 		app:marginRightSystemWindowInsets="false">
 
-		<org.koitharu.kotatsu.reader.ui.ReaderActionsView
+		<app.kuroha.reader.ui.ReaderActionsView
 			android:id="@+id/actionsView"
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
@@ -136,7 +136,7 @@
 
 	</com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
 
-	<org.koitharu.kotatsu.reader.ui.ReaderToastView
+	<app.kuroha.reader.ui.ReaderToastView
 		android:id="@+id/toastView"
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"

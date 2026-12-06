@@ -15,7 +15,7 @@
         android:visibility="gone" />
 
     <!-- Floating vertical pill nav rail — side-mounted twin of the phone's floating bottom bar -->
-    <org.koitharu.kotatsu.core.ui.widgets.FloatingNavRailView
+    <app.kuroha.core.ui.widgets.FloatingNavRailView
         android:id="@+id/navRail"
         android:layout_width="86dp"
         android:layout_height="match_parent"
@@ -43,7 +43,7 @@
             android:clipToPadding="false"
             android:fitsSystemWindows="false">
 
-            <org.koitharu.kotatsu.core.ui.widgets.WindowInsetHolder
+            <app.kuroha.core.ui.widgets.WindowInsetHolder
                 android:id="@+id/insetsHolder"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -307,7 +307,7 @@
             android:theme="@style/ThemeOverlay.Kotatsu.SearchText"
             app:layout_anchor="@id/search_bar">
 
-            <org.koitharu.kotatsu.core.ui.list.fastscroll.FastScrollRecyclerView
+            <app.kuroha.core.ui.list.fastscroll.FastScrollRecyclerView
                 android:id="@+id/recyclerView_search"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"

@@ -11,7 +11,7 @@
 		android:layout_width="match_parent"
 		android:layout_height="match_parent">
 
-		<org.koitharu.kotatsu.image.ui.CoverImageView
+		<app.kuroha.image.ui.CoverImageView
 			android:id="@+id/imageView_cover"
 			android:layout_width="0dp"
 			android:layout_height="118dp"
@@ -37,7 +37,7 @@
 
 		<!-- The narrow cover can't fit this pill next to the progress one, so here it sits bottom-start
 		     (the corners include keeps its own pill hidden). -->
-		<org.koitharu.kotatsu.core.ui.widgets.IconsView
+		<app.kuroha.core.ui.widgets.IconsView
 			android:id="@+id/iconsView_bottom"
 			style="@style/Widget.Kotatsu.MangaBadges"
 			android:layout_width="wrap_content"
@@ -90,7 +90,7 @@
 				android:gravity="center_vertical"
 				android:orientation="horizontal">
 
-				<org.koitharu.kotatsu.core.ui.image.FaviconView
+				<app.kuroha.core.ui.image.FaviconView
 					android:id="@+id/imageView_favicon"
 					android:layout_width="14dp"
 					android:layout_height="14dp"

@@ -13,7 +13,7 @@
 	android:paddingStart="?listPreferredItemPaddingStart"
 	android:paddingEnd="?listPreferredItemPaddingEnd">
 
-	<org.koitharu.kotatsu.core.ui.image.FaviconView
+	<app.kuroha.core.ui.image.FaviconView
 		android:id="@+id/imageView_cover"
 		android:layout_width="40dp"
 		android:layout_height="40dp"

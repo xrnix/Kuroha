@@ -28,7 +28,7 @@
 		app:liftOnScrollColor="@null"
 		app:materialThemeOverlay="@style/ThemeOverlay.Kotatsu.AppBarWithSearch">
 
-		<org.koitharu.kotatsu.core.ui.widgets.WindowInsetHolder
+		<app.kuroha.core.ui.widgets.WindowInsetHolder
 			android:id="@+id/insetsHolder"
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
@@ -202,7 +202,7 @@
 		app:hideNavigationIcon="false"
 		app:layout_anchor="@id/search_bar">
 
-		<org.koitharu.kotatsu.core.ui.list.fastscroll.FastScrollRecyclerView
+		<app.kuroha.core.ui.list.fastscroll.FastScrollRecyclerView
 			android:id="@+id/recyclerView_search"
 			android:layout_width="match_parent"
 			android:layout_height="match_parent"
@@ -222,7 +222,7 @@
 		app:icon="@drawable/ic_read"
 		app:layout_anchor="@id/bottomNav"
 		app:layout_anchorGravity="top|end"
-		app:layout_behavior="org.koitharu.kotatsu.main.ui.MainActionButtonBehavior"
+		app:layout_behavior="app.kuroha.main.ui.MainActionButtonBehavior"
 		app:layout_dodgeInsetEdges="bottom"
 		app:layout_insetEdge="bottom"
 		tools:ignore="InconsistentLayout"
@@ -237,7 +237,7 @@
 		android:visibility="gone"
 		tools:visibility="visible" />
 
-	<org.koitharu.kotatsu.core.ui.widgets.FloatingBottomNavigationView
+	<app.kuroha.core.ui.widgets.FloatingBottomNavigationView
 		android:id="@+id/bottomNav"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"

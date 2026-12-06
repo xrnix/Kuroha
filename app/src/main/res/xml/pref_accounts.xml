@@ -4,7 +4,7 @@
 	xmlns:app="http://schemas.android.com/apk/res-auto"
 	android:title="@string/accounts_and_sync">
 	<PreferenceScreen
-		android:fragment="org.koitharu.kotatsu.sync.ui.SyncSettingsFragment"
+		android:fragment="app.kuroha.sync.ui.SyncSettingsFragment"
 		android:icon="@drawable/ic_gdrive"
 		android:key="sync_settings"
 		android:title="@string/google_drive_sync" />
@@ -42,7 +42,7 @@
 	</PreferenceCategory>
 
 	<PreferenceScreen
-		android:fragment="org.koitharu.kotatsu.sourcescore.ui.CommunitySettingsFragment"
+		android:fragment="app.kuroha.sourcescore.ui.CommunitySettingsFragment"
 		android:icon="@drawable/ic_trending_small"
 		android:key="community_settings"
 		android:summary="@string/community_summary"
@@ -50,7 +50,7 @@
 		app:allowDividerAbove="true" />
 
 	<Preference
-		android:fragment="org.koitharu.kotatsu.settings.discord.DiscordSettingsFragment"
+		android:fragment="app.kuroha.settings.discord.DiscordSettingsFragment"
 		android:icon="@drawable/ic_discord"
 		android:key="discord_rpc"
 		android:summary="@string/discord_rpc_summary"

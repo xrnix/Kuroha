@@ -2,7 +2,7 @@
 <!-- Top corners of a manga cover, shared by the grid, detailed list and alternatives cards.
      Top-start: saved/favourite pill. Top-end: pin + reading progress, new-chapters counter below.
      CoverCornersLayout drops the pill under the top-end column when both don't fit side by side. -->
-<org.koitharu.kotatsu.core.ui.widgets.CoverCornersLayout
+<app.kuroha.core.ui.widgets.CoverCornersLayout
 	xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:app="http://schemas.android.com/apk/res-auto"
 	xmlns:tools="http://schemas.android.com/tools"
@@ -10,7 +10,7 @@
 	android:layout_height="wrap_content"
 	android:padding="@dimen/card_indicator_offset">
 
-	<org.koitharu.kotatsu.core.ui.widgets.IconsView
+	<app.kuroha.core.ui.widgets.IconsView
 		android:id="@+id/iconsView"
 		style="@style/Widget.Kotatsu.MangaBadges"
 		android:layout_width="wrap_content"
@@ -47,14 +47,14 @@
 				tools:ignore="ContentDescription"
 				tools:visibility="visible" />
 
-			<org.koitharu.kotatsu.history.ui.util.ReadingProgressView
+			<app.kuroha.history.ui.util.ReadingProgressView
 				android:id="@+id/progressView"
 				android:layout_width="wrap_content"
 				android:layout_height="wrap_content" />
 
 		</LinearLayout>
 
-		<org.koitharu.kotatsu.core.ui.widgets.BadgeView
+		<app.kuroha.core.ui.widgets.BadgeView
 			android:id="@+id/badge"
 			android:layout_width="wrap_content"
 			android:layout_height="wrap_content"
@@ -66,4 +66,4 @@
 
 	</LinearLayout>
 
-</org.koitharu.kotatsu.core.ui.widgets.CoverCornersLayout>
+</app.kuroha.core.ui.widgets.CoverCornersLayout>

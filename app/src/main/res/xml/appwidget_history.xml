@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider
 	xmlns:android="http://schemas.android.com/apk/res/android"
-	android:configure="org.koitharu.kotatsu.widget.history.HistoryWidgetConfigActivity"
+	android:configure="app.kuroha.widget.history.HistoryWidgetConfigActivity"
 	android:description="@string/widget_history_description"
 	android:initialLayout="@layout/widget_history_grid"
 	android:minHeight="180dp"

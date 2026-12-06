@@ -5,12 +5,12 @@
 	android:layout_width="match_parent"
 	android:layout_height="match_parent">
 
-	<org.koitharu.kotatsu.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout
+	<app.kuroha.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout
 		android:id="@+id/swipe_refresh_layout"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent">
 
-		<org.koitharu.kotatsu.core.ui.list.fastscroll.FastScrollRecyclerView
+		<app.kuroha.core.ui.list.fastscroll.FastScrollRecyclerView
 			android:id="@+id/recycler_view"
 			android:layout_width="match_parent"
 			android:layout_height="match_parent"
@@ -19,6 +19,6 @@
 			app:hideScrollbar="false"
 			app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
 
-	</org.koitharu.kotatsu.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout>
+	</app.kuroha.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout>
 
 </FrameLayout>

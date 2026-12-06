@@ -19,7 +19,7 @@
 		android:paddingHorizontal="8dp"
 		android:paddingVertical="12dp">
 
-		<org.koitharu.kotatsu.core.ui.image.FaviconView
+		<app.kuroha.core.ui.image.FaviconView
 			android:id="@+id/imageView_icon"
 			android:layout_width="48dp"
 			android:layout_height="48dp"

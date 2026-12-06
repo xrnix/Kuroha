@@ -29,7 +29,7 @@
 		android:layout_height="44dp"
 		android:foregroundGravity="center">
 
-		<org.koitharu.kotatsu.core.ui.image.FaviconView
+		<app.kuroha.core.ui.image.FaviconView
 			android:id="@+id/imageView_icon"
 			android:layout_width="32dp"
 			android:layout_height="32dp"

@@ -4,8 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import org.koitharu.kotatsu.browser.BrowserActivity
-import org.koitharu.kotatsu.core.nav.AppRouter
+import app.kuroha.browser.BrowserActivity
+import app.kuroha.core.nav.AppRouter
 
 /**
  * Binary/runtime compatibility entry point for extensions which explicitly open Mihon's

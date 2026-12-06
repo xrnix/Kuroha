@@ -23,7 +23,7 @@
 		app:strokeColor="?colorOutline"
 		app:strokeWidth="2dp">
 
-		<org.koitharu.kotatsu.image.ui.CoverImageView
+		<app.kuroha.image.ui.CoverImageView
 			android:id="@+id/imageView_thumb"
 			android:layout_width="match_parent"
 			android:layout_height="match_parent"

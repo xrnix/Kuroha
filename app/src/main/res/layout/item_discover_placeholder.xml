@@ -5,7 +5,7 @@
 	android:layout_height="wrap_content"
 	android:padding="3dp">
 
-	<org.koitharu.kotatsu.image.ui.CoverImageView
+	<app.kuroha.image.ui.CoverImageView
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
 		android:background="?colorSurfaceContainer"

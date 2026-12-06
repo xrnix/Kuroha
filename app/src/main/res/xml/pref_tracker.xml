@@ -61,7 +61,7 @@
 			android:title="@string/disable_battery_optimization"
 			app:isPreferenceVisible="false" />
 
-		<org.koitharu.kotatsu.settings.utils.LinksPreference
+		<app.kuroha.settings.utils.LinksPreference
 			android:icon="@drawable/ic_info_outline"
 			android:key="track_warning"
 			android:persistent="false"

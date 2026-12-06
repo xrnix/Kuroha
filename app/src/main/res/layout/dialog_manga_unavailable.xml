@@ -29,7 +29,7 @@
 			android:layout_height="wrap_content"
 			android:layout_gravity="center_horizontal">
 
-			<org.koitharu.kotatsu.image.ui.CoverImageView
+			<app.kuroha.image.ui.CoverImageView
 				android:id="@+id/imageView_cover"
 				android:layout_width="108dp"
 				android:layout_height="152dp"

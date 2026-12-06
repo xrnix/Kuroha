@@ -24,7 +24,7 @@
 		android:title="@string/sources_version" />
 
 	<Preference
-		android:fragment="org.koitharu.kotatsu.settings.about.changelog.ChangelogFragment"
+		android:fragment="app.kuroha.settings.about.changelog.ChangelogFragment"
 		android:icon="@drawable/ic_new"
 		android:key="changelog"
 		android:persistent="false"
