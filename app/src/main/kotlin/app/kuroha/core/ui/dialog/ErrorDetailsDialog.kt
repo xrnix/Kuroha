@@ -56,7 +56,7 @@ class ErrorDetailsDialog : ComposeAlertDialogFragment() {
 			icon = painterResource(R.drawable.ic_error_large),
 			title = stringResource(R.string.error_details),
 			cornerAction = DialogCornerAction(
-				icon = painterResource(R.drawable.ic_cross),
+				icon = painterResource(R.drawable.ic_close),
 				label = stringResource(R.string.close),
 				onClick = ::dismiss,
 			),
