@@ -58,7 +58,6 @@ import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.core.util.ext.toFileOrNull
 import app.kuroha.core.util.ext.toUriOrNull
 import app.kuroha.core.util.ext.withArgs
-import app.kuroha.details.ui.DetailsActivity
 import app.kuroha.details.ui.DetailsExpressiveActivity
 import app.kuroha.details.ui.pager.ChaptersPagesSheet
 import app.kuroha.details.ui.related.RelatedMangaActivity

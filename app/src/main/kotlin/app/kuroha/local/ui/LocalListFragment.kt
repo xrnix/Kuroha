@@ -17,14 +17,12 @@ import com.google.android.material.snackbar.Snackbar
 import app.kuroha.R
 import app.kuroha.core.model.LocalMangaSource
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.core.ui.widgets.TipView
 import app.kuroha.core.util.ShareHelper
 import app.kuroha.core.util.ext.addMenuProvider
 import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.tryLaunch
 import app.kuroha.core.util.ext.withArgs
-import app.kuroha.databinding.FragmentListBinding
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.list.ui.MangaListFragment
 import app.kuroha.remotelist.ui.MangaSearchMenuProvider
@@ -61,8 +59,8 @@ class LocalListFragment : MangaListFragment(), FilterCoordinator.Owner {
 	override val filterCoordinator: FilterCoordinator
 		get() = viewModel.filterCoordinator
 
-	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
 		addMenuProvider(LocalListMenuProvider(this, this::onEmptyActionClick))
 		addMenuProvider(
             MangaSearchMenuProvider(filterCoordinator, viewModel) { isSearchMode ->
@@ -80,32 +78,24 @@ class LocalListFragment : MangaListFragment(), FilterCoordinator.Owner {
 		router.showFilterSheet()
 	}
 
-	override fun onPrimaryButtonClick(tipView: TipView) {
+	override fun onPrimaryTipClick(tip: app.kuroha.list.ui.model.TipModel) {
 		if (!permissionRequestLauncher.tryLaunch(Manifest.permission.READ_EXTERNAL_STORAGE)) {
 			Snackbar.make(tipView, R.string.operation_not_supported, Snackbar.LENGTH_SHORT).show()
 		}
 	}
 
-	override fun onSecondaryButtonClick(tipView: TipView) {
+	override fun onSecondaryTipClick(tip: app.kuroha.list.ui.model.TipModel) {
 		router.openDirectoriesSettings()
 	}
 
 	override fun onScrolledToEnd() = viewModel.loadNextPage()
 
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu,
-	): Boolean {
+	override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
 		menuInflater.inflate(R.menu.mode_local, menu)
-		return super.onCreateActionMode(controller, menuInflater, menu)
+		return super.onCreateSelectionActionMode(menuInflater, menu)
 	}
 
-	override fun onActionItemClicked(
-		controller: ListSelectionController,
-		mode: ActionMode?,
-		item: MenuItem,
-	): Boolean {
+	override fun onSelectionActionItemClicked(mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_remove -> {
 				showDeletionConfirm(selectedItemsIds, mode)
@@ -119,7 +109,7 @@ class LocalListFragment : MangaListFragment(), FilterCoordinator.Owner {
 				true
 			}
 
-			else -> super.onActionItemClicked(controller, mode, item)
+			else -> super.onSelectionActionItemClicked(mode, item)
 		}
 	}
 

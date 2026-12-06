@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 import app.kuroha.R
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
@@ -75,6 +75,8 @@ import app.kuroha.scrobbling.common.ui.selector.model.ScrobblerHint
 class ScrobblingSelectorSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	private val viewModel by viewModels<ScrobblingSelectorViewModel>()
+
+	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
 		return SheetListModeBinding.inflate(inflater, container, false)

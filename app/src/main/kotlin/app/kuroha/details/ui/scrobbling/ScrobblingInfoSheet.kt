@@ -22,14 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +52,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
@@ -76,6 +72,8 @@ class ScrobblingInfoSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		super.onCreate(savedInstanceState)
 		scrobblerIndex = requireArguments().getInt(AppRouter.KEY_INDEX, scrobblerIndex)
 	}
+
+	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
 		return SheetListModeBinding.inflate(inflater, container, false)
@@ -132,7 +130,6 @@ class ScrobblingInfoSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScrobblingInfoContent(
 	scrobbling: ScrobblingInfo,
@@ -226,22 +223,23 @@ private fun ScrobblingInfoContent(
 					.clickable(onClick = onOpenCover),
 			)
 			Column(modifier = Modifier.weight(1f)) {
-				ExposedDropdownMenuBox(
-					expanded = statusExpanded,
-					onExpandedChange = { statusExpanded = it },
-				) {
+				Box(modifier = Modifier.fillMaxWidth()) {
 					val selectedLabel = scrobbling.status?.let { statusLabels.getOrNull(it.ordinal) }.orEmpty()
-					OutlinedTextField(
-						value = selectedLabel,
-						onValueChange = {},
-						readOnly = true,
-						trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusExpanded) },
+					OutlinedButton(
+						onClick = { statusExpanded = true },
 						shape = RoundedCornerShape(14.dp),
-						modifier = Modifier
-							.menuAnchor(MenuAnchorType.PrimaryNotEditable)
-							.fillMaxWidth(),
-					)
-					ExposedDropdownMenu(
+						modifier = Modifier.fillMaxWidth(),
+					) {
+						Text(
+							text = selectedLabel.ifEmpty { stringResource(R.string.status) },
+							modifier = Modifier.weight(1f),
+						)
+						Icon(
+							painter = painterResource(R.drawable.ic_expand_more),
+							contentDescription = null,
+						)
+					}
+					DropdownMenu(
 						expanded = statusExpanded,
 						onDismissRequest = { statusExpanded = false },
 					) {

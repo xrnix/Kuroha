@@ -61,7 +61,7 @@ import app.kuroha.core.nav.ReaderIntent
 import app.kuroha.core.nav.dismissParentDialog
 import app.kuroha.core.nav.router
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.util.ext.findParentCallback
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.mangaSourceExtra

@@ -50,7 +50,7 @@ import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.search.ui.MangaListActivity

@@ -11,9 +11,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.core.util.ext.withArgs
-import app.kuroha.databinding.FragmentListBinding
 import app.kuroha.list.ui.MangaListFragment
 
 @AndroidEntryPoint
@@ -26,9 +24,9 @@ class FavouritesListFragment : MangaListFragment() {
 	val categoryId
 		get() = viewModel.categoryId
 
-	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		binding.recyclerView.isVP2BugWorkaroundEnabled = true
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		
 	}
 
 	override fun onScrolledToEnd() = viewModel.requestMoreItems()
@@ -55,16 +53,12 @@ class FavouritesListFragment : MangaListFragment() {
 
 	internal fun getListViewModel(): FavouritesListViewModel = viewModel
 
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu
-	): Boolean {
+	override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
 		menuInflater.inflate(R.menu.mode_favourites, menu)
-		return super.onCreateActionMode(controller, menuInflater, menu)
+		return super.onCreateSelectionActionMode(menuInflater, menu)
 	}
 
-	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
+	override fun onSelectionActionItemClicked(mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_pin -> {
 				viewModel.setPinned(selectedItemsIds, isPinned = true)
@@ -97,7 +91,7 @@ class FavouritesListFragment : MangaListFragment() {
 				true
 			}
 
-			else -> super.onActionItemClicked(controller, mode, item)
+			else -> super.onSelectionActionItemClicked(mode, item)
 		}
 	}
 

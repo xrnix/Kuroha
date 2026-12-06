@@ -1,6 +1,7 @@
 package app.kuroha.history.ui
 
 import android.os.Bundle
+import android.view.View
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -10,12 +11,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.nav.router
 import app.kuroha.core.ui.dialog.buildAlertDialog
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.core.ui.list.RecyclerScrollKeeper
 import app.kuroha.core.ui.util.MenuInvalidator
 import app.kuroha.core.util.ext.addMenuProvider
 import app.kuroha.core.util.ext.observe
-import app.kuroha.databinding.FragmentListBinding
 import app.kuroha.list.ui.MangaListFragment
 import app.kuroha.list.ui.size.DynamicItemSizeResolver
 
@@ -25,10 +24,10 @@ class HistoryListFragment : MangaListFragment() {
 	override val viewModel by viewModels<HistoryListViewModel>()
 	override val isSwipeRefreshEnabled = false
 
-	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
-		RecyclerScrollKeeper(binding.recyclerView).attach()
-		addMenuProvider(HistoryListMenuProvider(binding.root.context, router, viewModel))
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		
+		addMenuProvider(HistoryListMenuProvider(requireContext(), router, viewModel))
 		viewModel.isStatsEnabled.observe(viewLifecycleOwner, MenuInvalidator(requireActivity()))
 	}
 
@@ -41,16 +40,12 @@ class HistoryListFragment : MangaListFragment() {
 
 	override fun onEmptyActionClick() = viewModel.clearFilter()
 
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu
-	): Boolean {
+	override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
 		menuInflater.inflate(R.menu.mode_history, menu)
-		return super.onCreateActionMode(controller, menuInflater, menu)
+		return super.onCreateSelectionActionMode(menuInflater, menu)
 	}
 
-	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
+	override fun onSelectionActionItemClicked(mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_remove -> {
 				viewModel.removeFromHistory(selectedItemsIds)
@@ -73,13 +68,7 @@ class HistoryListFragment : MangaListFragment() {
 				true
 			}
 
-			else -> super.onActionItemClicked(controller, mode, item)
+			else -> super.onSelectionActionItemClicked(mode, item)
 		}
 	}
-
-	override fun onCreateAdapter() = HistoryListAdapter(
-		listener = this,
-		sizeResolver = DynamicItemSizeResolver(resources, viewLifecycleOwner, settings, adjustWidth = false),
-		onStatsClick = { router.openStatistic() },
-	)
 }

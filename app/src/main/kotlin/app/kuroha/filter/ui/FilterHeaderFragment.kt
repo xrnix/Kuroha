@@ -31,7 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.widgets.ChipsView
 import app.kuroha.filter.data.PersistableFilter
 import app.kuroha.filter.ui.model.FilterHeaderModel
@@ -64,9 +64,9 @@ class FilterHeaderFragment : Fragment() {
 				KurohaTheme {
 					val header by filterHeaderProducer.observeHeader(filter)
 						.flowOn(Dispatchers.Default)
-						.collectAsState(initial = FilterHeaderModel(emptyList(), false))
+						.collectAsState(initial = FilterHeaderModel(emptyList(), null, false))
 					FilterHeaderStrip(
-						chips = header.chips,
+						chips = header.chips.toList(),
 						onChipClick = ::handleChipClick,
 						onChipClose = ::handleChipClose,
 					)

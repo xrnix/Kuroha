@@ -48,7 +48,7 @@ import coil3.request.ImageRequest
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.core.util.ext.observe
@@ -102,7 +102,7 @@ private fun PagePickerScreen(
 ) {
 	val context = LocalContext.current
 	val thumbnails by viewModel.thumbnails.collectAsState()
-	val isNoChapters by viewModel.isNoChapters.collectAsState()
+	val isNoChapters by viewModel.isNoChapters.collectAsState(initial = false)
 	val isLoading by viewModel.isLoading.collectAsState()
 	val isLoadingDown by viewModel.isLoadingDown.collectAsState()
 

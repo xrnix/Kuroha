@@ -148,8 +148,7 @@ private fun SourceReplacementScreen(
 
 	LaunchedEffect(viewModel) {
 		viewModel.onError.collect { event ->
-			val error = event.consume() ?: return@collect
-			snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString())
+			event?.consume { error -> snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString()) }
 		}
 	}
 

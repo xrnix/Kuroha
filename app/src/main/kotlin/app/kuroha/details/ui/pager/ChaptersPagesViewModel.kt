@@ -33,7 +33,6 @@ import app.kuroha.core.util.ext.requireValue
 import app.kuroha.core.util.ext.sortedWithSafe
 import app.kuroha.details.data.MangaDetails
 import app.kuroha.details.domain.DetailsInteractor
-import app.kuroha.details.ui.DetailsActivity
 import app.kuroha.details.ui.DetailsExpressiveActivity
 import app.kuroha.details.ui.DetailsViewModel
 import app.kuroha.details.ui.mapChapters
@@ -328,7 +327,7 @@ abstract class ChaptersPagesViewModel(
 
 		private fun getViewModelClass(activity: Activity) = when (activity) {
 			is ReaderActivity -> ReaderViewModel::class.java
-			is DetailsActivity, is DetailsExpressiveActivity -> DetailsViewModel::class.java
+			is DetailsExpressiveActivity -> DetailsViewModel::class.java
 			else -> error("Wrong activity ${activity.javaClass.simpleName} for ${ChaptersPagesViewModel::class.java.simpleName}")
 		}
 	}

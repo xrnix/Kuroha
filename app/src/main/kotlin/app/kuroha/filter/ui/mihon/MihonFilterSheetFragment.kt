@@ -45,6 +45,8 @@ class MihonFilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
 		},
 	)
 
+	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
+
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
 		return SheetListModeBinding.inflate(inflater, container, false)
 	}
@@ -58,7 +60,7 @@ class MihonFilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
 				val items by viewModel.items.collectAsState()
 				val isLoading by viewModel.isLoading.collectAsState()
 				val isEmpty by viewModel.isEmptyState.collectAsState()
-				val snapshot by filter.observe().collectAsState()
+				val snapshot by filter.observe().collectAsState(initial = filter.snapshot())
 				val canReset = snapshot.listFilter.tags.isNotEmpty() || !snapshot.listFilter.query.isNullOrEmpty()
 
 				Column(

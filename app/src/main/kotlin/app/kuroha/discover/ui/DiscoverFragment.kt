@@ -450,7 +450,7 @@ private fun DiscoverPageGrid(
 									)
 								}
 							} else {
-								items(item.items, key = { it.id }) { m ->
+								items(item.items.filterIsInstance<MangaListModel>(), key = { it.id }) { m ->
 									Column(
 										modifier = Modifier
 											.width(96.dp)

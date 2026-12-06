@@ -7,7 +7,6 @@ import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.list.ui.MangaListFragment
 
 @AndroidEntryPoint
@@ -18,24 +17,20 @@ class UpdatesFragment : MangaListFragment() {
 
 	override fun onScrolledToEnd() = Unit
 
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu
-	): Boolean {
+	override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
 		menuInflater.inflate(R.menu.mode_updates, menu)
-		return super.onCreateActionMode(controller, menuInflater, menu)
+		return super.onCreateSelectionActionMode(menuInflater, menu)
 	}
 
-	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
+	override fun onSelectionActionItemClicked(mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_remove -> {
-				viewModel.remove(controller.snapshot())
+				viewModel.remove(selectedItemsIds)
 				mode?.finish()
 				true
 			}
 
-			else -> super.onActionItemClicked(controller, mode, item)
+			else -> super.onSelectionActionItemClicked(mode, item)
 		}
 	}
 }

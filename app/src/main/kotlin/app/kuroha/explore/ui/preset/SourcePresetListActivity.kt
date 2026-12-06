@@ -109,7 +109,7 @@ class SourcePresetListActivity : BaseComposeActivity() {
 				) {
 					Icon(
 						painter = painterResource(R.drawable.ic_add),
-						contentDescription = stringResource(R.string.create),
+						contentDescription = stringResource(R.string.add),
 					)
 				}
 			},

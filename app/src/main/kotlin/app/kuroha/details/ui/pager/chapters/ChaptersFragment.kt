@@ -65,7 +65,7 @@ import app.kuroha.core.model.LocalMangaSource
 import app.kuroha.core.nav.ReaderIntent
 import app.kuroha.core.nav.dismissParentDialog
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.util.ext.findParentCallback
 import app.kuroha.details.ui.model.ChapterListItem
 import app.kuroha.details.ui.pager.ChaptersPagesViewModel
@@ -144,7 +144,7 @@ private fun ChaptersScreen(
 	val context = LocalContext.current
 	val rawChapters by viewModel.chapters.collectAsState()
 	val isGrid by viewModel.isChaptersInGridView.collectAsState()
-	val quickFilter by viewModel.quickFilter.collectAsState()
+	val quickFilter by viewModel.quickFilter.collectAsState(initial = emptyList())
 	val isLoading by viewModel.isLoading.collectAsState()
 	val emptyReason by viewModel.emptyReason.collectAsState()
 

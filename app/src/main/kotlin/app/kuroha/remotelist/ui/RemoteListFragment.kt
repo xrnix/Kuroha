@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import app.kuroha.R
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.core.ui.util.MenuInvalidator
 import app.kuroha.core.util.ext.addMenuProvider
 import app.kuroha.core.util.ext.getCauseUrl
@@ -24,7 +23,6 @@ import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.viewLifecycleScope
 import app.kuroha.core.util.ext.withArgs
-import app.kuroha.databinding.FragmentListBinding
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.list.ui.MangaListFragment
 import org.koitharu.kotatsu.parsers.model.MangaSource
@@ -39,8 +37,8 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
     override val filterCoordinator: FilterCoordinator
         get() = viewModel.filterCoordinator
 
-    override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
-        super.onViewBindingCreated(binding, savedInstanceState)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         addMenuProvider(RemoteListMenuProvider())
         addMenuProvider(
             MangaSearchMenuProvider(filterCoordinator, viewModel) { isSearchMode ->
@@ -73,13 +71,9 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
         viewModel.loadNextPage()
     }
 
-    override fun onCreateActionMode(
-        controller: ListSelectionController,
-        menuInflater: MenuInflater,
-        menu: Menu
-    ): Boolean {
+    override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
         menuInflater.inflate(R.menu.mode_remote, menu)
-        return super.onCreateActionMode(controller, menuInflater, menu)
+        return super.onCreateSelectionActionMode(menuInflater, menu)
     }
 
     override fun onFilterClick(view: View?) {
@@ -124,7 +118,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
 
     private fun showSourceBrokenWarning() {
         val snackbar = Snackbar.make(
-            viewBinding?.recyclerView ?: return,
+            view ?: return,
             R.string.source_broken_warning,
             Snackbar.LENGTH_INDEFINITE,
         )

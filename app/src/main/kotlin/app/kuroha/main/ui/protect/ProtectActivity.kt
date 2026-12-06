@@ -104,6 +104,20 @@ class ProtectActivity :
 
 	private fun unlockAndFinish() {
 		protectHelper.unlock()
+		val sourceIntent = intent.getParcelableExtra<android.content.Intent>(EXTRA_INTENT)
+		if (sourceIntent != null) {
+			startActivity(sourceIntent)
+		}
 		finish()
+	}
+
+	companion object {
+
+		private const val EXTRA_INTENT = "source_intent"
+
+		fun newIntent(context: android.content.Context, sourceIntent: android.content.Intent?): android.content.Intent {
+			return android.content.Intent(context, ProtectActivity::class.java)
+				.putExtra(EXTRA_INTENT, sourceIntent)
+		}
 	}
 }

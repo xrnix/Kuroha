@@ -60,7 +60,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.databinding.SheetListModeBinding
 import app.kuroha.sourcescore.data.ApiErrorDto
@@ -87,6 +87,8 @@ class CommunityCommentsSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	private val draftTextState = mutableStateOf("")
 	private val spoilerState = mutableStateOf(false)
 	private val focusCommentIdState = mutableStateOf<String?>(null)
+
+	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?) =
 		SheetListModeBinding.inflate(inflater, container, false)

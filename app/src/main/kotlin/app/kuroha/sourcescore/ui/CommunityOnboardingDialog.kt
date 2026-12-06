@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.sourcescore.data.CommunityApi
 import app.kuroha.sourcescore.data.CommunitySettings
 import app.kuroha.sourcescore.data.IdentityResponse

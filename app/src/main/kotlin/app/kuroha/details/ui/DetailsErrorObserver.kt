@@ -27,18 +27,6 @@ class DetailsErrorObserver(
 	},
 ) {
 
-	constructor(
-		activity: DetailsActivity,
-		viewModel: DetailsViewModel,
-		resolver: ExceptionResolver?,
-	) : this(
-		activity = activity,
-		snackbarHost = activity.viewBinding.scrollView,
-		bottomSheet = activity.viewBinding.containerBottomSheet,
-		viewModel = viewModel,
-		resolver = resolver,
-	)
-
 	override suspend fun emit(value: Throwable) {
 		var displayMessage = value.getDisplayMessage(host.context.resources)
 		var isRecommended = false

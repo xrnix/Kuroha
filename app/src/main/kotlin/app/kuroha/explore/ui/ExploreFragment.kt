@@ -77,7 +77,7 @@ import app.kuroha.core.model.getSummary
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
 import app.kuroha.core.parser.external.ExternalMangaSource
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.dialog.BigButtonsAlertDialog
 import app.kuroha.core.util.ext.addMenuProvider
 import app.kuroha.core.util.ext.getDisplayMessage

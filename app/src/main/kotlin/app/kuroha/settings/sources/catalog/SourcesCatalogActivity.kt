@@ -307,15 +307,16 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 
 		LaunchedEffect(viewModel) {
 			viewModel.onExtensionInstalled.collect { event ->
-				val sourceName = event.consume() ?: return@collect
-				val source = MangaSource(sourceName)
-				val res = snackbarHostState.showSnackbar(
-					message = getString(R.string.extension_installed),
-					actionLabel = getString(R.string.action_open),
-					duration = SnackbarDuration.Long,
-				)
-				if (res == SnackbarResult.ActionPerformed) {
-					router.openList(source, null, null)
+				event?.consume { sourceName ->
+					val source = MangaSource(sourceName)
+					val res = snackbarHostState.showSnackbar(
+						message = getString(R.string.extension_installed),
+						actionLabel = getString(R.string.action_open),
+						duration = SnackbarDuration.Long,
+					)
+					if (res == SnackbarResult.ActionPerformed) {
+						router.openList(source, null, null)
+					}
 				}
 			}
 		}

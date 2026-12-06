@@ -27,6 +27,4 @@ class MangaPickerFragment : MangaListFragment() {
 	}
 
 	override fun onItemLongClick(item: MangaListModel, view: View): Boolean = false
-
-	override fun onItemContextClick(item: MangaListModel, view: View): Boolean = false
 }

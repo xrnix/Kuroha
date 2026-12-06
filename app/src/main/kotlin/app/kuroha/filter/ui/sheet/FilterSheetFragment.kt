@@ -52,6 +52,8 @@ import kotlin.math.roundToInt
 
 class FilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
 
+	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
+
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
 		return SheetListModeBinding.inflate(inflater, container, false)
 	}

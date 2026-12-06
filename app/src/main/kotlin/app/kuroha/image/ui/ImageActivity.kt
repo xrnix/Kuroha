@@ -168,20 +168,20 @@ private fun ImageViewerScreen(
 
 	LaunchedEffect(viewModel) {
 		viewModel.onError.collect { event ->
-			val error = event.consume() ?: return@collect
-			snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString())
+			event?.consume { error -> snackbarHostState.showSnackbar(error.getDisplayMessage(context.resources).toString()) }
 		}
 	}
 	LaunchedEffect(viewModel) {
 		viewModel.onImageSaved.collect { event ->
-			val uri = event.consume() ?: return@collect
-			val res = snackbarHostState.showSnackbar(
-				message = context.getString(R.string.page_saved),
-				actionLabel = context.getString(R.string.share),
-				duration = SnackbarDuration.Long,
-			)
-			if (res == SnackbarResult.ActionPerformed) {
-				onShare(uri)
+			event?.consume { uri ->
+				val res = snackbarHostState.showSnackbar(
+					message = context.getString(R.string.page_saved),
+					actionLabel = context.getString(R.string.share),
+					duration = SnackbarDuration.Long,
+				)
+				if (res == SnackbarResult.ActionPerformed) {
+					onShare(uri)
+				}
 			}
 		}
 	}

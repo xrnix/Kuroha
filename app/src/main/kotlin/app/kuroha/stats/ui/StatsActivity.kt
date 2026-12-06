@@ -97,9 +97,9 @@ class StatsActivity : BaseComposeActivity() {
 		showConfirmDialog(
 			context = this,
 			icon = R.drawable.ic_delete,
-			title = R.string.clear_stats,
-			message = R.string.clear_stats_confirm,
-			confirmLabel = R.string.clear,
+			title = getString(R.string.clear_stats),
+			message = getString(R.string.clear_stats_confirm),
+			confirmLabel = getString(R.string.clear),
 			onConfirm = viewModel::clearStats,
 		)
 	}

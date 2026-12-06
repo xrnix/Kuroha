@@ -98,12 +98,15 @@ import app.kuroha.main.ui.owners.ListCheckpointOwner
 import org.koitharu.kotatsu.parsers.model.Manga
 import app.kuroha.remotelist.ui.MangaSearchMenuProvider
 import app.kuroha.search.domain.ScreenSearchQuery
-import app.kuroha.search.ui.suggestion.SearchSuggestionItemCallback
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import app.kuroha.search.ui.suggestion.SearchSuggestionList
 import app.kuroha.search.ui.suggestion.SearchSuggestionListenerImpl
 import app.kuroha.search.ui.suggestion.SearchSuggestionMenuProvider
 import app.kuroha.search.ui.suggestion.SearchSuggestionScope
 import app.kuroha.search.ui.suggestion.SearchSuggestionViewModel
-import app.kuroha.search.ui.suggestion.adapter.SearchSuggestionAdapter
+import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -112,7 +115,7 @@ private const val COLD_START_MAX_MS = 3000L
 @AndroidEntryPoint
 class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNavOwner, ListCheckpointOwner,
 	SearchView.TransitionListener, MainNavigationDelegate.OnFragmentChangedListener, View.OnClickListener,
-	View.OnLayoutChangeListener, SearchSuggestionItemCallback.SuggestionItemListener {
+	View.OnLayoutChangeListener {
 
 	private val viewModel: MainViewModel by viewModels()
 	private val searchSuggestionViewModel: SearchSuggestionViewModel by viewModels()
@@ -148,10 +151,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 	override val listCheckpointButton: View
 		get() = viewBinding.buttonCheckpoint.root
-
-	override fun onRemoveQuery(query: String) {
-		searchSuggestionViewModel.deleteQuery(query)
-	}
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		val splash = installSplashScreen()
@@ -643,8 +642,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	private fun handleSearchSuggestionsInsets(insets: WindowInsetsCompat) {
 		val typeMask = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.systemBars()
 		val barsInsets = insets.getInsets(typeMask)
-		val topGap = resources.getDimensionPixelOffset(R.dimen.list_spacing_large)
-		viewBinding.recyclerViewSearch.setPadding(barsInsets.left, topGap, barsInsets.right, barsInsets.bottom)
+		viewBinding.composeViewSearch.setPadding(barsInsets.left, 0, barsInsets.right, 0)
 	}
 
 	private fun initSearch() {
@@ -668,7 +666,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			invalidateOptionsMenu()
 		}
 
-		val adapter = SearchSuggestionAdapter(listener)
 		viewBinding.searchView.toolbar.addMenuProvider(
 			SearchSuggestionMenuProvider(this, voiceInputLauncher, searchSuggestionViewModel),
 		)
@@ -677,10 +674,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			includeFontPadding = false
 		}
 		viewBinding.searchView.editText.addTextChangedListener(listener)
-		viewBinding.recyclerViewSearch.adapter = adapter
 		viewBinding.searchView.editText.setOnEditorActionListener(listener)
 
-		viewBinding.searchView.observeState()
+		val suggestionsFlow = viewBinding.searchView.observeState()
 			.map { if (it >= SearchView.TransitionState.SHOWING) SearchView.TransitionState.SHOWING else it }
 			.distinctUntilChanged()
 			.flatMapLatest { state ->
@@ -689,14 +685,26 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 					state == SearchView.TransitionState.HIDDEN -> flowOf(emptyList())
 					else -> emptyFlow()
 				}
-			}.observe(this, adapter)
+			}
+
+		viewBinding.composeViewSearch.setViewCompositionStrategy(
+			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
+		)
+		viewBinding.composeViewSearch.setContent {
+			KurohaTheme {
+				val suggestions by suggestionsFlow.collectAsState(initial = emptyList())
+				SearchSuggestionList(
+					items = suggestions,
+					listener = listener,
+					onRemoveQuery = { searchSuggestionViewModel.deleteQuery(it) },
+				)
+			}
+		}
 
 		searchSuggestionViewModel.onError.observeEvent(
 			this,
-			SnackbarErrorObserver(viewBinding.recyclerViewSearch, null),
+			SnackbarErrorObserver(viewBinding.composeViewSearch, null),
 		)
-		ItemTouchHelper(SearchSuggestionItemCallback(this))
-			.attachToRecyclerView(viewBinding.recyclerViewSearch)
 	}
 
 	private fun setNavbarPinned(isPinned: Boolean) {

@@ -45,7 +45,7 @@ import androidx.fragment.app.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.prefs.NavItem
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.settings.nav.model.NavItemAddModel
 import app.kuroha.settings.nav.model.NavItemConfigModel
 

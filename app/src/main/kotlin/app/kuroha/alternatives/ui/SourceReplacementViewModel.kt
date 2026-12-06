@@ -152,7 +152,7 @@ class SourceReplacementViewModel @Inject constructor(
 				when {
 					loading -> LoadingState()
 					source == null -> ButtonFooter(R.string.choose_source)
-					else -> SourceReplacementEmptyState
+					else -> app.kuroha.list.ui.model.EmptyState(icon = R.drawable.ic_empty_common, textPrimary = R.string.nothing_found, textSecondary = R.string.text_search_holder_secondary, actionStringRes = 0)
 				},
 			)
 

@@ -1,6 +1,7 @@
 package app.kuroha.suggestions.ui
 
 import android.os.Bundle
+import android.view.View
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -10,9 +11,7 @@ import androidx.fragment.app.viewModels
 import com.google.android.material.snackbar.Snackbar
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.core.ui.list.ListSelectionController
 import app.kuroha.core.util.ext.addMenuProvider
-import app.kuroha.databinding.FragmentListBinding
 import app.kuroha.list.ui.MangaListFragment
 
 class SuggestionsFragment : MangaListFragment() {
@@ -20,25 +19,21 @@ class SuggestionsFragment : MangaListFragment() {
 	override val viewModel by viewModels<SuggestionsViewModel>()
 	override val isSwipeRefreshEnabled = false
 
-	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
-		super.onViewBindingCreated(binding, savedInstanceState)
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
 		addMenuProvider(SuggestionMenuProvider())
 	}
 
 	override fun onScrolledToEnd() = Unit
 
-	override fun onCreateActionMode(
-		controller: ListSelectionController,
-		menuInflater: MenuInflater,
-		menu: Menu,
-	): Boolean {
+	override fun onCreateSelectionActionMode(menuInflater: MenuInflater, menu: Menu): Boolean {
 		// First, so that it is the first button of the bar and the shared actions take what room is left
 		menuInflater.inflate(R.menu.mode_suggestions, menu)
 		menuInflater.inflate(R.menu.mode_remote, menu)
-		return super.onCreateActionMode(controller, menuInflater, menu)
+		return super.onCreateSelectionActionMode(menuInflater, menu)
 	}
 
-	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
+	override fun onSelectionActionItemClicked(mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_not_interested -> {
 				// Before finishing: that clears the selection
@@ -50,7 +45,7 @@ class SuggestionsFragment : MangaListFragment() {
 				true
 			}
 
-			else -> super.onActionItemClicked(controller, mode, item)
+			else -> super.onSelectionActionItemClicked(mode, item)
 		}
 	}
 

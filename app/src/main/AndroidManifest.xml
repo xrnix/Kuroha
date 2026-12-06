@@ -1183,13 +1183,6 @@
 			<intent-filter>
 				<action android:name="${applicationId}.action.VIEW_MANGA" />
 			</intent-filter>
-		</activity>
-		<activity
-			android:name="app.kuroha.details.ui.DetailsActivity"
-			android:exported="true">
-			<intent-filter>
-				<action android:name="${applicationId}.action.VIEW_MANGA" />
-			</intent-filter>
 			<!--
 				Two separate filters on purpose: autoVerify applies to the whole filter, so putting our
 				own host next to kotatsu.app would make verification of ours depend on a domain this
@@ -1589,7 +1582,7 @@
 		<activity-alias
 			android:name="app.kuroha.details.ui.DetailsByLinkActivity"
 			android:exported="true"
-			android:targetActivity="app.kuroha.details.ui.DetailsActivity">
+			android:targetActivity="app.kuroha.details.ui.DetailsExpressiveActivity">
 
 			<intent-filter android:autoVerify="false">
 				<action android:name="android.intent.action.VIEW" />

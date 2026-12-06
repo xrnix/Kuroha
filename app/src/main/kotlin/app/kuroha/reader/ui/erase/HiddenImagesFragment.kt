@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import app.kuroha.R
 import app.kuroha.core.ui.BaseViewModel
-import app.kuroha.core.ui.compose.KurohaTheme
+import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.list.ui.model.ListModel
 import app.kuroha.reader.data.erase.HiddenImageEntity
 import app.kuroha.reader.data.erase.HiddenImagesRepository
@@ -186,7 +186,7 @@ private fun HiddenImagesScreen(viewModel: HiddenImagesViewModel) {
 							}
 							Column(modifier = Modifier.weight(1f)) {
 								Text(
-									text = entity.mangaTitle,
+									text = entity.mangaTitle.orEmpty(),
 									style = MaterialTheme.typography.bodyLarge,
 									fontWeight = FontWeight.Medium,
 									maxLines = 2,
