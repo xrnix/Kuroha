@@ -4,30 +4,31 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import dagger.hilt.android.AndroidEntryPoint
@@ -35,10 +36,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import app.kuroha.R
 import app.kuroha.core.nav.router
-import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.widgets.ChipsView
+import app.kuroha.core.util.ext.HapticEffect
+import app.kuroha.core.util.ext.rememberHapticEffect
 import app.kuroha.filter.data.PersistableFilter
 import app.kuroha.filter.ui.model.FilterHeaderModel
+import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.ContentRating
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Demographic
@@ -120,32 +123,41 @@ private fun FilterHeaderStrip(
 	onChipClose: (Any?) -> Unit,
 ) {
 	if (chips.isEmpty()) return
-	val scrollState = rememberScrollState()
-	LaunchedEffect(chips) {
-		scrollState.scrollTo(0)
+	val cs = MaterialTheme.colorScheme
+	val haptic = rememberHapticEffect()
+	val listState = rememberLazyListState()
+	LaunchedEffect(chips.size) {
+		listState.scrollToItem(0)
 	}
-	Row(
-		modifier = Modifier
-			.fillMaxWidth()
-			.horizontalScroll(scrollState)
-			.padding(horizontal = 12.dp, vertical = 4.dp),
+	LazyRow(
+		state = listState,
+		contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 		horizontalArrangement = Arrangement.spacedBy(8.dp),
 		verticalAlignment = Alignment.CenterVertically,
+		modifier = Modifier.fillMaxWidth(),
 	) {
-		chips.forEach { chip ->
+		itemsIndexed(
+			items = chips,
+			key = { idx, chip -> "fh_${idx}_${chip.title}_${chip.titleResId}" },
+		) { _, chip ->
 			val label = chip.title?.toString()
 				?: if (chip.titleResId != 0) stringResource(chip.titleResId) else ""
-			val colors = MaterialTheme.colorScheme
 			FilterChip(
 				selected = chip.isChecked,
 				onClick = {
+					haptic(HapticEffect.CONFIRM)
 					if (chip.isCloseable) {
 						onChipClose(chip.data)
 					} else {
 						onChipClick(chip)
 					}
 				},
-				label = { Text(text = label) },
+				label = {
+					Text(
+						text = label,
+						fontWeight = if (chip.isChecked) FontWeight.SemiBold else FontWeight.Normal,
+					)
+				},
 				trailingIcon = if (chip.isCloseable) {
 					{
 						Icon(
@@ -157,11 +169,11 @@ private fun FilterHeaderStrip(
 				} else null,
 				shape = RoundedCornerShape(50),
 				colors = FilterChipDefaults.filterChipColors(
-					containerColor = colors.surfaceContainer,
-					labelColor = colors.onSurfaceVariant,
-					selectedContainerColor = colors.primary,
-					selectedLabelColor = colors.onPrimary,
-					selectedTrailingIconColor = colors.onPrimary,
+					containerColor = cs.surfaceContainer,
+					labelColor = cs.onSurfaceVariant,
+					selectedContainerColor = cs.primary,
+					selectedLabelColor = cs.onPrimary,
+					selectedTrailingIconColor = cs.onPrimary,
 				),
 				border = null,
 			)

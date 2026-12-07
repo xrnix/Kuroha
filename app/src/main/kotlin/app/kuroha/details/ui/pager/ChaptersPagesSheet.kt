@@ -5,6 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,14 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,8 +39,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
@@ -107,6 +107,11 @@ class ChaptersPagesSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 	}
 }
 
+private data class SheetIconTab(
+	val iconRes: Int,
+	val descRes: Int,
+)
+
 @Composable
 private fun ChaptersPagesContent(
 	viewModel: ChaptersPagesViewModel,
@@ -115,21 +120,22 @@ private fun ChaptersPagesContent(
 	isSheetDialog: Boolean,
 	onPageChanged: (Int) -> Unit,
 ) {
+	val cs = MaterialTheme.colorScheme
 	val isReversed by viewModel.isChaptersReversed.collectAsState()
 	val isGrid by viewModel.isChaptersInGridView.collectAsState()
-	val newChaptersCount by viewModel.newChaptersCount.collectAsState()
 
 	var selectedTab by remember { mutableIntStateOf(initialTab) }
 	var pagerRef by remember { mutableStateOf<ViewPager2?>(null) }
 	var searchOpen by remember { mutableStateOf(false) }
 	var query by remember { mutableStateOf("") }
 
-	val tabTitles = remember(adapter.isPagesTabEnabled, newChaptersCount) {
+	val tabs = remember(adapter.isPagesTabEnabled) {
 		buildList {
-			val chLabel = if (newChaptersCount > 0) "Chapters ($newChaptersCount)" else null
-			add(chLabel to R.string.chapters)
-			if (adapter.isPagesTabEnabled) add(null to R.string.pages)
-			add(null to R.string.bookmarks)
+			add(SheetIconTab(R.drawable.ic_list, R.string.chapters))
+			if (adapter.isPagesTabEnabled) {
+				add(SheetIconTab(R.drawable.ic_grid, R.string.pages))
+			}
+			add(SheetIconTab(R.drawable.ic_bookmark, R.string.bookmarks))
 		}
 	}
 
@@ -151,29 +157,52 @@ private fun ChaptersPagesContent(
 						.width(36.dp)
 						.height(4.dp)
 						.clip(RoundedCornerShape(50))
-						.background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+						.background(cs.onSurfaceVariant.copy(alpha = 0.4f)),
 				)
 			}
 		}
 
-		// Header row with title + chapter actions (never squishes the tabs!)
+		// Original sheet_chapters_pages toolbar: compact icon-pill tabs on the left, chapter actions on the right
 		Row(
 			modifier = Modifier
 				.fillMaxWidth()
-				.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+				.padding(horizontal = 12.dp, vertical = 6.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			val currentTitle = tabTitles.getOrNull(selectedTab)?.let { (custom, res) ->
-				custom ?: stringResource(res)
-			} ?: stringResource(R.string.chapters)
-			Text(
-				text = currentTitle,
-				style = MaterialTheme.typography.titleMedium,
-				fontWeight = FontWeight.SemiBold,
-				maxLines = 1,
-				overflow = TextOverflow.Ellipsis,
-				modifier = Modifier.weight(1f),
-			)
+			if (tabs.size > 1) {
+				Row(
+					horizontalArrangement = Arrangement.spacedBy(4.dp),
+					verticalAlignment = Alignment.CenterVertically,
+				) {
+					tabs.forEachIndexed { idx, tab ->
+						val isSelected = idx == selectedTab
+						Surface(
+							shape = RoundedCornerShape(50),
+							color = if (isSelected) cs.surfaceContainerHigh else Color.Transparent,
+							modifier = Modifier
+								.width(56.dp)
+								.height(40.dp)
+								.clip(RoundedCornerShape(50))
+								.clickable {
+									selectedTab = idx
+									pagerRef?.setCurrentItem(idx, true)
+								},
+						) {
+							Box(contentAlignment = Alignment.Center) {
+								Icon(
+									painter = painterResource(tab.iconRes),
+									contentDescription = stringResource(tab.descRes),
+									tint = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
+									modifier = Modifier.size(22.dp),
+								)
+							}
+						}
+					}
+				}
+			}
+
+			Spacer(modifier = Modifier.weight(1f))
+
 			if (selectedTab == 0) {
 				IconButton(onClick = {
 					searchOpen = !searchOpen
@@ -185,12 +214,14 @@ private fun ChaptersPagesContent(
 					Icon(
 						painter = painterResource(if (searchOpen) R.drawable.ic_close else R.drawable.ic_search),
 						contentDescription = stringResource(R.string.search),
+						tint = cs.onSurface,
 					)
 				}
 				IconButton(onClick = { viewModel.setChaptersReversed(!isReversed) }) {
 					Icon(
 						painter = painterResource(R.drawable.ic_arrow_up),
 						contentDescription = null,
+						tint = cs.onSurface,
 						modifier = Modifier.rotate(if (isReversed) 0f else 180f),
 					)
 				}
@@ -198,6 +229,7 @@ private fun ChaptersPagesContent(
 					Icon(
 						painter = painterResource(if (isGrid) R.drawable.ic_list else R.drawable.ic_grid),
 						contentDescription = null,
+						tint = cs.onSurface,
 					)
 				}
 			}
@@ -217,32 +249,6 @@ private fun ChaptersPagesContent(
 					.fillMaxWidth()
 					.padding(horizontal = 16.dp, vertical = 6.dp),
 			)
-		}
-
-		// Full-width Tab Row below header
-		if (tabTitles.size > 1) {
-			PrimaryTabRow(
-				selectedTabIndex = selectedTab.coerceIn(0, tabTitles.lastIndex),
-				containerColor = Color.Transparent,
-				modifier = Modifier.fillMaxWidth(),
-			) {
-				tabTitles.forEachIndexed { idx, (customLabel, resId) ->
-					Tab(
-						selected = idx == selectedTab,
-						onClick = {
-							selectedTab = idx
-							pagerRef?.setCurrentItem(idx, true)
-						},
-						text = {
-							Text(
-								text = customLabel ?: stringResource(resId),
-								maxLines = 1,
-								overflow = TextOverflow.Ellipsis,
-							)
-						},
-					)
-				}
-			}
 		}
 
 		AndroidView(

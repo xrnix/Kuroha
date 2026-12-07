@@ -92,24 +92,29 @@ class MangaListActivity :
 							Row(
 								modifier = Modifier
 									.fillMaxWidth()
-									.height(48.dp)
-									.padding(horizontal = 8.dp),
+									.height(52.dp),
 								verticalAlignment = Alignment.CenterVertically,
 							) {
 								if (sortOrderTitleRes != 0) {
 									FilledTonalButton(
 										onClick = { router.showFilterSheet() },
 										shape = RoundedCornerShape(50),
-										modifier = Modifier.padding(end = 6.dp),
+										contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+										modifier = Modifier.padding(start = 12.dp, end = 4.dp),
 									) {
-										Text(text = stringResource(sortOrderTitleRes))
+										androidx.compose.material3.Icon(
+											painter = androidx.compose.ui.res.painterResource(R.drawable.ic_filter_menu),
+											contentDescription = null,
+											modifier = Modifier.padding(end = 6.dp),
+										)
+										Text(text = stringResource(sortOrderTitleRes), maxLines = 1)
 									}
 								}
 								FragmentContainerHost(
 									containerId = R.id.container_filter_header,
 									modifier = Modifier
 										.weight(1f)
-										.height(48.dp),
+										.height(52.dp),
 								) {
 									if (findFilterOwner() != null &&
 										supportFragmentManager.findFragmentById(R.id.container_filter_header) == null

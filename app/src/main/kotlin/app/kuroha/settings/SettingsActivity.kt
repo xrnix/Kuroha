@@ -3,20 +3,28 @@ package app.kuroha.settings
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
@@ -52,6 +60,7 @@ class SettingsActivity :
 	PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
 	private val viewModel: SettingsSearchViewModel by viewModels()
+	private var detailSectionTitle by mutableStateOf<String?>(null)
 
 	private val isDualPane: Boolean
 		get() = resources.configuration.screenWidthDp >= 600
@@ -66,27 +75,33 @@ class SettingsActivity :
 		setComposeContent {
 			val isSearchActive by viewModel.isSearchActive.collectAsState()
 			val dualPane = LocalConfiguration.current.screenWidthDp >= 600
-			Scaffold(
-				topBar = {
-					SupportActionBarHost(
-						activity = this,
-						showHomeAsUp = true,
-						showUpAsClose = false,
-					)
-				},
-			) { padding ->
+			val cs = MaterialTheme.colorScheme
+
+			if (dualPane) {
+				// Matches layout-w600dp-land/activity_settings.xml:
+				// Left master pane = 40% clamped to 320..400dp with its own toolbar; right detail pane = remaining width with section header
 				Box(
 					modifier = Modifier
 						.fillMaxSize()
-						.padding(padding),
+						.background(cs.background),
 				) {
-					if (dualPane) {
-						Row(modifier = Modifier.fillMaxSize()) {
+					Row(modifier = Modifier.fillMaxSize()) {
+						Column(
+							modifier = Modifier
+								.weight(0.4f)
+								.widthIn(min = 320.dp, max = 400.dp)
+								.fillMaxHeight(),
+						) {
+							SupportActionBarHost(
+								activity = this@SettingsActivity,
+								showHomeAsUp = true,
+								showUpAsClose = false,
+							)
 							FragmentContainerHost(
 								containerId = R.id.container_master,
 								modifier = Modifier
-									.width(320.dp)
-									.fillMaxHeight(),
+									.fillMaxWidth()
+									.weight(1f),
 							) {
 								if (supportFragmentManager.findFragmentById(R.id.container_master) == null) {
 									supportFragmentManager.commit {
@@ -95,33 +110,48 @@ class SettingsActivity :
 									}
 								}
 							}
-							VerticalDivider()
+						}
+
+						VerticalDivider(thickness = 1.dp, color = cs.surfaceDim)
+
+						Column(
+							modifier = Modifier
+								.weight(0.6f)
+								.fillMaxHeight()
+								.statusBarsPadding(),
+						) {
+							detailSectionTitle?.takeIf { it.isNotBlank() }?.let { header ->
+								Text(
+									text = header,
+									style = MaterialTheme.typography.titleSmall,
+									color = cs.onSurface,
+									maxLines = 1,
+									overflow = TextOverflow.Ellipsis,
+									modifier = Modifier
+										.fillMaxWidth()
+										.padding(horizontal = 24.dp, vertical = 16.dp),
+								)
+							}
 							FragmentContainerHost(
 								containerId = R.id.container,
 								modifier = Modifier
-									.weight(1f)
-									.fillMaxHeight(),
+									.fillMaxWidth()
+									.weight(1f),
 							) {
 								if (supportFragmentManager.findFragmentById(R.id.container) == null) {
 									openDefaultFragment(dualPane = true)
 								}
 							}
 						}
-					} else {
-						FragmentContainerHost(
-							containerId = R.id.container,
-							modifier = Modifier.fillMaxSize(),
-						) {
-							if (supportFragmentManager.findFragmentById(R.id.container) == null) {
-								openDefaultFragment(dualPane = false)
-							}
-						}
 					}
 
 					if (isSearchActive) {
 						Surface(
-							color = MaterialTheme.colorScheme.surface,
-							modifier = Modifier.fillMaxSize(),
+							color = cs.surface,
+							modifier = Modifier
+								.fillMaxSize()
+								.statusBarsPadding()
+								.padding(top = 56.dp),
 						) {
 							FragmentContainerHost(
 								containerId = R.id.container_search,
@@ -131,6 +161,50 @@ class SettingsActivity :
 									supportFragmentManager.commitNow {
 										setReorderingAllowed(true)
 										replace(R.id.container_search, SettingsSearchFragment::class.java, null)
+									}
+								}
+							}
+						}
+					}
+				}
+			} else {
+				Scaffold(
+					topBar = {
+						SupportActionBarHost(
+							activity = this@SettingsActivity,
+							showHomeAsUp = true,
+							showUpAsClose = false,
+						)
+					},
+				) { padding ->
+					Box(
+						modifier = Modifier
+							.fillMaxSize()
+							.padding(padding),
+					) {
+						FragmentContainerHost(
+							containerId = R.id.container,
+							modifier = Modifier.fillMaxSize(),
+						) {
+							if (supportFragmentManager.findFragmentById(R.id.container) == null) {
+								openDefaultFragment(dualPane = false)
+							}
+						}
+
+						if (isSearchActive) {
+							Surface(
+								color = cs.surface,
+								modifier = Modifier.fillMaxSize(),
+							) {
+								FragmentContainerHost(
+									containerId = R.id.container_search,
+									modifier = Modifier.fillMaxSize(),
+								) {
+									if (supportFragmentManager.findFragmentById(R.id.container_search) == null) {
+										supportFragmentManager.commitNow {
+											setReorderingAllowed(true)
+											replace(R.id.container_search, SettingsSearchFragment::class.java, null)
+										}
 									}
 								}
 							}
@@ -155,7 +229,11 @@ class SettingsActivity :
 	}
 
 	fun setSectionTitle(title: CharSequence?) {
-		setTitle(title ?: getString(R.string.settings))
+		if (isDualPane) {
+			detailSectionTitle = title?.toString()
+		} else {
+			setTitle(title ?: getString(R.string.settings))
+		}
 	}
 
 	fun openFragment(fragmentClass: Class<out Fragment>, args: Bundle?, isFromRoot: Boolean) {

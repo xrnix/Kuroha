@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import app.kuroha.core.parser.favicon.faviconUri
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -386,7 +388,7 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 		Scaffold(
 			topBar = {
 				TopAppBar(
-					title = { Text(text = stringResource(R.string.sources_catalog)) },
+					title = { Text(text = stringResource(R.string.extensions_catalog)) },
 					navigationIcon = {
 						IconButton(onClick = { finish() }) {
 							Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
@@ -562,27 +564,26 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 						) {
 							LazyColumn(
 								state = listState,
-								contentPadding = PaddingValues(16.dp),
-								verticalArrangement = Arrangement.spacedBy(8.dp),
+								contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
 								modifier = Modifier.fillMaxSize(),
 							) {
-								items(items, key = { item ->
+								itemsIndexed(items, key = { idx, item ->
 									when (item) {
-										is SourceCatalogItem.Extension -> "ext_${item.packageName}_${item.action}_${item.storeId}"
-										is SourceCatalogItem.Hint -> "hint_${item.title}"
-										is ListHeader -> "hdr_${item.hashCode()}"
-										is ButtonFooter -> "btn_${item.textResId}"
-										else -> item.javaClass.simpleName
+										is SourceCatalogItem.Extension -> "ext_${idx}_${item.packageName}_${item.action}_${item.storeId}"
+										is SourceCatalogItem.Hint -> "hint_${idx}_${item.title}"
+										is ListHeader -> "hdr_${idx}_${item.hashCode()}"
+										is ButtonFooter -> "btn_${idx}_${item.textResId}"
+										else -> "o_${idx}_${item.javaClass.simpleName}"
 									}
-								}) { item ->
+								}) { index, item ->
 									when (item) {
 										is ListHeader -> {
 											Text(
 												text = item.getText(this@SourcesCatalogActivity)?.toString().orEmpty(),
 												style = MaterialTheme.typography.titleSmall,
 												fontWeight = FontWeight.SemiBold,
-												color = MaterialTheme.colorScheme.primary,
-												modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+												color = MaterialTheme.colorScheme.onSurface,
+												modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp),
 											)
 										}
 
@@ -597,8 +598,15 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 										}
 
 										is SourceCatalogItem.Extension -> {
+											val prevIsExt = items.getOrNull(index - 1) is SourceCatalogItem.Extension
+											val nextIsExt = items.getOrNull(index + 1) is SourceCatalogItem.Extension
+											val topCorner = if (prevIsExt) 4.dp else 16.dp
+											val bottomCorner = if (nextIsExt) 4.dp else 16.dp
+											val bottomGap = if (nextIsExt) 3.dp else 12.dp
 											ExtensionCatalogRow(
 												item = item,
+												shape = RoundedCornerShape(topStart = topCorner, topEnd = topCorner, bottomStart = bottomCorner, bottomEnd = bottomCorner),
+												bottomGap = bottomGap,
 												onOpen = {
 													item.sourceName?.let { router.openList(MangaSource(it), null, null) }
 												},
@@ -679,6 +687,8 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 	@Composable
 	private fun ExtensionCatalogRow(
 		item: SourceCatalogItem.Extension,
+		shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+		bottomGap: androidx.compose.ui.unit.Dp = 8.dp,
 		onOpen: () -> Unit,
 		onAction: () -> Unit,
 		onSettings: () -> Unit,
@@ -686,25 +696,28 @@ class SourcesCatalogActivity : BaseComposeActivity() {
 	) {
 		val isInstalled = item.sourceName != null
 		Surface(
-			shape = RoundedCornerShape(16.dp),
-			color = MaterialTheme.colorScheme.surfaceContainerLow,
+			shape = shape,
+			color = MaterialTheme.colorScheme.surfaceContainer,
 			modifier = Modifier
 				.fillMaxWidth()
+				.padding(bottom = bottomGap)
+				.clip(shape)
 				.clickable(enabled = isInstalled, onClick = onOpen),
 		) {
 			Row(
 				modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
 				verticalAlignment = Alignment.CenterVertically,
 			) {
-				val iconModel: Any? = item.iconUrl ?: item.sourceIconName?.let { MangaSource(it) }
+				val iconModel: Any? = item.iconUrl ?: item.sourceIconName?.let { MangaSource(it).faviconUri() }
 				if (iconModel != null) {
 					AsyncImage(
 						model = iconModel,
 						contentDescription = null,
 						contentScale = ContentScale.Crop,
 						modifier = Modifier
-							.size(40.dp)
-							.clip(RoundedCornerShape(10.dp)),
+							.size(44.dp)
+							.clip(RoundedCornerShape(12.dp))
+							.background(MaterialTheme.colorScheme.surfaceContainerHigh),
 					)
 					Spacer(modifier = Modifier.width(12.dp))
 				}

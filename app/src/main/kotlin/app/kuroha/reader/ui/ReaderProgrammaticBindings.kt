@@ -493,8 +493,15 @@ class ReaderActionsBinding private constructor(
 					backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
 					iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
 					iconPadding = 0
+					minWidth = 0
+					minimumWidth = 0
+					minHeight = 0
+					minimumHeight = 0
+					insetLeft = 0
+					insetRight = 0
 					insetTop = 0
 					insetBottom = 0
+					setPadding(0, 0, 0, 0)
 				}
 				wrapper.addView(btn)
 				parent.addView(wrapper)
@@ -891,7 +898,7 @@ class ReaderActivityBinding private constructor(
 				elevation = context.dp(6).toFloat()
 				clipToOutline = true
 				layoutParams = CoordinatorLayout.LayoutParams(
-					ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT,
 				).apply {
 					gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
