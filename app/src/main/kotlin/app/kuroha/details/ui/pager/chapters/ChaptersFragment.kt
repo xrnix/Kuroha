@@ -232,6 +232,7 @@ private fun ChaptersScreen(
 			) {
 				quickFilter.forEach { chip ->
 					val branch = chip.data as? ListFilterOption.Branch
+					val colors = MaterialTheme.colorScheme
 					FilterChip(
 						selected = chip.isChecked,
 						onClick = {
@@ -240,6 +241,14 @@ private fun ChaptersScreen(
 							}
 						},
 						label = { Text(text = chip.title?.toString().orEmpty()) },
+						shape = RoundedCornerShape(50),
+						colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+							containerColor = colors.surfaceContainer,
+							labelColor = colors.onSurfaceVariant,
+							selectedContainerColor = colors.primary,
+							selectedLabelColor = colors.onPrimary,
+						),
+						border = null,
 					)
 				}
 			}

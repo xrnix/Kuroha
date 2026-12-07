@@ -73,6 +73,7 @@ import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.rememberHapticEffect
 import app.kuroha.list.domain.ListFilterOption
 import app.kuroha.list.ui.model.EmptyState
+import app.kuroha.list.ui.model.ErrorState
 import app.kuroha.list.ui.model.ListHeader
 import app.kuroha.list.ui.model.LoadingFooter
 import app.kuroha.list.ui.model.LoadingState
@@ -273,7 +274,7 @@ private fun FeedScreen(
 							text = item.getText(context)?.toString().orEmpty(),
 							style = MaterialTheme.typography.titleSmall,
 							fontWeight = FontWeight.SemiBold,
-							color = cs.primary,
+							color = cs.onSurface,
 							modifier = Modifier.padding(top = 8.dp, bottom = 6.dp, start = 4.dp),
 						)
 					}
@@ -407,6 +408,27 @@ private fun FeedScreen(
 									textAlign = TextAlign.Center,
 								)
 							}
+						}
+					}
+
+					is ErrorState -> {
+						Column(
+							modifier = Modifier.fillMaxWidth().padding(32.dp),
+							horizontalAlignment = Alignment.CenterHorizontally,
+						) {
+							Icon(
+								painter = painterResource(R.drawable.ic_error_large),
+								contentDescription = null,
+								tint = cs.onSurfaceVariant,
+								modifier = Modifier.size(48.dp),
+							)
+							Spacer(modifier = Modifier.height(12.dp))
+							Text(
+								text = item.exception.getDisplayMessage(context.resources),
+								style = MaterialTheme.typography.bodyMedium,
+								color = cs.onSurface,
+								textAlign = TextAlign.Center,
+							)
 						}
 					}
 

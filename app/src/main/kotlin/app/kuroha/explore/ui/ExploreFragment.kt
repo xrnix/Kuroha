@@ -569,7 +569,7 @@ private fun ExploreActionCard(
 				Icon(
 					painter = painterResource(iconRes),
 					contentDescription = label,
-					tint = cs.onSurfaceVariant,
+					tint = cs.onSurface,
 					modifier = Modifier.size(22.dp),
 				)
 			}
@@ -577,7 +577,7 @@ private fun ExploreActionCard(
 			Text(
 				text = label,
 				style = MaterialTheme.typography.labelMedium,
-				color = cs.onSurfaceVariant,
+				color = cs.onSurface,
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 				textAlign = TextAlign.Center,

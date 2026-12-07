@@ -575,7 +575,7 @@ abstract class MangaListFragment : Fragment() {
 									text = item.getText(context)?.toString().orEmpty(),
 									style = MaterialTheme.typography.titleSmall,
 									fontWeight = FontWeight.SemiBold,
-									color = MaterialTheme.colorScheme.primary,
+									color = MaterialTheme.colorScheme.onSurface,
 									modifier = Modifier.weight(1f),
 								)
 								if (!item.badge.isNullOrBlank()) {

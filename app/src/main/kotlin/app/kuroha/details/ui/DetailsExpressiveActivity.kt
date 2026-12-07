@@ -204,7 +204,7 @@ class DetailsExpressiveActivity : BaseComposeActivity() {
 			androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
 				Box(
 					modifier = Modifier
-						.weight(if (isDualPane) 0.52f else 1f)
+						.weight(1f)
 						.fillMaxSize(),
 				) {
 					PullToRefreshBox(
@@ -262,10 +262,9 @@ class DetailsExpressiveActivity : BaseComposeActivity() {
 				}
 
 				if (isDualPane) {
-					androidx.compose.material3.VerticalDivider()
 					Box(
 						modifier = Modifier
-							.weight(0.48f)
+							.weight(0.8f)
 							.fillMaxSize()
 							.statusBarsPadding(),
 					) {

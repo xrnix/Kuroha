@@ -450,7 +450,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 			modifier = Modifier
 				.fillMaxWidth()
 				.statusBarsPadding()
-				.padding(horizontal = 4.dp, vertical = 6.dp),
+				.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			Row(
@@ -465,7 +465,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 					Icon(
 						painter = painterResource(R.drawable.ic_manga_source),
 						contentDescription = stringResource(R.string.remote_sources),
-						tint = cs.onSurfaceVariant,
+						tint = cs.onSurface,
 					)
 				}
 
@@ -488,7 +488,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 						Icon(
 							painter = painterResource(R.drawable.ic_search),
 							contentDescription = null,
-							tint = cs.onSurfaceVariant,
+							tint = cs.onSurface,
 							modifier = Modifier.size(20.dp),
 						)
 						Spacer(modifier = Modifier.width(8.dp))
@@ -510,7 +510,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 								Icon(
 									painter = painterResource(R.drawable.ic_close),
 									contentDescription = stringResource(R.string.clear),
-									tint = cs.onSurfaceVariant,
+									tint = cs.onSurface,
 									modifier = Modifier.size(18.dp),
 								)
 							}
@@ -526,7 +526,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 						Icon(
 							painter = painterResource(R.drawable.ic_filter_menu),
 							contentDescription = stringResource(R.string.filter),
-							tint = cs.onSurfaceVariant,
+							tint = cs.onSurface,
 						)
 					}
 				}
@@ -543,7 +543,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 						Icon(
 							painter = painterResource(R.drawable.ic_more_horiz),
 							contentDescription = stringResource(R.string.more),
-							tint = cs.onSurfaceVariant,
+							tint = cs.onSurface,
 						)
 					}
 				}
