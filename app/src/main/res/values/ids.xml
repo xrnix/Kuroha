@@ -41,4 +41,5 @@
 	<item name="container_search" type="id" />
 	<item name="button_prev" type="id" />
 	<item name="button_next" type="id" />
+	<item name="tag_page_info_binding" type="id" />
 </resources>

@@ -118,12 +118,16 @@ class DiscoverFragment : Fragment() {
 	private val viewModel by viewModels<DiscoverViewModel>()
 	private var showGridSizeDialog by mutableStateOf(false)
 
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		addMenuProvider(DiscoverMenuProvider())
+	}
+
 	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
 		savedInstanceState: Bundle?,
 	): View {
-		addMenuProvider(DiscoverMenuProvider())
 		return ComposeView(requireContext()).apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {

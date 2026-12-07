@@ -73,7 +73,7 @@ class PageInfoBinding private constructor(
 	override fun getRoot(): View = rootView
 
 	companion object {
-		private val TAG_KEY = View.generateViewId()
+		private val TAG_KEY = R.id.tag_page_info_binding
 
 		fun attachTo(parent: FrameLayout): PageInfoBinding {
 			val context = parent.context

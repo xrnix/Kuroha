@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
@@ -68,7 +69,7 @@ class FavouritesContainerFragment : Fragment() {
 		savedInstanceState: Bundle?,
 	): View {
 		val pagerAdapter = FavouritesContainerAdapter(this)
-		val composeView = ComposeView(requireContext()).apply {
+		return ComposeView(requireContext()).apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
@@ -81,9 +82,12 @@ class FavouritesContainerFragment : Fragment() {
 				}
 			}
 		}
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
 		addMenuProvider(FavouritesContainerMenuProvider(router, this))
-		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(composeView))
-		return composeView
+		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(view))
 	}
 
 	override fun onDestroyView() {
@@ -142,49 +146,15 @@ private fun FavouritesContainerScreen(
 		}
 	}
 
-	if (isEmpty) {
-		Box(
-			modifier = Modifier
-				.fillMaxSize()
-				.padding(32.dp),
-			contentAlignment = Alignment.Center,
-		) {
-			Column(
-				horizontalAlignment = Alignment.CenterHorizontally,
-				verticalArrangement = Arrangement.Center,
-			) {
-				Icon(
-					painter = painterResource(R.drawable.ic_empty_favourites),
-					contentDescription = null,
-					tint = MaterialTheme.colorScheme.onSurfaceVariant,
-					modifier = Modifier.size(56.dp),
-				)
-				Spacer(modifier = Modifier.height(14.dp))
-				Text(
-					text = stringResource(R.string.text_empty_holder_primary),
-					style = MaterialTheme.typography.titleMedium,
-					textAlign = TextAlign.Center,
-				)
-				Spacer(modifier = Modifier.height(6.dp))
-				Text(
-					text = stringResource(R.string.empty_favourite_categories),
-					style = MaterialTheme.typography.bodyMedium,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-					textAlign = TextAlign.Center,
-				)
-				Spacer(modifier = Modifier.height(16.dp))
-				Button(onClick = onManageClick, shape = RoundedCornerShape(50)) {
-					Text(text = stringResource(R.string.manage))
-				}
-			}
-		}
-	} else {
+	Box(modifier = Modifier.fillMaxSize()) {
 		Column(modifier = Modifier.fillMaxSize()) {
-			if (categories.isNotEmpty()) {
+			if (categories.size > 1) {
 				val safeTab = selectedTab.coerceIn(0, categories.lastIndex)
 				PrimaryScrollableTabRow(
 					selectedTabIndex = safeTab,
 					edgePadding = 12.dp,
+					containerColor = Color.Transparent,
+					divider = {},
 					modifier = Modifier.fillMaxWidth(),
 				) {
 					categories.forEachIndexed { index, cat ->
@@ -229,6 +199,44 @@ private fun FavouritesContainerScreen(
 					.fillMaxWidth()
 					.weight(1f),
 			)
+		}
+
+		if (isEmpty && categories.isEmpty()) {
+			Box(
+				modifier = Modifier
+					.fillMaxSize()
+					.padding(32.dp),
+				contentAlignment = Alignment.Center,
+			) {
+				Column(
+					horizontalAlignment = Alignment.CenterHorizontally,
+					verticalArrangement = Arrangement.Center,
+				) {
+					Icon(
+						painter = painterResource(R.drawable.ic_empty_favourites),
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.onSurfaceVariant,
+						modifier = Modifier.size(56.dp),
+					)
+					Spacer(modifier = Modifier.height(14.dp))
+					Text(
+						text = stringResource(R.string.text_empty_holder_primary),
+						style = MaterialTheme.typography.titleMedium,
+						textAlign = TextAlign.Center,
+					)
+					Spacer(modifier = Modifier.height(6.dp))
+					Text(
+						text = stringResource(R.string.empty_favourite_categories),
+						style = MaterialTheme.typography.bodyMedium,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						textAlign = TextAlign.Center,
+					)
+					Spacer(modifier = Modifier.height(16.dp))
+					Button(onClick = onManageClick, shape = RoundedCornerShape(50)) {
+						Text(text = stringResource(R.string.manage))
+					}
+				}
+			}
 		}
 	}
 }

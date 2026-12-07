@@ -89,7 +89,7 @@ class FeedFragment : Fragment() {
 		container: ViewGroup?,
 		savedInstanceState: Bundle?,
 	): View {
-		val composeView = ComposeView(requireContext()).apply {
+		return ComposeView(requireContext()).apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
@@ -105,12 +105,15 @@ class FeedFragment : Fragment() {
 				}
 			}
 		}
-		addMenuProvider(FeedMenuProvider(composeView, viewModel))
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+		addMenuProvider(FeedMenuProvider(view, viewModel))
 		viewModel.isHeaderEnabled.drop(1).observe(viewLifecycleOwner, MenuInvalidator(requireActivity()))
 		viewModel.onError.observeEvent(viewLifecycleOwner) { e ->
 			Toast.makeText(requireContext(), e.getDisplayMessage(resources), Toast.LENGTH_SHORT).show()
 		}
-		return composeView
 	}
 }
 

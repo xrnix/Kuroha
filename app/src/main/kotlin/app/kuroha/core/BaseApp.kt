@@ -39,7 +39,12 @@ import javax.inject.Inject
 import javax.inject.Provider
 
 @HiltAndroidApp
-open class BaseApp : Application(), Configuration.Provider {
+open class BaseApp : Application(), Configuration.Provider, coil3.SingletonImageLoader.Factory {
+
+	@Inject
+	lateinit var imageLoaderProvider: Provider<coil3.ImageLoader>
+
+	override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader = imageLoaderProvider.get()
 
 	@Inject
 	lateinit var databaseObserversProvider: Provider<Set<@JvmSuppressWildcards InvalidationTracker.Observer>>

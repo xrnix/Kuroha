@@ -450,14 +450,25 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 			modifier = Modifier
 				.fillMaxWidth()
 				.statusBarsPadding()
-				.padding(horizontal = 12.dp, vertical = 8.dp),
+				.padding(horizontal = 4.dp, vertical = 6.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			Row(
 				modifier = Modifier.fillMaxWidth(),
 				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(6.dp),
+				horizontalArrangement = Arrangement.spacedBy(4.dp),
 			) {
+				IconButton(
+					onClick = onSourcesClick,
+					modifier = Modifier.size(48.dp),
+				) {
+					Icon(
+						painter = painterResource(R.drawable.ic_manga_source),
+						contentDescription = stringResource(R.string.remote_sources),
+						tint = cs.onSurfaceVariant,
+					)
+				}
+
 				Surface(
 					modifier = Modifier
 						.weight(1f)
@@ -472,7 +483,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 							.fillMaxSize()
 							.padding(horizontal = 16.dp),
 						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(10.dp),
+						horizontalArrangement = Arrangement.Center,
 					) {
 						Icon(
 							painter = painterResource(R.drawable.ic_search),
@@ -480,6 +491,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 							tint = cs.onSurfaceVariant,
 							modifier = Modifier.size(20.dp),
 						)
+						Spacer(modifier = Modifier.width(8.dp))
 						Text(
 							text = activeFilter.ifEmpty {
 								stringResource(if (isLibraryTab) R.string.search_library else R.string.search_manga)
@@ -488,9 +500,9 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 							color = if (activeFilter.isNotEmpty()) cs.onSurface else cs.onSurfaceVariant,
 							maxLines = 1,
 							overflow = TextOverflow.Ellipsis,
-							modifier = Modifier.weight(1f),
 						)
 						if (activeFilter.isNotEmpty()) {
+							Spacer(modifier = Modifier.width(4.dp))
 							IconButton(
 								onClick = onClearFilter,
 								modifier = Modifier.size(32.dp),
@@ -507,34 +519,13 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 				}
 
 				if (isLibraryTab) {
-					Surface(
-						shape = CircleShape,
-						color = cs.surfaceContainerHigh,
-					) {
-						IconButton(
-							onClick = onLibraryFilterClick,
-							modifier = Modifier.size(44.dp),
-						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_filter_menu),
-								contentDescription = stringResource(R.string.filter),
-								tint = cs.onSurfaceVariant,
-							)
-						}
-					}
-				}
-
-				Surface(
-					shape = CircleShape,
-					color = cs.surfaceContainerHigh,
-				) {
 					IconButton(
-						onClick = onSourcesClick,
-						modifier = Modifier.size(44.dp),
+						onClick = onLibraryFilterClick,
+						modifier = Modifier.size(48.dp),
 					) {
 						Icon(
-							painter = painterResource(R.drawable.ic_storefront),
-							contentDescription = stringResource(R.string.remote_sources),
+							painter = painterResource(R.drawable.ic_filter_menu),
+							contentDescription = stringResource(R.string.filter),
 							tint = cs.onSurfaceVariant,
 						)
 					}
@@ -543,22 +534,17 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 				Box {
 					AndroidView(
 						factory = { ctx -> View(ctx).also(onRegisterOverflowAnchor) },
-						modifier = Modifier.size(44.dp),
+						modifier = Modifier.size(48.dp),
 					)
-					Surface(
-						shape = CircleShape,
-						color = cs.surfaceContainerHigh,
+					IconButton(
+						onClick = onOverflowClick,
+						modifier = Modifier.size(48.dp),
 					) {
-						IconButton(
-							onClick = onOverflowClick,
-							modifier = Modifier.size(44.dp),
-						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_more_horiz),
-								contentDescription = stringResource(R.string.more),
-								tint = cs.onSurfaceVariant,
-							)
-						}
+						Icon(
+							painter = painterResource(R.drawable.ic_more_horiz),
+							contentDescription = stringResource(R.string.more),
+							tint = cs.onSurfaceVariant,
+						)
 					}
 				}
 			}
