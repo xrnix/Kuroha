@@ -61,7 +61,7 @@ import org.koitharu.kotatsu.parsers.util.ifNullOrEmpty
 class PreviewFragment : Fragment() {
 
 	companion object {
-		fun newInstance(manga: Manga) = PreviewFragment().apply {
+		fun newInstance(manga: org.koitharu.kotatsu.parsers.model.Manga) = PreviewFragment().apply {
 			arguments = android.os.Bundle(1).apply {
 				putParcelable(app.kuroha.core.nav.AppRouter.KEY_MANGA, app.kuroha.core.model.parcelable.ParcelableManga(manga))
 			}
