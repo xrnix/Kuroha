@@ -189,7 +189,7 @@ private fun ChaptersPagesContent(
 				IconButton(onClick = { viewModel.setChaptersReversed(!isReversed) }) {
 					Icon(
 						painter = painterResource(if (isReversed) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down),
-						contentDescription = stringResource(R.string.reverse_order),
+						contentDescription = null,
 					)
 				}
 				IconButton(onClick = { viewModel.setChaptersInGridView(!isGrid) }) {
