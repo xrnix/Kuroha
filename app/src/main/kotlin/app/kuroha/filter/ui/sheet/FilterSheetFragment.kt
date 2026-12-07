@@ -43,22 +43,22 @@ import app.kuroha.core.ui.util.syncedRangeSliderState
 import app.kuroha.core.ui.util.syncedSliderState
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.getDisplayName
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.filter.ui.model.FilterProperty
 import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.YEAR_UNKNOWN
 import kotlin.math.roundToInt
 
-class FilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
+class FilterSheetFragment : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		val filter = FilterCoordinator.require(this)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

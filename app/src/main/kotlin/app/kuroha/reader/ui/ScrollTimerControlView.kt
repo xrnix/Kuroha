@@ -2,21 +2,15 @@ package app.kuroha.reader.ui
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.LayoutInflater
 import android.view.View
 import android.widget.CompoundButton
-import androidx.constraintlayout.widget.ConstraintLayout
+import android.widget.LinearLayout
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.transition.Slide
 import androidx.transition.TransitionManager
-import com.google.android.material.slider.LabelFormatter
-import com.google.android.material.slider.Slider
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.plus
 import app.kuroha.R
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ReaderMode
@@ -24,7 +18,11 @@ import app.kuroha.core.prefs.observeAsStateFlow
 import app.kuroha.core.util.ext.isAnimationsEnabled
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.parentView
-import app.kuroha.databinding.ViewScrollTimerBinding
+import com.google.android.material.slider.LabelFormatter
+import com.google.android.material.slider.Slider
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import java.text.NumberFormat
 import javax.inject.Inject
 import kotlin.math.abs
@@ -32,8 +30,8 @@ import kotlin.math.abs
 @AndroidEntryPoint
 class ScrollTimerControlView @JvmOverloads constructor(
 	context: Context,
-	attrs: AttributeSet? = null
-) : ConstraintLayout(context, attrs), CompoundButton.OnCheckedChangeListener, Slider.OnChangeListener,
+	attrs: AttributeSet? = null,
+) : LinearLayout(context, attrs), CompoundButton.OnCheckedChangeListener, Slider.OnChangeListener,
 	View.OnClickListener, LabelFormatter {
 
 	@Inject
@@ -41,7 +39,7 @@ class ScrollTimerControlView @JvmOverloads constructor(
 
 	var onVisibilityChangeListener: OnVisibilityChangeListener? = null
 
-	private val binding = ViewScrollTimerBinding.inflate(LayoutInflater.from(context), this)
+	private val binding = ScrollTimerBinding.inflate(context, this)
 
 	private var scrollTimer: ScrollTimer? = null
 	private val percentFormat = NumberFormat.getPercentInstance()
@@ -91,9 +89,9 @@ class ScrollTimerControlView @JvmOverloads constructor(
 	}
 
 	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.button_close -> hide()
-			R.id.button_fab -> settings.isReaderAutoscrollFabVisible = !settings.isReaderAutoscrollFabVisible
+		when (v) {
+			binding.buttonClose -> hide()
+			binding.buttonFab -> settings.isReaderAutoscrollFabVisible = !settings.isReaderAutoscrollFabVisible
 		}
 	}
 
@@ -107,7 +105,7 @@ class ScrollTimerControlView @JvmOverloads constructor(
 	override fun onValueChange(
 		slider: Slider,
 		value: Float,
-		fromUser: Boolean
+		fromUser: Boolean,
 	) {
 		if (fromUser) {
 			settings.readerAutoscrollSpeed = value

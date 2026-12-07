@@ -24,7 +24,7 @@ abstract class BaseFragment<B : ViewBinding> :
 		private set
 
 	protected val actionModeDelegate: ActionModeDelegate
-		get() = (requireActivity() as BaseActivity<*>).actionModeDelegate
+		get() = (requireActivity() as ActionModeDelegateOwner).actionModeDelegate
 
 	override fun onAttach(context: Context) {
 		super.onAttach(context)

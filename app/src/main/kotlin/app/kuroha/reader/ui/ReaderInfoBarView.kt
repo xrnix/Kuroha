@@ -95,6 +95,16 @@ class ReaderInfoBarView @JvmOverloads constructor(
 			invalidate()
 		}
 
+	fun setTextSizeSp(sp: Float) {
+		paint.textSize = android.util.TypedValue.applyDimension(
+			android.util.TypedValue.COMPLEX_UNIT_SP,
+			sp,
+			resources.displayMetrics,
+		)
+		requestLayout()
+		invalidate()
+	}
+
 	init {
 		context.withStyledAttributes(attrs, R.styleable.ReaderInfoBarView, defStyleAttr) {
 			paint.strokeWidth = getDimension(R.styleable.ReaderInfoBarView_android_strokeWidth, 2f)

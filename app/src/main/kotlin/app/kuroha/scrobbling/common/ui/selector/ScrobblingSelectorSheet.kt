@@ -65,24 +65,24 @@ import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.viewLifecycleScope
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.list.ui.model.LoadingFooter
 import app.kuroha.list.ui.model.LoadingState
 import app.kuroha.scrobbling.common.domain.model.ScrobblerManga
 import app.kuroha.scrobbling.common.ui.selector.model.ScrobblerHint
 
 @AndroidEntryPoint
-class ScrobblingSelectorSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class ScrobblingSelectorSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by viewModels<ScrobblingSelectorViewModel>()
 
 	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		disableFitToContents()
 

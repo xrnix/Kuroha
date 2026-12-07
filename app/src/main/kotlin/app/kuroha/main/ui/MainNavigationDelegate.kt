@@ -1,18 +1,10 @@
 package app.kuroha.main.ui
 
+import android.content.Context
 import android.os.Bundle
-import android.view.Gravity
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
-import android.widget.FrameLayout
 import androidx.annotation.AnimatorRes
 import androidx.annotation.IdRes
-import androidx.core.view.isEmpty
-import androidx.core.view.isVisible
-import androidx.core.view.iterator
-import androidx.core.view.size
-import androidx.core.view.updateLayoutParams
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -20,14 +12,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.material.navigation.NavigationBarView
-import com.google.android.material.navigationrail.NavigationRailView
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import app.kuroha.R
 import app.kuroha.bookmarks.ui.AllBookmarksFragment
 import app.kuroha.core.nav.AppRouter
@@ -35,137 +19,87 @@ import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.NavItem
 import app.kuroha.core.ui.util.PredictiveBackCallback
 import app.kuroha.core.ui.util.RecyclerViewOwner
-import app.kuroha.core.ui.widgets.FloatingBottomNavigationView
-import app.kuroha.core.ui.widgets.FloatingNavRailView
-import app.kuroha.core.ui.widgets.SlidingBottomNavigationView
-import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.buildBundle
-import app.kuroha.core.util.ext.hapticFeedback
 import app.kuroha.core.util.ext.isAnimationsEnabled
-import app.kuroha.core.util.ext.setContentDescriptionAndTooltip
 import app.kuroha.core.util.ext.smoothScrollToTop
-import app.kuroha.databinding.NavigationRailFabBinding
 import app.kuroha.discover.ui.DiscoverFragment
-import app.kuroha.explore.ui.ExploreContainerFragment
 import app.kuroha.explore.ui.ExploreFragment
 import app.kuroha.favourites.ui.container.FavouritesContainerFragment
 import app.kuroha.history.ui.HistoryListFragment
 import app.kuroha.local.ui.LocalListFragment
+import app.kuroha.main.ui.nav.FloatingNavBarItem
 import app.kuroha.suggestions.ui.SuggestionsFragment
 import app.kuroha.tracker.ui.feed.FeedFragment
 import app.kuroha.tracker.ui.updates.UpdatesFragment
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import java.util.LinkedList
-import com.google.android.material.R as materialR
 
 class MainNavigationDelegate(
-	private val navBar: NavigationBarView,
+	private val context: Context,
 	private val fragmentManager: FragmentManager,
 	private val settings: AppSettings,
-) : PredictiveBackCallback(false),
-	NavigationBarView.OnItemSelectedListener,
-	NavigationBarView.OnItemReselectedListener, View.OnClickListener {
+	private val rootViewProvider: () -> View?,
+	private val isRailProvider: () -> Boolean,
+) : PredictiveBackCallback(false) {
 
 	private val listeners = LinkedList<OnFragmentChangedListener>()
-	val navRailHeader = (navBar as? NavigationRailView)?.headerView?.let {
-		NavigationRailFabBinding.bind(it)
-	}
+	private val badges = mutableMapOf<Int, Int>()
+	private val hiddenIds = mutableSetOf<Int>()
+
+	private val _navItems = MutableStateFlow<List<FloatingNavBarItem>>(emptyList())
+	val navItems: StateFlow<List<FloatingNavBarItem>> = _navItems.asStateFlow()
+
+	private val _selectedItemId = MutableStateFlow(0)
+	val selectedItemId: StateFlow<Int> = _selectedItemId.asStateFlow()
+
+	private val _showLabels = MutableStateFlow(settings.isNavLabelsVisible)
+	val showLabels: StateFlow<Boolean> = _showLabels.asStateFlow()
 
 	var onExploreReselected: (() -> Unit)? = null
 
-	// Tabs are kept alive (see [setPrimaryFragment]); the "primary" one is whichever tab fragment
-	// is currently shown (not hidden). All others stay added but hidden + capped to STARTED.
 	val primaryFragment: Fragment?
 		get() = fragmentManager.fragments.lastOrNull {
 			it.isAdded && !it.isHidden && getItemId(it) != 0
 		}
 
-	init {
-		navBar.setOnItemSelectedListener(this)
-		navBar.setOnItemReselectedListener(this)
-		navRailHeader?.run {
-			root.updateLayoutParams<FrameLayout.LayoutParams> {
-				gravity = Gravity.TOP or Gravity.CENTER
-			}
-			val horizontalPadding = (navBar as NavigationRailView).itemActiveIndicatorMarginHorizontal
-			root.setPadding(horizontalPadding, 0, horizontalPadding, 0)
-			buttonExpand.setOnClickListener(this@MainNavigationDelegate)
-			buttonExpand.setContentDescriptionAndTooltip(R.string.expand)
-			railFab.isExtended = false
-			railFab.isAnimationEnabled = false
-		}
-	}
-
-	override fun onNavigationItemSelected(item: MenuItem): Boolean {
-		return if (onNavigationItemSelected(item.itemId)) {
-			item.isChecked = true
-			navBar.hapticFeedback(HapticEffect.CONFIRM)
-			true
-		} else {
-			false
-		}
-	}
-
-	override fun onNavigationItemReselected(item: MenuItem) {
-		if (item.itemId == R.id.nav_explore || item.itemId == R.id.nav_sources) {
-			onExploreReselected?.invoke()
-		}
-		onNavigationItemReselected()
-	}
-
-	override fun onClick(v: View) {
-		when (v.id) {
-			R.id.button_expand -> {
-				if (navBar is NavigationRailView) {
-					setNavbarIsExpanded(!navBar.isExpanded)
-				}
-			}
-		}
-	}
-
 	override val backPreviewTarget: View?
-		get() = navBar.rootView?.findViewById(android.R.id.content)
+		get() = rootViewProvider()
 
 	override fun onBackConfirmed() {
-		navBar.selectedItemId = firstItem()?.itemId ?: return
+		val first = _navItems.value.firstOrNull()?.id ?: return
+		onItemSelected(first)
 	}
 
 	fun onCreate(lifecycleOwner: LifecycleOwner, savedInstanceState: Bundle?) {
-		if (navBar.menu.isEmpty()) {
-			createMenu(settings.mainNavItems, navBar.menu)
-		}
-		(navBar as? FloatingBottomNavigationView)?.let { floating ->
-			floating.setComposeItems(settings.mainNavItems)
-			floating.setComposeLabeled(settings.isNavLabelsVisible)
-			floating.setUseLegacyNavigation(settings.isLegacyNavigationBar)
-		}
-		(navBar as? FloatingNavRailView)?.setComposeItems(settings.mainNavItems)
+		rebuildItems()
 		observeSettings(lifecycleOwner)
 		val fragment = primaryFragment
 		if (fragment != null) {
 			normalizeFragmentLifecycles(fragment)
-			onFragmentChanged(fragment, fromUser = false)
 			val itemId = getItemId(fragment)
-			if (navBar.selectedItemId != itemId) {
-				navBar.selectedItemId = itemId
-			}
+			_selectedItemId.value = itemId
+			onFragmentChanged(fragment, fromUser = false)
 		} else {
-			val itemId = if (savedInstanceState == null) {
-				firstItem()?.itemId ?: navBar.selectedItemId
-			} else {
-				navBar.selectedItemId
-			}
-			onNavigationItemSelected(itemId)
+			val itemId = _navItems.value.firstOrNull()?.id ?: R.id.nav_favorites
+			_selectedItemId.value = itemId
+			selectFragmentForItem(itemId)
 		}
 	}
 
-	fun observeTitle() = callbackFlow {
-		val listener = OnFragmentChangedListener { f, _, _ ->
-			trySendBlocking(getItemId(f))
+	fun onItemSelected(@IdRes itemId: Int) {
+		_selectedItemId.value = itemId
+		selectFragmentForItem(itemId)
+	}
+
+	fun onItemReselected(@IdRes itemId: Int) {
+		if (itemId == R.id.nav_explore || itemId == R.id.nav_sources) {
+			onExploreReselected?.invoke()
 		}
-		listeners.add(listener)
-		awaitClose { listeners.remove(listener) }
-	}.map {
-		navBar.menu.findItem(it)?.title
+		onNavigationItemReselected()
 	}
 
 	fun addOnFragmentChangedListener(listener: OnFragmentChangedListener) {
@@ -177,44 +111,49 @@ class MainNavigationDelegate(
 	}
 
 	fun setCounter(item: NavItem, counter: Int) {
-		setCounter(item.id, counter)
-	}
-
-	private fun setCounter(@IdRes id: Int, counter: Int) {
 		if (counter <= 0) {
-			navBar.removeBadge(id)
+			badges.remove(item.id)
 		} else {
-			navBar.getOrCreateBadge(id).number = counter
+			badges[item.id] = counter
 		}
-		(navBar as? FloatingBottomNavigationView)?.setComposeBadge(id, counter)
-		(navBar as? FloatingNavRailView)?.setComposeBadge(id, counter)
+		rebuildItems()
 	}
 
-	fun setItemVisibility(@IdRes id: Int, isVisible: Boolean) {
-		val item = navBar.menu.findItem(id) ?: return
-		item.isVisible = isVisible
-		(navBar as? FloatingBottomNavigationView)?.setComposeItemVisibility(id, isVisible)
-		(navBar as? FloatingNavRailView)?.setComposeItemVisibility(id, isVisible)
-		if (item.isChecked && !isVisible) {
-			navBar.selectedItemId = firstItem()?.itemId ?: return
-		}
-	}
-
-	/**
-	 * Align the selected tab with the fragment that actually ended up on screen.
-	 * If the activity is restored while a full-screen fragment was up, the back stack will pop
-	 * back to the primary fragment, so the nav bar needs to be told which tab that is.
-	 */
 	fun syncSelectedItem() {
 		primaryFragment?.let { f ->
 			val itemId = getItemId(f)
-			if (itemId != 0 && navBar.selectedItemId != itemId) {
-				navBar.selectedItemId = itemId
+			if (itemId != 0 && _selectedItemId.value != itemId) {
+				_selectedItemId.value = itemId
 			}
 		}
 	}
 
-	private fun onNavigationItemSelected(@IdRes itemId: Int): Boolean {
+	private fun rebuildItems() {
+		val list = settings.mainNavItems
+			.take(MAX_ITEM_COUNT)
+			.filter { it.id !in hiddenIds }
+			.map { item ->
+				FloatingNavBarItem(
+					id = item.id,
+					titleRes = item.title,
+					icon = item.icon,
+					badgeCount = badges[item.id] ?: 0,
+				)
+			}
+		_navItems.value = list
+		if (list.isNotEmpty() && list.none { it.id == _selectedItemId.value }) {
+			onItemSelected(list.first().id)
+		}
+	}
+
+	private fun setItemVisibility(@IdRes id: Int, isVisible: Boolean) {
+		val changed = if (isVisible) hiddenIds.remove(id) else hiddenIds.add(id)
+		if (changed) {
+			rebuildItems()
+		}
+	}
+
+	private fun selectFragmentForItem(@IdRes itemId: Int): Boolean {
 		val fragmentClass = when (itemId) {
 			R.id.nav_history -> HistoryListFragment::class.java
 			R.id.nav_favorites -> FavouritesContainerFragment::class.java
@@ -228,7 +167,6 @@ class MainNavigationDelegate(
 			else -> return false
 		}
 		if (!setPrimaryFragment(fragmentClass, targetItemId = itemId)) {
-			// probably already selected
 			onNavigationItemReselected()
 		}
 		return true
@@ -263,7 +201,6 @@ class MainNavigationDelegate(
 		if (transition != TabTransition.NONE) {
 			transaction.setCustomAnimations(transition.enterAnimator, transition.exitAnimator)
 		}
-		// Stash the old fragment in STARTED so its view tree stays around, but its observers stop firing.
 		if (current != null) {
 			transaction.hide(current)
 			transaction.setMaxLifecycle(current, Lifecycle.State.STARTED)
@@ -291,8 +228,6 @@ class MainNavigationDelegate(
 		}
 		if (shownFragment is FavouritesContainerFragment && transition != TabTransition.NONE) {
 			shownFragment.isTabsAttachDeferred = true
-		} else if (shownFragment is ExploreContainerFragment && transition != TabTransition.NONE) {
-			shownFragment.isTabsAttachDeferred = true
 		}
 		transaction.setMaxLifecycle(shownFragment, Lifecycle.State.RESUMED)
 		transaction.runOnCommit {
@@ -304,16 +239,16 @@ class MainNavigationDelegate(
 		return true
 	}
 
-	// Content slides along the nav bar's axis, towards where the newly selected item sits.
 	private fun resolveTabTransition(current: Fragment?, @IdRes targetItemId: Int): TabTransition {
-		if (current == null || !navBar.isLaidOut || !navBar.context.isAnimationsEnabled) {
+		if (current == null || !context.isAnimationsEnabled) {
 			return TabTransition.NONE
 		}
-		val visibleItems = navBar.menu.iterator().asSequence().filter { it.isVisible }.map { it.itemId }.toList()
+		val visibleItems = _navItems.value.map { it.id }
 		val isForward = visibleItems.indexOf(targetItemId) >= visibleItems.indexOf(getItemId(current))
+		val isRtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
 		return when {
-			navBar is NavigationRailView -> if (isForward) TabTransition.UP else TabTransition.DOWN
-			isForward != (navBar.layoutDirection == View.LAYOUT_DIRECTION_RTL) -> TabTransition.LEFT
+			isRailProvider() -> if (isForward) TabTransition.UP else TabTransition.DOWN
+			isForward != isRtl -> TabTransition.LEFT
 			else -> TabTransition.RIGHT
 		}
 	}
@@ -364,103 +299,33 @@ class MainNavigationDelegate(
 		fromUser: Boolean,
 		transition: TabTransition = TabTransition.NONE,
 	) {
-		isEnabled = getItemId(fragment) != firstItem()?.itemId
+		val firstId = _navItems.value.firstOrNull()?.id
+		isEnabled = getItemId(fragment) != firstId
 		listeners.forEach { it.onFragmentChanged(fragment, fromUser, transition) }
 	}
 
-	private fun createMenu(items: List<NavItem>, menu: Menu) {
-		for (item in items) {
-			menu.add(Menu.NONE, item.id, Menu.NONE, item.title)
-				.setIcon(item.icon)
-			if (menu.size >= navBar.maxItemCount) {
-				break
-			}
-		}
-	}
-
 	private fun instantiateFragment(fragmentClass: Class<out Fragment>): Fragment {
-		val classLoader = navBar.context.classLoader
-		return fragmentManager.fragmentFactory.instantiate(classLoader, fragmentClass.name)
+		return fragmentManager.fragmentFactory.instantiate(context.classLoader, fragmentClass.name)
 	}
 
 	private fun observeSettings(lifecycleOwner: LifecycleOwner) {
+		setItemVisibility(R.id.nav_suggestions, settings.isSuggestionsEnabled)
+		setItemVisibility(R.id.nav_feed, settings.isTrackerEnabled)
+		_showLabels.value = settings.isNavLabelsVisible
 		settings.observe(
 			AppSettings.KEY_TRACKER_ENABLED,
 			AppSettings.KEY_SUGGESTIONS,
 			AppSettings.KEY_NAV_LABELS,
-			AppSettings.KEY_NAV_LEGACY,
-			AppSettings.KEY_FLOATING_NAV,
+			AppSettings.KEY_NAV_MAIN,
 		)
 			.onEach {
 				setItemVisibility(R.id.nav_suggestions, settings.isSuggestionsEnabled)
 				setItemVisibility(R.id.nav_feed, settings.isTrackerEnabled)
-				setNavbarIsLabeled(settings.isNavLabelsVisible)
-				(navBar as? FloatingBottomNavigationView)?.setUseLegacyNavigation(settings.isLegacyNavigationBar)
+				_showLabels.value = settings.isNavLabelsVisible
+				rebuildItems()
 			}.launchIn(lifecycleOwner.lifecycleScope)
 	}
 
-	private fun firstItem(): MenuItem? {
-		val menu = navBar.menu
-		for (item in menu) {
-			if (item.isVisible) return item
-		}
-		return null
-	}
-
-	private fun setNavbarIsLabeled(value: Boolean) {
-		if (navBar is SlidingBottomNavigationView) {
-			navBar.minimumHeight = navBar.resources.getDimensionPixelSize(
-				if (value) {
-					materialR.dimen.m3_bottom_nav_min_height
-				} else {
-					R.dimen.nav_bar_height_compact
-				},
-			)
-		}
-		(navBar as? FloatingBottomNavigationView)?.setComposeLabeled(value)
-		navRailHeader?.buttonExpand?.isVisible = value
-		if (!value) {
-			setNavbarIsExpanded(false)
-		}
-		navBar.labelVisibilityMode = if (value) {
-			NavigationBarView.LABEL_VISIBILITY_LABELED
-		} else {
-			NavigationBarView.LABEL_VISIBILITY_UNLABELED
-		}
-	}
-
-	private fun setNavbarIsExpanded(value: Boolean) {
-		if (navBar !is NavigationRailView) {
-			return
-		}
-		if (value) {
-			navBar.expand()
-			navRailHeader?.run {
-				root.updateLayoutParams<FrameLayout.LayoutParams> {
-					gravity = Gravity.TOP or Gravity.START
-				}
-				railFab.extend()
-				buttonExpand.setImageResource(R.drawable.ic_drawer_menu_open)
-				buttonExpand.setContentDescriptionAndTooltip(R.string.collapse)
-				val horizontalPadding = navBar.itemActiveIndicatorExpandedMarginHorizontal
-				root.setPadding(horizontalPadding, 0, horizontalPadding, 0)
-			}
-		} else {
-			navBar.collapse()
-			navRailHeader?.run {
-				root.updateLayoutParams<FrameLayout.LayoutParams> {
-					gravity = Gravity.TOP or Gravity.CENTER
-				}
-				railFab.shrink()
-				buttonExpand.setImageResource(R.drawable.ic_drawer_menu)
-				buttonExpand.setContentDescriptionAndTooltip(R.string.expand)
-				val horizontalPadding = navBar.itemActiveIndicatorMarginHorizontal
-				root.setPadding(horizontalPadding, 0, horizontalPadding, 0)
-			}
-		}
-	}
-
-	/** Direction the content moves in on a tab switch; [slideX]/[slideY] are that direction as a unit vector. */
 	enum class TabTransition(
 		@AnimatorRes val enterAnimator: Int,
 		@AnimatorRes val exitAnimator: Int,
@@ -483,7 +348,6 @@ class MainNavigationDelegate(
 
 		const val MAX_ITEM_COUNT = 6
 
-		/** Past this many, the main screen sections list warns the bar may get cramped. */
 		const val COMFORTABLE_ITEM_COUNT = 4
 	}
 }

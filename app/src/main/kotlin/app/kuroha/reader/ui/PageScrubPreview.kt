@@ -17,7 +17,6 @@ import app.kuroha.R
 import app.kuroha.core.util.ext.getAnimationDuration
 import app.kuroha.core.util.ext.isAnimationsEnabled
 import app.kuroha.core.util.ext.isRtl
-import app.kuroha.databinding.PopupReaderScrubPreviewBinding
 import app.kuroha.reader.ui.pager.ReaderPage
 import kotlin.math.roundToInt
 
@@ -31,7 +30,7 @@ import kotlin.math.roundToInt
 class PageScrubPreview(private val slider: Slider) {
 
 	private val context: Context = slider.context
-	private val binding = PopupReaderScrubPreviewBinding.inflate(LayoutInflater.from(context))
+	private val binding = PageScrubPreviewBinding.inflate(context)
 	private val gap = context.resources.getDimensionPixelOffset(R.dimen.reader_scrub_preview_offset)
 	private val popup = PopupWindow(binding.root, WRAP_CONTENT, WRAP_CONTENT).apply {
 		isFocusable = false

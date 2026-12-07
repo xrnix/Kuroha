@@ -132,16 +132,45 @@ class EraseOverlayView @JvmOverloads constructor(
 
 	init {
 		setWillNotDraw(false)
-		LayoutInflater.from(context).inflate(R.layout.view_erase_overlay, this, true)
-		actions = findViewById(R.id.layout_erase_actions)
-		actions.updateLayoutParams<LayoutParams> { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL }
-		actions.isVisible = false
-		findViewById<View>(R.id.button_erase_confirm).setOnClickListener {
-			if (mode == Mode.CROP) {
-				listener?.onSelectionConfirmed(RectF(selection))
+		val density = resources.displayMetrics.density
+		val dp8 = (8f * density).toInt()
+		val dp4 = 4f * density
+		val buttonCancel = com.google.android.material.button.MaterialButton(
+			context,
+			null,
+			com.google.android.material.R.attr.materialButtonOutlinedStyle,
+		).apply {
+			setText(android.R.string.cancel)
+			setOnClickListener { cancel() }
+		}
+		val buttonConfirm = com.google.android.material.button.MaterialButton(context).apply {
+			setText(R.string.erase_hide_forever)
+			setIconResource(R.drawable.ic_delete)
+			layoutParams = LinearLayout.LayoutParams(
+				LinearLayout.LayoutParams.WRAP_CONTENT,
+				LinearLayout.LayoutParams.WRAP_CONTENT,
+			).apply { marginStart = dp8 }
+			setOnClickListener {
+				if (mode == Mode.CROP) {
+					listener?.onSelectionConfirmed(RectF(selection))
+				}
 			}
 		}
-		findViewById<View>(R.id.button_erase_cancel).setOnClickListener { cancel() }
+		actions = LinearLayout(context).apply {
+			orientation = LinearLayout.HORIZONTAL
+			gravity = Gravity.CENTER_VERTICAL
+			background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_card)
+			backgroundTintList = android.content.res.ColorStateList.valueOf(
+				context.getThemeColor(com.google.android.material.R.attr.colorSurfaceContainer),
+			)
+			elevation = dp4
+			setPadding(dp8, dp8, dp8, dp8)
+			isVisible = false
+			layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+			addView(buttonCancel)
+			addView(buttonConfirm)
+		}
+		addView(actions)
 	}
 
 	fun beginTrail(xs: FloatArray, ys: FloatArray, count: Int, time: Long) {

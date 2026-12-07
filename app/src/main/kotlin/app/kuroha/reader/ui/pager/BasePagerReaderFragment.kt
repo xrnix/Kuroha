@@ -25,7 +25,7 @@ import app.kuroha.core.util.ext.findCurrentViewHolder
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.recyclerView
 import app.kuroha.core.util.ext.resetTransformations
-import app.kuroha.databinding.FragmentReaderPagerBinding
+import app.kuroha.reader.ui.ReaderPagerBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.domain.indexOfPosition
 import app.kuroha.reader.ui.ReaderState
@@ -39,7 +39,7 @@ import kotlin.math.absoluteValue
 import kotlin.math.sign
 
 @AndroidEntryPoint
-abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerBinding>(),
+abstract class BasePagerReaderFragment : BaseReaderFragment<ReaderPagerBinding>(),
 	View.OnGenericMotionListener {
 
 	@Inject
@@ -53,10 +53,10 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	) = FragmentReaderPagerBinding.inflate(inflater, container, false)
+	) = ReaderPagerBinding.inflate(inflater.context)
 
 	override fun onViewBindingCreated(
-		binding: FragmentReaderPagerBinding,
+		binding: ReaderPagerBinding,
 		savedInstanceState: Bundle?,
 	) {
 		super.onViewBindingCreated(binding, savedInstanceState)

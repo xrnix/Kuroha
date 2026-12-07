@@ -31,7 +31,6 @@ import app.kuroha.core.util.ext.isRtl
 import app.kuroha.core.util.ext.setContentDescriptionAndTooltip
 import app.kuroha.core.util.ext.setTooltipCompat
 import app.kuroha.core.util.ext.setValueRounded
-import app.kuroha.databinding.LayoutReaderActionsBinding
 import app.kuroha.details.ui.pager.ChaptersPagesSheet
 import app.kuroha.details.ui.pager.ChaptersPagesSheet.Companion.TAB_BOOKMARKS
 import app.kuroha.details.ui.pager.ChaptersPagesSheet.Companion.TAB_PAGES
@@ -54,7 +53,7 @@ class ReaderActionsView @JvmOverloads constructor(
 	@Inject
 	lateinit var settings: AppSettings
 
-	private val binding = LayoutReaderActionsBinding.inflate(LayoutInflater.from(context), this)
+	private val binding = ReaderActionsBinding.inflate(context, this)
 	private val rotationObserver = object : ContentObserver(handler) {
 		override fun onChange(selfChange: Boolean) {
 			post {
@@ -160,25 +159,25 @@ class ReaderActionsView @JvmOverloads constructor(
 
 	override fun onClick(v: View) {
 		v.hapticFeedback(HapticEffect.LIGHT_CLICK)
-		when (v.id) {
-			R.id.button_prev -> listener?.switchChapterBy(if (isChapterButtonsSwapped) 1 else -1)
-			R.id.button_next -> listener?.switchChapterBy(if (isChapterButtonsSwapped) -1 else 1)
-			R.id.button_save -> listener?.onSavePageClick()
-			R.id.button_timer -> listener?.onScrollTimerClick(isLongClick = true)
-			R.id.button_pages_thumbs -> AppRouter.from(this)?.showChapterPagesSheet()
-			R.id.button_comments -> listener?.onCommentsClick()
-			R.id.button_screen_rotation -> listener?.toggleScreenOrientation()
-			R.id.button_options -> listener?.openMenu()
-			R.id.button_bookmark -> listener?.onBookmarkClick()
+		when (v) {
+			binding.buttonPrev -> listener?.switchChapterBy(if (isChapterButtonsSwapped) 1 else -1)
+			binding.buttonNext -> listener?.switchChapterBy(if (isChapterButtonsSwapped) -1 else 1)
+			binding.buttonSave -> listener?.onSavePageClick()
+			binding.buttonTimer -> listener?.onScrollTimerClick(isLongClick = true)
+			binding.buttonPagesThumbs -> AppRouter.from(this)?.showChapterPagesSheet()
+			binding.buttonComments -> listener?.onCommentsClick()
+			binding.buttonScreenRotation -> listener?.toggleScreenOrientation()
+			binding.buttonOptions -> listener?.openMenu()
+			binding.buttonBookmark -> listener?.onBookmarkClick()
 		}
 	}
 
-	override fun onLongClick(v: View): Boolean = when (v.id) {
-		R.id.button_bookmark -> AppRouter.from(this)
+	override fun onLongClick(v: View): Boolean = when (v) {
+		binding.buttonBookmark -> AppRouter.from(this)
 			?.showChapterPagesSheet(TAB_BOOKMARKS)
 
-		R.id.button_timer -> listener?.onScrollTimerClick(isLongClick = false)
-		R.id.button_options -> AppRouter.from(this)?.openReaderSettings()
+		binding.buttonTimer -> listener?.onScrollTimerClick(isLongClick = false)
+		binding.buttonOptions -> AppRouter.from(this)?.openReaderSettings()
 		else -> null
 	} != null
 

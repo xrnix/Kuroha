@@ -28,7 +28,7 @@ import app.kuroha.core.util.ext.isAnimationsEnabled
 import app.kuroha.core.util.ext.isLowRamDevice
 import app.kuroha.core.util.ext.isSerializable
 import app.kuroha.core.util.ext.observe
-import app.kuroha.databinding.LayoutPageInfoBinding
+import app.kuroha.reader.ui.PageInfoBinding
 import org.koitharu.kotatsu.parsers.util.ifZero
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.domain.erase.PageMask
@@ -60,7 +60,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 	/** The page told about being on screen, so that it is told when it no longer is, whatever this holder has moved on to. */
 	private var pageOnScreen: Long? = null
-	protected val bindingInfo = LayoutPageInfoBinding.bind(binding.root)
+	protected val bindingInfo = PageInfoBinding.bind(binding.root)
 	protected abstract val ssiv: SubsamplingScaleImageView
 
 	/**
@@ -92,13 +92,13 @@ abstract class BasePageHolder<B : ViewBinding>(
 			ssiv.addOnImageEventListener(this@BasePageHolder)
 		}
 		val clickListener = View.OnClickListener { v ->
-			when (v.id) {
-				R.id.button_retry -> viewModel.retry(
+			when (v) {
+				bindingInfo.buttonRetry -> viewModel.retry(
 					page = boundData?.toMangaPage() ?: return@OnClickListener,
 					isFromUser = true,
 				)
 
-				R.id.button_error_details -> viewModel.showErrorDetails(boundData?.url)
+				bindingInfo.buttonErrorDetails -> viewModel.showErrorDetails(boundData?.url)
 			}
 		}
 		bindingInfo.buttonRetry.setOnClickListener(clickListener)

@@ -7,7 +7,6 @@ import com.google.android.material.snackbar.Snackbar
 import app.kuroha.R
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.isSerializable
-import app.kuroha.main.ui.owners.BottomNavOwner
 import app.kuroha.main.ui.owners.BottomSheetOwner
 import org.koitharu.kotatsu.parsers.exception.ParseException
 
@@ -29,7 +28,6 @@ class SnackbarErrorObserver(
 		}
 		val snackbar = Snackbar.make(host, value.getDisplayMessage(host.context.resources), Snackbar.LENGTH_SHORT)
 		when (activity) {
-			is BottomNavOwner -> snackbar.anchorView = activity.bottomNav
 			is BottomSheetOwner -> snackbar.anchorView = activity.bottomSheet
 		}
 		if (canResolve(value)) {

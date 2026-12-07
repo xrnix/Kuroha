@@ -8,7 +8,6 @@
 		android:defaultValue="false"
 		android:icon="@drawable/ic_check"
 		android:key="enable"
-		android:layout="@layout/preference_toggle_header"
 		android:order="0"
 		android:persistent="false"
 		android:title="@string/enable_source" />

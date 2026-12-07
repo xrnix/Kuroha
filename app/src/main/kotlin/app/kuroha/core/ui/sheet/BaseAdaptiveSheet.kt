@@ -26,7 +26,7 @@ import com.google.android.material.sidesheet.SideSheetDialog
 import dagger.hilt.android.EntryPointAccessors
 import app.kuroha.R
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
-import app.kuroha.core.ui.BaseActivity
+import app.kuroha.core.ui.ActionModeDelegateOwner
 import app.kuroha.core.ui.BaseActivityEntryPoint
 import app.kuroha.core.ui.util.ActionModeDelegate
 import com.google.android.material.R as materialR
@@ -80,7 +80,7 @@ abstract class BaseAdaptiveSheet<B : ViewBinding> : AppCompatDialogFragment(),
 		ViewCompat.setOnApplyWindowInsetsListener(view, this)
 		val binding = requireViewBinding()
 		if (actionModeDelegate == null) {
-			actionModeDelegate = (activity as? BaseActivity<*>)?.actionModeDelegate
+			actionModeDelegate = (activity as? ActionModeDelegateOwner)?.actionModeDelegate
 		}
 		onViewBindingCreated(binding, savedInstanceState)
 	}

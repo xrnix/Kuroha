@@ -44,11 +44,11 @@ import app.kuroha.core.ui.sheet.SheetRows
 import app.kuroha.core.util.ext.consume
 import app.kuroha.core.util.ext.getDisplayName
 import app.kuroha.core.util.ext.tryLaunch
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
-class WelcomeSheet : BaseAdaptiveSheet<SheetListModeBinding>(), ActivityResultCallback<Uri?> {
+class WelcomeSheet : BaseAdaptiveSheet<ComposeSheetBinding>(), ActivityResultCallback<Uri?> {
 
 	private val viewModel by viewModels<WelcomeViewModel>()
 
@@ -57,11 +57,11 @@ class WelcomeSheet : BaseAdaptiveSheet<SheetListModeBinding>(), ActivityResultCa
 		this,
 	)
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
@@ -73,13 +73,7 @@ class WelcomeSheet : BaseAdaptiveSheet<SheetListModeBinding>(), ActivityResultCa
 		}
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		viewBinding?.scrollView?.updatePadding(
-			bottom = insets.getInsets(typeMask).bottom,
-		)
-		return insets.consume(v, typeMask, bottom = true)
-	}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
 
 	override fun onActivityResult(result: Uri?) {
 		if (result != null) {

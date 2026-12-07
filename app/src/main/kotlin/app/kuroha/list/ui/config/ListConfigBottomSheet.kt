@@ -27,7 +27,7 @@ import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.ui.sheet.SheetContentPadding
 import app.kuroha.core.ui.sheet.SheetRows
 import app.kuroha.core.util.ext.consume
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.list.ui.GridColumns
 import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.settings.compose.PreviewChoiceRow
@@ -37,16 +37,16 @@ import app.kuroha.settings.compose.SwitchSettingsItem
 import app.kuroha.settings.compose.listModePreviewOptions
 
 @AndroidEntryPoint
-class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class ListConfigBottomSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by viewModels<ListConfigViewModel>()
 
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	) = SheetListModeBinding.inflate(inflater, container, false)
+	) = ComposeSheetBinding.inflate(inflater, container, false)
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
@@ -58,13 +58,7 @@ class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		}
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		viewBinding?.scrollView?.updatePadding(
-			bottom = insets.getInsets(typeMask).bottom,
-		)
-		return insets.consume(v, typeMask, bottom = true)
-	}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
 
 	// Built from the same rows as Settings > Appearance, so the two always look alike.
 	@Composable

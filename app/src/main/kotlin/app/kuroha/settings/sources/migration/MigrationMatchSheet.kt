@@ -46,7 +46,7 @@ import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.consume
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import org.koitharu.kotatsu.parsers.model.Manga
 import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
@@ -56,18 +56,18 @@ import javax.inject.Inject
  * cards. Reads the screen's own view model, so nothing has to be passed in but the title's id.
  */
 @AndroidEntryPoint
-class MigrationMatchSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class MigrationMatchSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	@Inject
 	lateinit var coil: ImageLoader
 
 	private val viewModel by viewModels<BrokenSourcesMigrationViewModel>(ownerProducer = { requireParentFragment() })
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		val seedId = requireArguments().getLong(ARG_SEED_ID)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

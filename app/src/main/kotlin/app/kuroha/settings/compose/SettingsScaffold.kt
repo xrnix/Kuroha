@@ -53,10 +53,6 @@ fun SettingsScaffold(
 	scope.content()
 
 	val scrollState = rememberScrollState()
-	val activity = LocalContext.current.findSettingsActivity()
-	LaunchedEffect(activity, scrollState) {
-		activity?.appBar?.setExpanded(scrollState.value == 0, false)
-	}
 	val coroutineScope = rememberCoroutineScope()
 	val viewportTop = remember { mutableFloatStateOf(0f) }
 	val viewportHeight = remember { mutableIntStateOf(0) }

@@ -57,13 +57,13 @@ import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.sanitize
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.details.ui.DetailsViewModel
 import app.kuroha.scrobbling.common.domain.model.ScrobblingInfo
 import app.kuroha.scrobbling.common.domain.model.ScrobblingStatus
 
 @AndroidEntryPoint
-class ScrobblingInfoSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class ScrobblingInfoSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by activityViewModels<DetailsViewModel>()
 	private var scrobblerIndex: Int = -1
@@ -75,11 +75,11 @@ class ScrobblingInfoSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		viewModel.onError.observeEvent(viewLifecycleOwner) {
 			Toast.makeText(binding.root.context, it.getDisplayMessage(binding.root.resources), Toast.LENGTH_SHORT)

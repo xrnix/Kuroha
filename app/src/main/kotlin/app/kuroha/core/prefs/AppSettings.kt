@@ -282,17 +282,21 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val isReaderOptimizationEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_OPTIMIZE, false)
 
-	val isEInkFlashEnabled: Boolean
+	var isEInkFlashEnabled: Boolean
 		get() = prefs.getBoolean(KEY_EINK_FLASH, false)
+		set(value) = prefs.edit { putBoolean(KEY_EINK_FLASH, value) }
 
-	val eInkFlashDuration: Int
+	var eInkFlashDuration: Int
 		get() = prefs.getInt(KEY_EINK_FLASH_DURATION, 300).coerceIn(100, 1000)
+		set(value) = prefs.edit { putInt(KEY_EINK_FLASH_DURATION, value.coerceIn(100, 1000)) }
 
-	val eInkFlashEvery: Int
+	var eInkFlashEvery: Int
 		get() = prefs.getInt(KEY_EINK_FLASH_EVERY, 1).coerceAtLeast(1)
+		set(value) = prefs.edit { putInt(KEY_EINK_FLASH_EVERY, value.coerceAtLeast(1)) }
 
-	val eInkFlashColor: EInkFlashColor
+	var eInkFlashColor: EInkFlashColor
 		get() = prefs.getEnumValue(KEY_EINK_FLASH_COLOR, EInkFlashColor.WHITE)
+		set(value) = prefs.edit { putEnumValue(KEY_EINK_FLASH_COLOR, value) }
 
 	val readerControls: Set<ReaderControl>
 		get() = prefs.getStringSet(KEY_READER_CONTROLS, null)?.mapNotNullTo(EnumSet.noneOf(ReaderControl::class.java)) {

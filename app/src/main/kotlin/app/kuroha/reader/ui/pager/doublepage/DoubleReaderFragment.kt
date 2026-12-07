@@ -16,7 +16,7 @@ import app.kuroha.core.os.NetworkState
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.ui.list.lifecycle.RecyclerViewLifecycleDispatcher
 import app.kuroha.core.util.ext.firstVisibleItemPosition
-import app.kuroha.databinding.FragmentReaderDoubleBinding
+import app.kuroha.reader.ui.ReaderDoubleBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.domain.indexOfPosition
 import app.kuroha.reader.ui.ReaderState
@@ -28,7 +28,7 @@ import javax.inject.Inject
 import kotlin.math.absoluteValue
 
 @AndroidEntryPoint
-open class DoubleReaderFragment : BaseReaderFragment<FragmentReaderDoubleBinding>() {
+open class DoubleReaderFragment : BaseReaderFragment<ReaderDoubleBinding>() {
 
 	@Inject
 	lateinit var networkState: NetworkState
@@ -55,10 +55,10 @@ open class DoubleReaderFragment : BaseReaderFragment<FragmentReaderDoubleBinding
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	) = FragmentReaderDoubleBinding.inflate(inflater, container, false)
+	) = ReaderDoubleBinding.inflate(inflater.context)
 
 	override fun onViewBindingCreated(
-		binding: FragmentReaderDoubleBinding,
+		binding: ReaderDoubleBinding,
 		savedInstanceState: Bundle?,
 	) {
 		super.onViewBindingCreated(binding, savedInstanceState)

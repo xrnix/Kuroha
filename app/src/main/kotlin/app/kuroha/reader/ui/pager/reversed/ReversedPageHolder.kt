@@ -8,14 +8,14 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.model.ZoomMode
 import app.kuroha.core.os.NetworkState
-import app.kuroha.databinding.ItemPageBinding
+import app.kuroha.reader.ui.PageItemBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.ui.config.ReaderSettings
 import app.kuroha.reader.ui.pager.standard.PageHolder
 
 class ReversedPageHolder(
 	owner: LifecycleOwner,
-	binding: ItemPageBinding,
+	binding: PageItemBinding,
 	loader: PageLoader,
 	readerSettingsProducer: ReaderSettings.Producer,
 	networkState: NetworkState,

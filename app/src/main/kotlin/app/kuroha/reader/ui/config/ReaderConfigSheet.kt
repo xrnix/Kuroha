@@ -51,7 +51,7 @@ import app.kuroha.core.ui.sheet.SheetActionGrid
 import app.kuroha.core.ui.sheet.SheetContentPadding
 import app.kuroha.core.ui.sheet.SheetRows
 import app.kuroha.core.util.ext.findParentCallback
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.ui.ReaderViewModel
 import app.kuroha.reader.ui.ScreenOrientationHelper
@@ -66,7 +66,7 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 
 @AndroidEntryPoint
-class ReaderConfigSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class ReaderConfigSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by activityViewModels<ReaderViewModel>()
 
@@ -117,12 +117,12 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
 	override fun onViewBindingCreated(
-		binding: SheetListModeBinding,
+		binding: ComposeSheetBinding,
 		savedInstanceState: Bundle?,
 	) {
 		super.onViewBindingCreated(binding, savedInstanceState)

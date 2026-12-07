@@ -1,25 +1,27 @@
 package app.kuroha.search.ui.suggestion
 
+import android.content.Context
 import android.text.Editable
 import android.util.Log
 import android.view.KeyEvent
 import android.widget.TextView
 import androidx.core.net.toUri
-import com.google.android.material.search.SearchView
-import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.model.FavouriteCategory
 import app.kuroha.core.model.getTitle
+import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.parser.MangaLinkResolver
+import app.kuroha.search.domain.ScreenFilterLog
+import app.kuroha.search.domain.SearchKind
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.MangaTag
-import app.kuroha.search.domain.ScreenFilterLog
-import app.kuroha.search.domain.SearchKind
 
 class SearchSuggestionListenerImpl(
+	private val context: Context,
 	private val router: AppRouter,
-	private val searchView: SearchView,
 	private val viewModel: SearchSuggestionViewModel,
+	private val onSetQuery: (String) -> Unit,
+	private val onCloseSearch: () -> Unit,
 ) : SearchSuggestionListener {
 
 	override fun onScopeChanged(isScoped: Boolean) {
@@ -36,17 +38,15 @@ class SearchSuggestionListenerImpl(
 
 	override fun onQueryClick(query: String, kind: SearchKind, submit: Boolean) {
 		if (viewModel.currentScope == SearchSuggestionScope.FAVOURITES) {
+			onSetQuery(query)
 			viewModel.onQueryChanged(query)
 			return
 		}
 		if (viewModel.isScopedSearch.value) {
-			// Filtering a screen, not starting a search: apply the text to the list underneath and step
-			// out of the way instead of navigating anywhere. The bar keeps the text so it stays obvious
-			// that the list is filtered.
-			searchView.setText(query)
+			onSetQuery(query)
 			if (submit) {
 				viewModel.applyScreenFilter(query)
-				searchView.hide()
+				onCloseSearch()
 			}
 			return
 		}
@@ -59,15 +59,15 @@ class SearchSuggestionListenerImpl(
 					viewModel.saveQuery(query)
 				}
 			}
-			searchView.hide()
+			onCloseSearch()
 		} else {
-			searchView.setText(query)
+			onSetQuery(query)
 		}
 	}
 
 	override fun onTagClick(tag: MangaTag) {
 		if (viewModel.isScopedSearch.value) {
-			searchView.setText(tag.title)
+			onSetQuery(tag.title)
 			return
 		}
 		router.openSearch(tag.title, SearchKind.TAG)
@@ -79,11 +79,10 @@ class SearchSuggestionListenerImpl(
 
 	override fun onSourceClick(source: MangaSource) {
 		if (viewModel.isScopedSearch.value) {
-			val title = source.getTitle(searchView.context)
+			val title = source.getTitle(context)
 			Log.i(
 				ScreenFilterLog.TAG,
-				"SOURCE tapped: title=\"$title\" enumName=\"${source.name}\" (the filter matches manga.source, " +
-					"which stores the enum name)",
+				"SOURCE tapped: title=\"$title\" enumName=\"${source.name}\"",
 			)
 			applyFilter(title)
 			return
@@ -99,12 +98,11 @@ class SearchSuggestionListenerImpl(
 		applyFilter(category.title)
 	}
 
-	/** Narrows the screen behind the overlay and steps out of the way. */
 	private fun applyFilter(text: String) {
 		ScreenFilterLog.applied(viewModel.currentScope, text, origin = "suggestion tap")
-		searchView.setText(text)
+		onSetQuery(text)
 		viewModel.applyScreenFilter(text)
-		searchView.hide()
+		onCloseSearch()
 	}
 
 	override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -118,7 +116,7 @@ class SearchSuggestionListenerImpl(
 	override fun onEditorAction(
 		v: TextView?,
 		actionId: Int,
-		event: KeyEvent?
+		event: KeyEvent?,
 	): Boolean {
 		val query = v?.text?.toString()
 		if (query.isNullOrEmpty()) {

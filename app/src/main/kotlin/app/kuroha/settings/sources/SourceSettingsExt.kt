@@ -13,7 +13,6 @@ import app.kuroha.core.parser.ParserMangaRepository
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.mapToArray
-import app.kuroha.settings.utils.AutoCompleteTextViewPreference
 import app.kuroha.settings.utils.EditTextBindListener
 import app.kuroha.settings.utils.EditTextDefaultSummaryProvider
 import app.kuroha.settings.utils.validation.DomainValidator
@@ -36,9 +35,7 @@ private fun PreferenceFragmentCompat.addPreferencesFromParserRepository(reposito
 				if (presetValues.size <= 1) {
 					EditTextPreference(screen.context)
 				} else {
-					AutoCompleteTextViewPreference(screen.context).apply {
-						entries = presetValues.toStringArray()
-					}
+					EditTextPreference(screen.context)
 				}.apply {
 					summaryProvider = EditTextDefaultSummaryProvider(key.defaultValue)
 					setOnBindEditTextListener(
@@ -54,24 +51,7 @@ private fun PreferenceFragmentCompat.addPreferencesFromParserRepository(reposito
 			}
 
 			is ConfigKey.UserAgent -> {
-				AutoCompleteTextViewPreference(screen.context).apply {
-					entries = arrayOf(
-						UserAgents.FIREFOX_MOBILE,
-						UserAgents.CHROME_MOBILE,
-						UserAgents.FIREFOX_DESKTOP,
-						UserAgents.CHROME_DESKTOP,
-					)
-					summaryProvider = EditTextDefaultSummaryProvider(key.defaultValue)
-					setOnBindEditTextListener(
-						EditTextBindListener(
-							inputType = EditorInfo.TYPE_CLASS_TEXT,
-							hint = key.defaultValue,
-							validator = HeaderValidator(),
-						),
-					)
-					setTitle(R.string.user_agent)
-					setDialogTitle(R.string.user_agent)
-				}
+				EditTextPreference(screen.context)
 			}
 
 			is ConfigKey.ShowSuspiciousContent -> {

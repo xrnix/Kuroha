@@ -23,7 +23,7 @@ import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.model.ZoomMode
 import app.kuroha.core.os.NetworkState
 import app.kuroha.core.ui.widgets.ZoomControl
-import app.kuroha.databinding.ItemPageBinding
+import app.kuroha.reader.ui.PageItemBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.ui.config.ReaderSettings
 import app.kuroha.reader.ui.pager.BasePageHolder
@@ -31,12 +31,12 @@ import app.kuroha.reader.ui.pager.ReaderPage
 
 open class PageHolder(
 	owner: LifecycleOwner,
-	binding: ItemPageBinding,
+	binding: PageItemBinding,
 	loader: PageLoader,
 	readerSettingsProducer: ReaderSettings.Producer,
 	networkState: NetworkState,
 	exceptionResolver: ExceptionResolver,
-) : BasePageHolder<ItemPageBinding>(
+) : BasePageHolder<PageItemBinding>(
 	binding = binding,
 	loader = loader,
 	readerSettingsProducer = readerSettingsProducer,

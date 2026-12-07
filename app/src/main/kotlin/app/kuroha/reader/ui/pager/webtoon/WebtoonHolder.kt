@@ -7,7 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.os.NetworkState
 import app.kuroha.core.util.ext.isLowRamDevice
-import app.kuroha.databinding.ItemPageWebtoonBinding
+import app.kuroha.reader.ui.WebtoonPageItemBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.domain.erase.PageMask
 import app.kuroha.reader.ui.config.ReaderSettings
@@ -17,12 +17,12 @@ import app.kuroha.reader.ui.pager.vm.PageState
 
 class WebtoonHolder(
 	owner: LifecycleOwner,
-	binding: ItemPageWebtoonBinding,
+	binding: WebtoonPageItemBinding,
 	loader: PageLoader,
 	readerSettingsProducer: ReaderSettings.Producer,
 	networkState: NetworkState,
 	exceptionResolver: ExceptionResolver,
-) : BasePageHolder<ItemPageWebtoonBinding>(
+) : BasePageHolder<WebtoonPageItemBinding>(
 	binding = binding,
 	loader = loader,
 	readerSettingsProducer = readerSettingsProducer,

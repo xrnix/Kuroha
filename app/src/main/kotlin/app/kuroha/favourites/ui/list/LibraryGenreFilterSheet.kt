@@ -52,7 +52,7 @@ import app.kuroha.core.ui.sheet.SheetRows
 import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.consume
 import app.kuroha.core.util.ext.rememberHapticEffect
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.favourites.domain.FavouritesRepository
 import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import app.kuroha.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
@@ -62,7 +62,7 @@ import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class LibraryGenreFilterSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	@Inject
 	lateinit var settings: AppSettings
@@ -76,9 +76,9 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	) = SheetListModeBinding.inflate(inflater, container, false)
+	) = ComposeSheetBinding.inflate(inflater, container, false)
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
@@ -90,13 +90,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		}
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		viewBinding?.scrollView?.updatePadding(
-			bottom = insets.getInsets(typeMask).bottom,
-		)
-		return insets.consume(v, typeMask, bottom = true)
-	}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
 
 	@OptIn(ExperimentalLayoutApi::class)
 	@Composable

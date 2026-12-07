@@ -33,6 +33,7 @@ import androidx.appcompat.R as appcompatR
 
 abstract class BaseActivity<B : ViewBinding> :
 	AppCompatActivity(),
+	ActionModeDelegateOwner,
 	OnApplyWindowInsetsListener,
 	ScreenshotPolicyHelper.ContentContainer {
 
@@ -44,8 +45,7 @@ abstract class BaseActivity<B : ViewBinding> :
 	protected lateinit var exceptionResolver: ExceptionResolver
 		private set
 
-	@JvmField
-	val actionModeDelegate = ActionModeDelegate()
+	override val actionModeDelegate = ActionModeDelegate()
 
 	private lateinit var entryPoint: BaseActivityEntryPoint
 

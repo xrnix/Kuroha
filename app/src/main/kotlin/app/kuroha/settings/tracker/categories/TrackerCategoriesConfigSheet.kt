@@ -34,19 +34,19 @@ import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
 import app.kuroha.core.ui.sheet.SheetContentPadding
 import app.kuroha.core.ui.sheet.SheetRows
 import app.kuroha.core.util.ext.consume
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
-class TrackerCategoriesConfigSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class TrackerCategoriesConfigSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by viewModels<TrackerCategoriesConfigViewModel>()
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		binding.composeView.setContent {
@@ -58,13 +58,7 @@ class TrackerCategoriesConfigSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		}
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		viewBinding?.scrollView?.updatePadding(
-			bottom = insets.getInsets(typeMask).bottom,
-		)
-		return insets.consume(v, typeMask, bottom = true)
-	}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
 
 	@Composable
 	private fun TrackerCategoriesContent() {

@@ -68,7 +68,6 @@ import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.getQuantityStringSafe
 import app.kuroha.core.util.ext.joinToStringWithLimit
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.main.ui.owners.BottomNavOwner
 import org.koitharu.kotatsu.parsers.util.format
 
 @AndroidEntryPoint
@@ -531,9 +530,6 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 				if (isStarted) R.string.download_started else R.string.download_added,
 				Snackbar.LENGTH_LONG,
 			)
-			(host.context.findActivity() as? BottomNavOwner)?.let {
-				snackbar.anchorView = it.bottomNav
-			}
 			val router = AppRouter.from(host)
 			if (router != null) {
 				snackbar.setAction(R.string.details) { router.openDownloads() }

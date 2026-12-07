@@ -39,7 +39,7 @@ class SuggestionsFragment : MangaListFragment() {
 				// Before finishing: that clears the selection
 				val keys = viewModel.dismiss(selectedItems.toList())
 				mode?.finish()
-				Snackbar.make(requireViewBinding().recyclerView, R.string.removed_from_suggestions, Snackbar.LENGTH_LONG)
+				Snackbar.make(requireView(), R.string.removed_from_suggestions, Snackbar.LENGTH_LONG)
 					.setAction(R.string.undo) { viewModel.undoDismiss(keys) }
 					.show()
 				true
@@ -65,7 +65,7 @@ class SuggestionsFragment : MangaListFragment() {
 			R.id.action_update -> {
 				viewModel.updateSuggestions()
 				Snackbar.make(
-					requireViewBinding().recyclerView,
+					requireView(),
 					R.string.suggestions_updating,
 					Snackbar.LENGTH_LONG,
 				).show()

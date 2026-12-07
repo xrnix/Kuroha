@@ -6,7 +6,6 @@
 		android:defaultValue="false"
 		android:icon="@drawable/ic_discord"
 		android:key="discord_rpc"
-		android:layout="@layout/preference_toggle_header"
 		android:title="@string/discord_share_reading" />
 
 	<PreferenceCategory android:title="@string/accounts_and_sync">

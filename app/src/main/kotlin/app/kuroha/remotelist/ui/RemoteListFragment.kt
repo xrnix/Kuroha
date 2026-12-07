@@ -111,7 +111,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
                 title = viewModel.source.getTitle(requireContext()),
             )
         } else {
-            Snackbar.make(requireViewBinding().recyclerView, R.string.operation_not_supported, Snackbar.LENGTH_SHORT)
+            Snackbar.make(view ?: return, R.string.operation_not_supported, Snackbar.LENGTH_SHORT)
                 .show()
         }
     }

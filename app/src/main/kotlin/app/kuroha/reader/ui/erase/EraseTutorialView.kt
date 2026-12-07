@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import app.kuroha.R
+import app.kuroha.core.util.ext.getThemeColor
 import app.kuroha.core.util.ext.isAnimationsEnabled
 
 /**
@@ -48,18 +49,92 @@ class EraseTutorialView @JvmOverloads constructor(
 	private var demoAnimator: ValueAnimator? = null
 
 	init {
-		LayoutInflater.from(context).inflate(R.layout.view_erase_tutorial, this, true)
-		card = findViewById(R.id.card_erase_tutorial)
-		title = findViewById(R.id.textView_erase_tutorial_title)
-		body = findViewById(R.id.textView_erase_tutorial_body)
-		note = findViewById(R.id.textView_erase_tutorial_note)
-		skip = findViewById(R.id.button_erase_tutorial_skip)
-		done = findViewById(R.id.button_erase_tutorial_done)
-		demo = findViewById(R.id.layout_erase_tutorial_demo)
-		demoHand = findViewById(R.id.imageView_erase_tutorial_hand)
-		demoStroke = findViewById(R.id.view_erase_tutorial_stroke)
-		skip.setOnClickListener { finish(completed = false) }
-		done.setOnClickListener { finish(completed = true) }
+		val d = resources.displayMetrics.density
+		fun dp(v: Int) = (v * d).toInt()
+		fun attrRes(attr: Int): Int {
+			val tv = android.util.TypedValue()
+			context.theme.resolveAttribute(attr, tv, true)
+			return tv.resourceId
+		}
+		val primaryColor = context.getThemeColor(androidx.appcompat.R.attr.colorPrimary)
+		val surfaceHigh = context.getThemeColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+
+		demoStroke = View(context).apply {
+			alpha = 0.45f
+			background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_card)
+			backgroundTintList = android.content.res.ColorStateList.valueOf(primaryColor)
+			layoutParams = LayoutParams(dp(152), dp(20), android.view.Gravity.CENTER_HORIZONTAL).apply {
+				topMargin = dp(14)
+			}
+		}
+		demoHand = android.widget.ImageView(context).apply {
+			setImageResource(R.drawable.ic_erase_tutorial_hand)
+			elevation = dp(2).toFloat()
+			layoutParams = LayoutParams(dp(72), dp(72), android.view.Gravity.CENTER_HORIZONTAL)
+		}
+		demo = FrameLayout(context).apply {
+			importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+			layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER)
+			addView(demoStroke)
+			addView(demoHand)
+		}
+
+		title = TextView(context).apply {
+			androidx.core.widget.TextViewCompat.setTextAppearance(this, attrRes(com.google.android.material.R.attr.textAppearanceTitleMedium))
+			layoutParams = android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		}
+		body = TextView(context).apply {
+			androidx.core.widget.TextViewCompat.setTextAppearance(this, attrRes(com.google.android.material.R.attr.textAppearanceBodyMedium))
+			layoutParams = android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+				topMargin = dp(4)
+			}
+		}
+		note = TextView(context).apply {
+			setText(R.string.erase_tutorial_practice)
+			androidx.core.widget.TextViewCompat.setTextAppearance(this, attrRes(com.google.android.material.R.attr.textAppearanceLabelMedium))
+			setTextColor(primaryColor)
+			layoutParams = android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+				topMargin = dp(6)
+			}
+		}
+		skip = com.google.android.material.button.MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
+			setText(R.string.skip)
+			layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.END)
+			setOnClickListener { finish(completed = false) }
+		}
+		done = com.google.android.material.button.MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
+			setText(R.string.got_it)
+			isVisible = false
+			layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.END)
+			setOnClickListener { finish(completed = true) }
+		}
+		val buttonBar = FrameLayout(context).apply {
+			layoutParams = android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+				topMargin = dp(2)
+			}
+			addView(skip)
+			addView(done)
+		}
+		card = android.widget.LinearLayout(context).apply {
+			orientation = android.widget.LinearLayout.VERTICAL
+			background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_card)
+			backgroundTintList = android.content.res.ColorStateList.valueOf(surfaceHigh)
+			isClickable = true
+			isFocusable = true
+			elevation = dp(4).toFloat()
+			setPadding(dp(16), dp(14), dp(16), dp(6))
+			layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP).apply {
+				marginStart = dp(12)
+				marginEnd = dp(12)
+				topMargin = dp(12)
+			}
+			addView(title)
+			addView(body)
+			addView(note)
+			addView(buttonBar)
+		}
+		addView(demo)
+		addView(card)
 		ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
 			val top = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()).top
 			card.updateLayoutParams<LayoutParams> { topMargin = top + cardMargin }

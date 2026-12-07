@@ -117,17 +117,42 @@ private fun ReaderBarScreen(
 
 @Composable
 private fun BottomBarPreview() {
-	AndroidView(
+	androidx.compose.material3.Surface(
+		shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+		color = MaterialTheme.colorScheme.surfaceContainerHigh,
 		modifier = Modifier.fillMaxWidth(),
-		factory = { ctx ->
-			LayoutInflater.from(ctx).inflate(R.layout.view_reader_bar_preview, null).also { root ->
-				root.findViewById<ReaderActionsView>(R.id.actionsView).apply {
-					isSliderEnabled = true
-					setSliderValue(value = 4, max = 12)
+	) {
+		Column(
+			modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+		) {
+			androidx.compose.material3.Slider(
+				value = 4f,
+				onValueChange = {},
+				valueRange = 0f..12f,
+				modifier = Modifier.fillMaxWidth(),
+			)
+			Row(
+				modifier = Modifier.fillMaxWidth(),
+				horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				listOf(
+					R.drawable.ic_list,
+					R.drawable.ic_bookmark,
+					R.drawable.ic_save,
+					R.drawable.ic_timer,
+					R.drawable.ic_settings,
+				).forEach { iconRes ->
+					Icon(
+						painter = painterResource(iconRes),
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.onSurfaceVariant,
+						modifier = Modifier.size(22.dp),
+					)
 				}
 			}
-		},
-	)
+		}
+	}
 }
 
 /**

@@ -2,40 +2,32 @@ package app.kuroha.settings
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
 import androidx.activity.viewModels
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
-import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
-import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.appbar.CollapsingToolbarLayout
 import com.google.android.material.transition.MaterialSharedAxis
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import app.kuroha.R
 import app.kuroha.core.model.MangaSource
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.BaseActivity
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.ui.compose.FragmentContainerHost
+import app.kuroha.core.ui.compose.SupportActionBarHost
 import app.kuroha.core.util.ext.buildBundle
-import app.kuroha.core.util.ext.end
-import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.start
-import app.kuroha.core.util.ext.textAndVisible
-import app.kuroha.databinding.ActivitySettingsBinding
-import app.kuroha.main.ui.owners.AppBarOwner
 import app.kuroha.settings.about.AboutSettingsFragment
 import app.kuroha.settings.discord.DiscordSettingsFragment
 import app.kuroha.settings.search.SettingsItem
@@ -49,67 +41,61 @@ import app.kuroha.sync.SyncFeature
 
 @AndroidEntryPoint
 class SettingsActivity :
-	BaseActivity<ActivitySettingsBinding>(),
-	PreferenceFragmentCompat.OnPreferenceStartFragmentCallback,
-	AppBarOwner {
-
-	override val appBar: AppBarLayout
-		get() = viewBinding.appbar
-
-	private val isMasterDetails
-		get() = viewBinding.containerMaster != null
+	BaseComposeActivity(),
+	PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
 	private val viewModel: SettingsSearchViewModel by viewModels()
 
-	override fun setTitle(title: CharSequence?) {
-		super.setTitle(title)
-		findViewById<CollapsingToolbarLayout>(R.id.collapsingToolbarLayout)?.title = title
-	}
-
-	override fun setTitle(titleId: Int) {
-		setTitle(getText(titleId))
-	}
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivitySettingsBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
-		val fm = supportFragmentManager
-		val currentFragment = fm.findFragmentById(R.id.container)
-		if (currentFragment == null || (isMasterDetails && currentFragment is RootSettingsFragment)) {
-			openDefaultFragment()
-		}
-		if (isMasterDetails && fm.findFragmentById(R.id.container_master) == null) {
-			supportFragmentManager.commit {
-				setReorderingAllowed(true)
-				replace(R.id.container_master, RootSettingsFragment())
+		viewModel.onNavigateToPreference.observeEvent(this, ::navigateToPreference)
+
+		setComposeContent {
+			val isSearchActive by viewModel.isSearchActive.collectAsState()
+			Scaffold(
+				topBar = {
+					SupportActionBarHost(
+						activity = this,
+						showHomeAsUp = true,
+						showUpAsClose = false,
+					)
+				},
+			) { padding ->
+				Box(
+					modifier = Modifier
+						.fillMaxSize()
+						.padding(padding),
+				) {
+					FragmentContainerHost(
+						containerId = R.id.container,
+						modifier = Modifier.fillMaxSize(),
+					) {
+						if (supportFragmentManager.findFragmentById(R.id.container) == null) {
+							openDefaultFragment()
+						}
+					}
+
+					if (isSearchActive) {
+						Surface(
+							color = MaterialTheme.colorScheme.surface,
+							modifier = Modifier.fillMaxSize(),
+						) {
+							FragmentContainerHost(
+								containerId = R.id.container_search,
+								modifier = Modifier.fillMaxSize(),
+							) {
+								if (supportFragmentManager.findFragmentById(R.id.container_search) == null) {
+									supportFragmentManager.commitNow {
+										setReorderingAllowed(true)
+										replace(R.id.container_search, SettingsSearchFragment::class.java, null)
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 		}
-		viewModel.isSearchActive.observe(this, ::toggleSearchMode)
-		viewModel.onNavigateToPreference.observeEvent(this, ::navigateToPreference)
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-		val isTablet = viewBinding.containerMaster != null
-		viewBinding.appbar.updatePaddingRelative(
-			start = bars.start(v),
-			top = bars.top,
-			end = if (isTablet) 0 else bars.end(v),
-		)
-		viewBinding.textViewHeader?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-			marginEnd = bars.end(v)
-			topMargin = bars.top
-		}
-		return insets
-	}
-
-	/**
-	 * While the search action view is expanded, Toolbar hides the CollapsingToolbarLayout's title
-	 * anchor, so the CTL cannot draw the title even in the expanded position. Swap in a real
-	 * TextView at the expanded title's exact position for the duration of the search.
-	 */
-	private fun applySearchTitleOverlay(isSearchActive: Boolean) {
 	}
 
 	override fun onPreferenceStartFragment(
@@ -126,16 +112,13 @@ class SettingsActivity :
 	}
 
 	fun setSectionTitle(title: CharSequence?) {
-		viewBinding.textViewHeader?.apply {
-			textAndVisible = title
-		} ?: setTitle(title ?: getString(R.string.settings))
+		setTitle(title ?: getString(R.string.settings))
 	}
 
 	fun openFragment(fragmentClass: Class<out Fragment>, args: Bundle?, isFromRoot: Boolean) {
 		viewModel.discardSearch()
 		val fm = supportFragmentManager
 		val current = fm.findFragmentById(R.id.container)
-		val hasFragment = current != null
 		current?.apply {
 			exitTransition = MaterialSharedAxis(MaterialSharedAxis.X, true)
 			reenterTransition = MaterialSharedAxis(MaterialSharedAxis.X, false)
@@ -148,25 +131,7 @@ class SettingsActivity :
 		fm.commit {
 			setReorderingAllowed(true)
 			replace(R.id.container, fragment)
-			if (!isMasterDetails || (hasFragment && !isFromRoot)) {
-				addToBackStack(null)
-			}
-		}
-	}
-
-	private fun toggleSearchMode(isEnabled: Boolean) {
-		applySearchTitleOverlay(isEnabled)
-		if (isEnabled &&
-			supportFragmentManager.findFragmentById(R.id.container_search) == null
-		) {
-			supportFragmentManager.commitNow {
-				setReorderingAllowed(true)
-				add(R.id.container_search, SettingsSearchFragment::class.java, null)
-			}
-		}
-		viewBinding.containerSearch.isVisible = isEnabled
-		if (!isEnabled) {
-			invalidateOptionsMenu()
+			addToBackStack(null)
 		}
 	}
 
@@ -193,7 +158,7 @@ class SettingsActivity :
 			}
 
 			else -> null
-		} ?: if (isMasterDetails) AppearanceSettingsFragment() else RootSettingsFragment()
+		} ?: RootSettingsFragment()
 		supportFragmentManager.commit {
 			setReorderingAllowed(true)
 			replace(R.id.container, fragment)
@@ -209,7 +174,6 @@ class SettingsActivity :
 	}
 
 	companion object {
-
 		private const val HOST_ABOUT = "about"
 		const val ARG_PREF_KEY = "pref_key"
 	}

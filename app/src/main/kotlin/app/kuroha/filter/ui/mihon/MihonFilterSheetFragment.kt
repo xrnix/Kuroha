@@ -30,12 +30,12 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import app.kuroha.R
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
-class MihonFilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
+class MihonFilterSheetFragment : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	private val viewModel by viewModels<MihonFilterViewModel>(
 		extrasProducer = {
@@ -47,11 +47,11 @@ class MihonFilterSheetFragment : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetListModeBinding {
-		return SheetListModeBinding.inflate(inflater, container, false)
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		val filter = FilterCoordinator.require(this)
 		binding.composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

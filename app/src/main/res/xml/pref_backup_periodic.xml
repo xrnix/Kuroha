@@ -9,7 +9,6 @@
 		android:defaultValue="false"
 		android:icon="@drawable/ic_timer_run"
 		android:key="backup_periodic"
-		android:layout="@layout/preference_toggle_header"
 		android:title="@string/periodic_backups_enable" />
 
 	<Preference

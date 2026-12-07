@@ -23,7 +23,7 @@ import app.kuroha.core.util.ext.firstVisibleItemPosition
 import app.kuroha.core.util.ext.isLowRamDevice
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.removeItemDecoration
-import app.kuroha.databinding.FragmentReaderWebtoonBinding
+import app.kuroha.reader.ui.ReaderWebtoonBinding
 import app.kuroha.reader.domain.PageLoader
 import app.kuroha.reader.domain.indexOfPosition
 import app.kuroha.reader.ui.ReaderState
@@ -34,7 +34,7 @@ import app.kuroha.reader.ui.pager.ReaderPage
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class WebtoonReaderFragment : BaseReaderFragment<FragmentReaderWebtoonBinding>(),
+class WebtoonReaderFragment : BaseReaderFragment<ReaderWebtoonBinding>(),
 	WebtoonRecyclerView.OnWebtoonScrollListener,
 	WebtoonRecyclerView.OnPullGestureListener {
 
@@ -53,9 +53,9 @@ class WebtoonReaderFragment : BaseReaderFragment<FragmentReaderWebtoonBinding>()
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
-	) = FragmentReaderWebtoonBinding.inflate(inflater, container, false)
+	) = ReaderWebtoonBinding.inflate(inflater.context)
 
-	override fun onViewBindingCreated(binding: FragmentReaderWebtoonBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ReaderWebtoonBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		with(binding.recyclerView) {
 			setHasFixedSize(true)

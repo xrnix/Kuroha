@@ -8,7 +8,7 @@ import app.kuroha.R
 import app.kuroha.core.model.TestMangaSource
 import app.kuroha.core.nav.router
 import app.kuroha.core.ui.BasePreferenceFragment
-import app.kuroha.settings.utils.SplitSwitchPreference
+import androidx.preference.SwitchPreferenceCompat
 import org.koitharu.workinspector.WorkInspector
 
 class DebugSettingsFragment : BasePreferenceFragment(R.string.debug), Preference.OnPreferenceChangeListener,
@@ -19,16 +19,15 @@ class DebugSettingsFragment : BasePreferenceFragment(R.string.debug), Preference
 
 	override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
 		addPreferencesFromResource(R.xml.pref_debug)
-		findPreference<SplitSwitchPreference>(KEY_LEAK_CANARY)?.let { pref ->
+		findPreference<SwitchPreferenceCompat>(KEY_LEAK_CANARY)?.let { pref ->
 			pref.isChecked = application.isLeakCanaryEnabled
 			pref.onPreferenceChangeListener = this
-			pref.onContainerClickListener = this
 		}
 	}
 
 	override fun onResume() {
 		super.onResume()
-		findPreference<SplitSwitchPreference>(KEY_LEAK_CANARY)?.isChecked = application.isLeakCanaryEnabled
+		findPreference<SwitchPreferenceCompat>(KEY_LEAK_CANARY)?.isChecked = application.isLeakCanaryEnabled
 	}
 
 	override fun onPreferenceTreeClick(preference: Preference): Boolean = when (preference.key) {

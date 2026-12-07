@@ -5,14 +5,13 @@ import androidx.preference.Preference
 import leakcanary.LeakCanary
 import app.kuroha.R
 import app.kuroha.core.ui.BasePreferenceFragment
-import app.kuroha.settings.utils.SplitSwitchPreference
+import androidx.preference.SwitchPreferenceCompat
 
 class DebugSettingsFragment : BasePreferenceFragment(R.string.debug), Preference.OnPreferenceClickListener {
 
 	override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
 		addPreferencesFromResource(R.xml.pref_debug)
-		findPreference<SplitSwitchPreference>(KEY_LEAK_CANARY)?.let { pref ->
-			pref.onContainerClickListener = this
+		findPreference<SwitchPreferenceCompat>(KEY_LEAK_CANARY)?.let { pref ->
 		}
 	}
 

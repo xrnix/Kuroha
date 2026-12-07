@@ -62,7 +62,7 @@ import app.kuroha.R
 import app.kuroha.core.nav.router
 import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
-import app.kuroha.databinding.SheetListModeBinding
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.sourcescore.data.ApiErrorDto
 import app.kuroha.sourcescore.data.CommentDto
 import java.time.Instant
@@ -70,7 +70,7 @@ import java.time.format.DateTimeParseException
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class CommunityCommentsSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
+class CommunityCommentsSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	@Inject
 	lateinit var nameGate: CommunityNameGate
@@ -91,9 +91,9 @@ class CommunityCommentsSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	override fun onApplyWindowInsets(v: android.view.View, insets: androidx.core.view.WindowInsetsCompat): androidx.core.view.WindowInsetsCompat = insets
 
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?) =
-		SheetListModeBinding.inflate(inflater, container, false)
+		ComposeSheetBinding.inflate(inflater, container, false)
 
-	override fun onViewBindingCreated(binding: SheetListModeBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		val workId = requireArguments().getString(ARG_WORK_ID) ?: return
 		val chapterId = requireArguments().getLong(ARG_CHAPTER_ID, 0L).takeIf { it != 0L }

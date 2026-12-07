@@ -2,61 +2,63 @@ package app.kuroha.details.ui
 
 import android.app.assist.AssistContent
 import android.os.Bundle
-import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.updatePadding
-import androidx.fragment.app.commit
-import androidx.fragment.app.commitNow
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.map
+import app.kuroha.core.model.isNsfw
 import app.kuroha.R
+import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.nav.ReaderIntent
 import app.kuroha.core.nav.router
 import app.kuroha.core.os.AppShortcutManager
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.BaseActivity
+import app.kuroha.core.ui.BaseComposeActivity
 import app.kuroha.core.ui.util.MenuInvalidator
 import app.kuroha.core.ui.util.ReversibleActionObserver
 import app.kuroha.core.util.ext.getThemeColor
 import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.favourites.ui.categories.select.DefaultCategoryDialog
 import app.kuroha.core.util.ext.toUriOrNull
-import org.koitharu.kotatsu.parsers.util.nullIfEmpty
-import app.kuroha.databinding.ActivityDetailsExpressiveBinding
 import app.kuroha.details.service.MangaPrefetchService
 import app.kuroha.details.ui.model.ChapterListItem
-import app.kuroha.details.ui.pager.ChaptersPagesSheet
 import app.kuroha.download.ui.worker.DownloadStartedObserver
-import org.koitharu.kotatsu.parsers.model.ContentRating
-import org.koitharu.kotatsu.parsers.model.Manga
+import app.kuroha.favourites.ui.categories.select.DefaultCategoryDialog
 import app.kuroha.settings.compose.rememberBooleanPref
 import app.kuroha.settings.compose.rememberDetailsBackdropBlurPref
 import coil3.ImageLoader
+import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.util.nullIfEmpty
 import javax.inject.Inject
 
-/**
- * Brand-new Material 3 Expressive details screen, rendered entirely with Jetpack Compose. It shares
- * [DetailsViewModel] and the [app.kuroha.details.ui.pager.ChaptersPagesSheet] bottom sheet
- * with the legacy [DetailsActivity], but lays everything out fresh: a frosted cover backdrop, an
- * oversized rounded poster, playful stat pills, and large tactile cards.
- */
 @AndroidEntryPoint
-class DetailsExpressiveActivity :
-	BaseActivity<ActivityDetailsExpressiveBinding>() {
+class DetailsExpressiveActivity : BaseComposeActivity() {
+
+	override fun isNsfwContent(): Flow<Boolean> = viewModel.manga.map { it?.isNsfw() == true }
 
 	@Inject lateinit var coil: ImageLoader
 	@Inject lateinit var settings: AppSettings
@@ -64,40 +66,25 @@ class DetailsExpressiveActivity :
 
 	private val viewModel: DetailsViewModel by viewModels()
 
-	/** The quick-add button asked for a default category; the title is added once one is picked. */
 	private var isQuickFavouritePending = false
 	private lateinit var menuProvider: DetailsMenuProvider
 
-	/** Where the chapters popup's top edge opens, on screen (px); NaN until laid out. */
 	var chaptersSheetTop = Float.NaN
 		private set
 
-	private val topInset = mutableIntStateOf(0)
-	private val bottomInset = mutableIntStateOf(0)
-	private var lastTopInset = -1
-	private var lastBottomInset = -1
-	private var isDarkTheme = false
-
-	// Pull-to-refresh is only allowed when the content is scrolled to the top, so the gesture never
-	// fires mid-scroll. The chapters list now lives in a modal sheet, so it can't interfere here.
-	private var contentAtTop = true
-
+	@OptIn(ExperimentalMaterial3Api::class)
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityDetailsExpressiveBinding.inflate(layoutInflater))
 		WindowCompat.setDecorFitsSystemWindows(window, false)
-		isDarkTheme = ColorUtils.calculateLuminance(getThemeColor(android.R.attr.colorBackground)) <= 0.5
+		val isDarkTheme = ColorUtils.calculateLuminance(getThemeColor(android.R.attr.colorBackground)) <= 0.5
 		WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !isDarkTheme
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
-		supportActionBar?.setDisplayShowTitleEnabled(false)
-		setupChaptersPane()
-		setupContent()
-		setupSwipeRefresh()
+
+		val snackbarHost = window.decorView.findViewById<android.view.View>(android.R.id.content)
 
 		menuProvider = DetailsMenuProvider(
 			activity = this,
 			viewModel = viewModel,
-			snackbarHost = viewBinding.composeView,
+			snackbarHost = snackbarHost,
 			appShortcutManager = shortcutManager,
 		)
 		addMenuProvider(menuProvider)
@@ -118,14 +105,14 @@ class DetailsExpressiveActivity :
 		}
 		viewModel.onActionDone
 			.filterNot { router.isChapterPagesSheetShown() }
-			.observeEvent(this, ReversibleActionObserver(viewBinding.composeView))
+			.observeEvent(this, ReversibleActionObserver(snackbarHost))
 		viewModel.onError
 			.filterNot { router.isChapterPagesSheetShown() }
 			.observeEvent(
 				this,
 				DetailsErrorObserver(
 					activity = this,
-					snackbarHost = viewBinding.composeView,
+					snackbarHost = snackbarHost,
 					bottomSheet = null,
 					viewModel = viewModel,
 					resolver = exceptionResolver,
@@ -134,7 +121,6 @@ class DetailsExpressiveActivity :
 		viewModel.onMangaRemoved.observeEvent(this) { finishAfterTransition() }
 		viewModel.onQuickFavouriteBlocked.observeEvent(this) { hasCategories ->
 			if (hasCategories) {
-				// First use: ask for the default category, then finish the add.
 				isQuickFavouritePending = true
 				router.showDefaultCategoryDialog()
 			} else {
@@ -149,19 +135,9 @@ class DetailsExpressiveActivity :
 		}
 		viewModel.onDownloadStarted
 			.filterNot { router.isChapterPagesSheetShown() }
-			.observeEvent(this, DownloadStartedObserver(viewBinding.composeView))
+			.observeEvent(this, DownloadStartedObserver(snackbarHost))
 		viewModel.chapters.observe(this, PrefetchObserver(this, viewModel::getSourceMangaOrNull))
-	}
 
-	override fun onProvideAssistContent(outContent: AssistContent) {
-		super.onProvideAssistContent(outContent)
-		viewModel.getMangaOrNull()?.publicUrl?.toUriOrNull()?.let { outContent.webUri = it }
-	}
-
-	override fun isNsfwContent(): Flow<Boolean> =
-		viewModel.manga.map { it?.contentRating == ContentRating.ADULT }
-
-	private fun setupContent() {
 		val actions = DetailsExpressiveActions(
 			onCoverClick = { manga ->
 				val url = viewModel.coverUrl.value ?: return@DetailsExpressiveActions
@@ -193,97 +169,96 @@ class DetailsExpressiveActivity :
 			onReadClick = { openReader(isIncognitoMode = false) },
 			onIncognitoClick = { openReader(isIncognitoMode = true) },
 			onForgetHistoryClick = { viewModel.removeFromHistory() },
-			// The two-pane layout always shows the chapters, so there's nothing to open.
-			onChaptersClick = if (viewBinding.containerChapters == null) {
-				{ router.showChapterPagesSheet() }
-			} else {
-				null
-			},
+			onChaptersClick = { router.showChapterPagesSheet() },
 			onChaptersSheetAnchorMoved = { chaptersSheetTop = it },
 		)
-		viewBinding.composeView.setViewCompositionStrategy(
-			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
-		)
-		viewBinding.composeView.setContent {
-			app.kuroha.settings.compose.KurohaTheme {
-				val density = androidx.compose.ui.platform.LocalDensity.current
-				val details by viewModel.mangaDetails.collectAsState()
-				val history by viewModel.historyInfo.collectAsState()
-				val loading by viewModel.isLoading.collectAsState()
-				val favs by viewModel.favouriteCategories.collectAsState()
-				val scrob by viewModel.scrobblingInfo.collectAsState()
-				val related by viewModel.relatedManga.collectAsState()
-				val localSize by viewModel.localSize.collectAsState()
-				val srcTitle by viewModel.cachedSourceTitle.collectAsState()
-				val coverUrl by viewModel.coverUrl.collectAsState()
-				val coverRefreshes by viewModel.coverRefreshes.collectAsState()
-				val backdropUrl by viewModel.backdropUrl.collectAsState()
-				val tags by viewModel.tags.collectAsState()
-				val favLabel = remember(favs) { favs.takeIf { it.isNotEmpty() }?.joinToString { it.title } }
 
-				val isBackdropEnabled by rememberBooleanPref(AppSettings.KEY_DETAILS_BACKDROP, true)
-				val backdropBlurAmount by rememberDetailsBackdropBlurPref(AppSettings.KEY_DETAILS_BACKDROP_BLUR_AMOUNT, 2)
+		setComposeContent {
+			val details by viewModel.mangaDetails.collectAsState()
+			val history by viewModel.historyInfo.collectAsState()
+			val loading by viewModel.isLoading.collectAsState()
+			val favs by viewModel.favouriteCategories.collectAsState()
+			val scrob by viewModel.scrobblingInfo.collectAsState()
+			val related by viewModel.relatedManga.collectAsState()
+			val localSize by viewModel.localSize.collectAsState()
+			val srcTitle by viewModel.cachedSourceTitle.collectAsState()
+			val coverUrl by viewModel.coverUrl.collectAsState()
+			val coverRefreshes by viewModel.coverRefreshes.collectAsState()
+			val backdropUrl by viewModel.backdropUrl.collectAsState()
+			val tags by viewModel.tags.collectAsState()
+			val favLabel = remember(favs) { favs.takeIf { it.isNotEmpty() }?.joinToString { it.title } }
+			val isBackdropEnabled by rememberBooleanPref(AppSettings.KEY_DETAILS_BACKDROP, true)
+			val backdropBlurAmount by rememberDetailsBackdropBlurPref(AppSettings.KEY_DETAILS_BACKDROP_BLUR_AMOUNT, 2)
 
-				DetailsExpressiveScreen(
-					details = details,
-					tags = tags,
-					historyInfo = history,
-					isLoading = loading,
-					favouriteCount = favs.size,
-					favouriteLabel = favLabel,
-					scrobblings = scrob,
-					related = related,
-					localSize = localSize,
-					sourceTitle = srcTitle,
-					imageLoader = coil,
-					coverUrl = coverUrl,
-					coverRefreshes = coverRefreshes,
-					backdropUrl = backdropUrl,
-					isBackdropEnabled = isBackdropEnabled,
-					backdropBlurAmount = backdropBlurAmount,
-					style = settings.detailsUiMode,
-					topInset = with(density) { topInset.intValue.toDp() },
-					bottomContentPadding = with(density) { bottomInset.intValue.toDp() },
-					onScroll = ::onContentScroll,
-					actions = actions,
+			val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+			val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+			Box(modifier = Modifier.fillMaxSize()) {
+				PullToRefreshBox(
+					isRefreshing = loading,
+					onRefresh = { viewModel.reload() },
+					modifier = Modifier.fillMaxSize(),
+				) {
+					DetailsExpressiveScreen(
+						details = details,
+						tags = tags,
+						historyInfo = history,
+						isLoading = loading,
+						favouriteCount = favs.size,
+						favouriteLabel = favLabel,
+						scrobblings = scrob,
+						related = related,
+						localSize = localSize,
+						sourceTitle = srcTitle,
+						imageLoader = coil,
+						coverUrl = coverUrl,
+						coverRefreshes = coverRefreshes,
+						backdropUrl = backdropUrl,
+						isBackdropEnabled = isBackdropEnabled,
+						backdropBlurAmount = backdropBlurAmount,
+						style = settings.detailsUiMode,
+						topInset = statusBarTop,
+						bottomContentPadding = navBarBottom,
+						onScroll = {},
+						actions = actions,
+					)
+				}
+
+				AndroidView(
+					factory = { ctx ->
+						MaterialToolbar(ctx).apply {
+							id = R.id.toolbar
+							layoutParams = ViewGroup.LayoutParams(
+								ViewGroup.LayoutParams.MATCH_PARENT,
+								ViewGroup.LayoutParams.WRAP_CONTENT,
+							)
+							setBackgroundColor(android.graphics.Color.TRANSPARENT)
+							setSupportActionBar(this)
+							supportActionBar?.apply {
+								setDisplayHomeAsUpEnabled(true)
+								setDisplayShowTitleEnabled(false)
+							}
+							setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+						}
+					},
+					modifier = Modifier
+						.fillMaxWidth()
+						.statusBarsPadding()
+						.align(Alignment.TopCenter),
 				)
 			}
 		}
 	}
 
-	/**
-	 * Wide screens get the chapters sheet embedded as a permanent right pane. After a rotation or resize
-	 * into the single-column layout the restored pane has no container any more, so it's dropped before
-	 * the fragment manager tries to create its view.
-	 */
-	private fun setupChaptersPane() {
-		val fm = supportFragmentManager
-		val pane = fm.findFragmentByTag(TAG_CHAPTERS_PANE)
-		if (viewBinding.containerChapters == null) {
-			if (pane != null) fm.commitNow { remove(pane) }
-		} else if (pane == null) {
-			fm.commit { add(R.id.container_chapters, ChaptersPagesSheet(), TAG_CHAPTERS_PANE) }
-		}
+	override fun onProvideAssistContent(outContent: AssistContent) {
+		super.onProvideAssistContent(outContent)
+		viewModel.getMangaOrNull()?.publicUrl?.toUriOrNull()?.let { outContent.webUri = it }
 	}
 
-	private fun setupSwipeRefresh() {
-		val swipeRefresh = viewBinding.swipeRefreshLayout
-		swipeRefresh.setOnRefreshListener { viewModel.reload() }
-		viewModel.isLoading.observe(this) { swipeRefresh.isRefreshing = it }
-		updateSwipeRefreshEnabled()
-	}
-
-	private fun updateSwipeRefreshEnabled() {
-		viewBinding.swipeRefreshLayout.isEnabled = contentAtTop
-	}
-
-	// Opens the reader for the current/first chapter, mirroring the read button's behaviour: it bails
-	// out with a hint if the last-read chapter is no longer available, and surfaces a toast when an
-	// incognito session is started so the mode change is obvious.
 	private fun openReader(isIncognitoMode: Boolean) {
 		val manga = viewModel.getMangaOrNull() ?: return
 		if (viewModel.historyInfo.value.isChapterMissing) {
-			Snackbar.make(viewBinding.composeView, R.string.chapter_is_missing, Snackbar.LENGTH_SHORT).show()
+			Snackbar.make(window.decorView, R.string.chapter_is_missing, Snackbar.LENGTH_SHORT).show()
 			return
 		}
 		val intentBuilder = ReaderIntent.Builder(this)
@@ -296,44 +271,6 @@ class DetailsExpressiveActivity :
 		if (isIncognitoMode) {
 			Toast.makeText(this, R.string.incognito_mode, Toast.LENGTH_SHORT).show()
 		}
-	}
-
-	// The back button (top-left) and the action (overflow) pill (top-right) both stay pinned/floating
-	// at all times, regardless of scroll position. No surface scrim fades in and the toolbar title
-	// stays hidden, so the bar never turns into a solid bar on scroll. We only track whether the
-	// content is at the top so pull-to-refresh is enabled only there.
-	private fun onContentScroll(scrollY: Int) {
-		val atTop = scrollY <= 0
-		if (atTop != contentAtTop) {
-			contentAtTop = atTop
-			updateSwipeRefreshEnabled()
-		}
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-		if (bars.top != lastTopInset || bars.bottom != lastBottomInset) {
-			lastTopInset = bars.top
-			lastBottomInset = bars.bottom
-			topInset.intValue = bars.top
-			bottomInset.intValue = bars.bottom
-			if (viewBinding.appbar.paddingTop != bars.top) {
-				viewBinding.appbar.updatePadding(top = bars.top)
-			}
-			viewBinding.containerChapters?.let {
-				if (it.paddingTop != bars.top) {
-					it.updatePadding(top = bars.top)
-				}
-			}
-			// Match the rest of the app: rest the refresh indicator just under the status bar (the same
-			// offset the old details screen used), not pushed down below the whole top bar.
-			viewBinding.swipeRefreshLayout.setProgressViewOffset(false, bars.top, bars.top + 180)
-		}
-		return insets
-	}
-
-	private companion object {
-		const val TAG_CHAPTERS_PANE = "chapters_pane"
 	}
 
 	private class PrefetchObserver(

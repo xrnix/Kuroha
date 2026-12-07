@@ -1,236 +1,221 @@
 package app.kuroha.details.ui.pager
 
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.view.ActionMode
-import androidx.appcompat.view.ContextThemeWrapper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
-import androidx.core.view.isVisible
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.shape.MaterialShapeDrawable
-import com.google.android.material.tabs.TabLayout
-import com.google.android.material.tabs.TabLayoutMediator
+import androidx.viewpager2.widget.ViewPager2
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.R
 import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.nav.router
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_COLLAPSED
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_DRAGGING
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_EXPANDED
-import app.kuroha.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_SETTLING
-import app.kuroha.core.ui.sheet.AdaptiveSheetCallback
 import app.kuroha.core.ui.sheet.BaseAdaptiveSheet
-import app.kuroha.core.ui.util.ActionModeListener
-import app.kuroha.core.ui.util.MenuInvalidator
-import app.kuroha.core.ui.util.RecyclerViewOwner
+import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.core.ui.util.ReversibleActionObserver
-import app.kuroha.core.ui.util.applyTonalActionMenuStyle
-import app.kuroha.core.util.ext.doOnPageChanged
-import app.kuroha.core.util.ext.findCurrentPagerFragment
-import app.kuroha.core.util.ext.getThemeColor
-import app.kuroha.core.util.ext.menuView
-import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.core.util.ext.recyclerView
-import app.kuroha.core.util.ext.smoothScrollToTop
-import app.kuroha.databinding.SheetChaptersPagesBinding
-import app.kuroha.details.ui.DetailsViewModel
-import app.kuroha.details.ui.ReadButtonDelegate
 import app.kuroha.download.ui.worker.DownloadStartedObserver
+import app.kuroha.settings.compose.KurohaTheme
 import javax.inject.Inject
-import com.google.android.material.R as materialR
 
 @AndroidEntryPoint
-class ChaptersPagesSheet : BaseAdaptiveSheet<SheetChaptersPagesBinding>(),
-	TabLayout.OnTabSelectedListener,
-	ActionModeListener,
-	AdaptiveSheetCallback {
+class ChaptersPagesSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 
 	@Inject
 	lateinit var settings: AppSettings
 
 	private val viewModel by ChaptersPagesViewModel.ActivityVMLazy(this)
 
-	override fun getTheme(): Int {
-		return if (context?.resources?.getBoolean(R.bool.is_tablet) == true) {
-			super.getTheme()
-		} else {
-			R.style.ThemeOverlay_Kotatsu_DetailsBottomSheetDialog
-		}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
+
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ComposeSheetBinding {
+		return ComposeSheetBinding.inflate(inflater, container, false)
 	}
 
-	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetChaptersPagesBinding {
-		val themedInflater = if (showsDialog) {
-			inflater.cloneInContext(ContextThemeWrapper(inflater.context, R.style.ThemeOverlay_Kotatsu_RaisedContainers))
-		} else {
-			inflater
-		}
-		return SheetChaptersPagesBinding.inflate(themedInflater, container, false)
-	}
-
-	override fun onViewBindingCreated(binding: SheetChaptersPagesBinding, savedInstanceState: Bundle?) {
+	override fun onViewBindingCreated(binding: ComposeSheetBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		disableFitToContents()
 
 		val args = arguments ?: Bundle.EMPTY
-		var defaultTab = args.getInt(AppRouter.KEY_TAB, settings.defaultDetailsTab)
 		val adapter = ChaptersPagesAdapter(this, settings.isPagesTabEnabled)
+		var defaultTab = args.getInt(AppRouter.KEY_TAB, settings.defaultDetailsTab)
 		if (!adapter.isPagesTabEnabled) {
 			defaultTab = (defaultTab - 1).coerceAtLeast(TAB_CHAPTERS)
 		}
-		if (dialog == null) {
-			(viewModel as? DetailsViewModel)?.let { dvm ->
-				ReadButtonDelegate(binding.splitButtonRead, dvm, router).attach(viewLifecycleOwner)
-			}
-		} else {
-			binding.splitButtonRead.isVisible = false
-		}
-		binding.pager.offscreenPageLimit = adapter.itemCount
-		binding.pager.recyclerView?.isNestedScrollingEnabled = false
-		binding.pager.adapter = adapter
-		binding.pager.doOnPageChanged(::onPageChanged)
-		TabLayoutMediator(binding.tabs, binding.pager, adapter).attach()
-		binding.tabs.addOnTabSelectedListener(this)
-		binding.pager.setCurrentItem(defaultTab, false)
-		binding.tabs.isVisible = adapter.itemCount > 1
 
-		val menuProvider = ChapterPagesMenuProvider(viewModel, this, binding.pager, settings)
-		onBackPressedDispatcher.addCallback(viewLifecycleOwner, menuProvider)
-		binding.toolbar.addMenuProvider(menuProvider)
-		binding.toolbar.applyTonalActionMenuStyle()
-
-		val menuInvalidator = MenuInvalidator(binding.toolbar)
-		viewModel.isChaptersReversed.observe(viewLifecycleOwner, menuInvalidator)
-		viewModel.isChaptersInGridView.observe(viewLifecycleOwner, menuInvalidator)
-		viewModel.isDownloadedOnly.observe(viewLifecycleOwner, menuInvalidator)
-
-		actionModeDelegate?.addListener(this, viewLifecycleOwner)
-		addSheetCallback(this, viewLifecycleOwner)
-
-		viewModel.newChaptersCount.observe(viewLifecycleOwner, ::onNewChaptersChanged)
 		if (dialog != null) {
-			viewModel.onError.observeEvent(viewLifecycleOwner, SnackbarErrorObserver(binding.pager, this))
-			viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.pager))
-			viewModel.onDownloadStarted.observeEvent(viewLifecycleOwner, DownloadStartedObserver(binding.pager))
-		} else {
-			PeekHeightController(arrayOf(binding.headerBar, binding.toolbar)).attach()
+			viewModel.onError.observeEvent(viewLifecycleOwner, SnackbarErrorObserver(binding.composeView, this))
+			viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.composeView))
+			viewModel.onDownloadStarted.observeEvent(viewLifecycleOwner, DownloadStartedObserver(binding.composeView))
 		}
-	}
 
-	override fun onStart() {
-		super.onStart()
-		applyDetailsSheetSurface(dialog as? BottomSheetDialog)
-	}
-
-	private fun applyDetailsSheetSurface(sheetDialog: BottomSheetDialog?) {
-		val sheetView = sheetDialog?.findViewById<View>(materialR.id.design_bottom_sheet) ?: return
-		val surfaceColor = requireActivity().getThemeColor(materialR.attr.colorSurfaceContainerLow)
-		val surfaceColorState = ColorStateList.valueOf(surfaceColor)
-		sheetView.elevation = 0f
-		sheetView.clipToOutline = true
-		sheetView.backgroundTintList = surfaceColorState
-		viewBinding?.run {
-			root.setBackgroundColor(surfaceColor)
-			headerBar.setBackgroundColor(surfaceColor)
-			toolbar.setBackgroundColor(surfaceColor)
-			layoutTouchBlock.setBackgroundColor(surfaceColor)
-			pager.setBackgroundColor(surfaceColor)
-		}
-		fun applyShapeSurface() {
-			(sheetView.background as? MaterialShapeDrawable)?.apply {
-				fillColor = surfaceColorState
-				tintList = surfaceColorState
-				elevation = 0f
-				parentAbsoluteElevation = 0f
+		binding.composeView.setContent {
+			KurohaTheme {
+				ChaptersPagesContent(
+					viewModel = viewModel,
+					adapter = adapter,
+					initialTab = defaultTab.coerceIn(0, (adapter.itemCount - 1).coerceAtLeast(0)),
+					onPageChanged = { pos -> settings.lastDetailsTab = pos },
+				)
 			}
-		}
-		applyShapeSurface()
-		sheetView.doOnLayout { applyShapeSurface() }
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
-
-	override fun onStateChanged(sheet: View, newState: Int) {
-		val binding = viewBinding ?: return
-		binding.layoutTouchBlock.isTouchEventsAllowed = dialog != null || newState != STATE_COLLAPSED
-		if (newState == STATE_DRAGGING || newState == STATE_SETTLING) {
-			return
-		}
-		val isActionModeStarted = actionModeDelegate?.isActionModeStarted == true
-		val isModalOrExpanded = dialog != null || newState == STATE_EXPANDED
-		binding.toolbar.menuView?.isVisible = isModalOrExpanded && !isActionModeStarted
-		binding.splitButtonRead.isVisible = dialog == null && newState != STATE_EXPANDED && !isActionModeStarted
-			&& viewModel is DetailsViewModel
-	}
-
-	override fun onActionModeStarted(mode: ActionMode) {
-		viewBinding?.toolbar?.menuView?.isVisible = false
-		view?.post(::expandAndLock)
-	}
-
-	override fun onActionModeFinished(mode: ActionMode) {
-		unlock()
-		val state = behavior?.state ?: STATE_EXPANDED
-		viewBinding?.toolbar?.menuView?.isVisible = state != STATE_COLLAPSED
-	}
-
-	override fun onTabSelected(tab: TabLayout.Tab?) = Unit
-
-	override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
-
-	override fun onTabReselected(tab: TabLayout.Tab?) {
-		val f = childFragmentManager.findCurrentPagerFragment(
-			viewBinding?.pager ?: return,
-		) as? RecyclerViewOwner ?: return
-		f.recyclerView?.smoothScrollToTop()
-	}
-
-	override fun expandAndLock() {
-		super.expandAndLock()
-		adjustLockState()
-	}
-
-	override fun unlock() {
-		super.unlock()
-		adjustLockState()
-	}
-
-	private fun adjustLockState() {
-		viewBinding?.run {
-			pager.isUserInputEnabled = !isLocked
-			tabs.visibility = when {
-				(pager.adapter?.itemCount ?: 0) <= 1 -> View.GONE
-				isLocked -> View.INVISIBLE
-				else -> View.VISIBLE
-			}
-		}
-	}
-
-	private fun onPageChanged(position: Int) {
-		viewBinding?.toolbar?.invalidateMenu()
-		settings.lastDetailsTab = position
-	}
-
-	private fun onNewChaptersChanged(counter: Int) {
-		val tab = viewBinding?.tabs?.getTabAt(0) ?: return
-		if (counter == 0) {
-			tab.removeBadge()
-		} else {
-			val badge = tab.orCreateBadge
-			badge.number = counter
 		}
 	}
 
 	companion object {
-
 		const val TAB_CHAPTERS = 0
 		const val TAB_PAGES = 1
 		const val TAB_BOOKMARKS = 2
+	}
+}
+
+@Composable
+private fun ChaptersPagesContent(
+	viewModel: ChaptersPagesViewModel,
+	adapter: ChaptersPagesAdapter,
+	initialTab: Int,
+	onPageChanged: (Int) -> Unit,
+) {
+	val isReversed by viewModel.isChaptersReversed.collectAsState()
+	val isGrid by viewModel.isChaptersInGridView.collectAsState()
+	val isDownloadedOnly by viewModel.isDownloadedOnly.collectAsState()
+	val newChaptersCount by viewModel.newChaptersCount.collectAsState()
+
+	var selectedTab by remember { mutableIntStateOf(initialTab) }
+	var pagerRef by remember { mutableStateOf<ViewPager2?>(null) }
+	var searchOpen by remember { mutableStateOf(false) }
+	var query by remember { mutableStateOf("") }
+
+	val tabTitles = remember(adapter.isPagesTabEnabled, newChaptersCount) {
+		buildList {
+			val chLabel = if (newChaptersCount > 0) "Chapters ($newChaptersCount)" else null
+			add(chLabel to R.string.chapters)
+			if (adapter.isPagesTabEnabled) add(null to R.string.pages)
+			add(null to R.string.bookmarks)
+		}
+	}
+
+	Column(
+		modifier = Modifier
+			.fillMaxWidth()
+			.navigationBarsPadding(),
+	) {
+		Row(
+			modifier = Modifier
+				.fillMaxWidth()
+				.padding(horizontal = 8.dp, vertical = 4.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			if (tabTitles.size > 1) {
+				PrimaryTabRow(
+					selectedTabIndex = selectedTab.coerceIn(0, tabTitles.lastIndex),
+					modifier = Modifier.weight(1f),
+				) {
+					tabTitles.forEachIndexed { idx, (customLabel, resId) ->
+						Tab(
+							selected = idx == selectedTab,
+							onClick = {
+								selectedTab = idx
+								pagerRef?.setCurrentItem(idx, true)
+							},
+							text = { Text(text = customLabel ?: stringResource(resId)) },
+						)
+					}
+				}
+			}
+			if (selectedTab == 0) {
+				IconButton(onClick = {
+					searchOpen = !searchOpen
+					if (!searchOpen) {
+						query = ""
+						viewModel.performChapterSearch(null)
+					}
+				}) {
+					Icon(
+						painter = painterResource(if (searchOpen) R.drawable.ic_close else R.drawable.ic_search),
+						contentDescription = stringResource(R.string.search),
+					)
+				}
+				IconButton(onClick = { viewModel.setChaptersReversed(!isReversed) }) {
+					Icon(
+						painter = painterResource(R.drawable.ic_sort_desc),
+						contentDescription = null,
+					)
+				}
+				IconButton(onClick = { viewModel.setChaptersInGridView(!isGrid) }) {
+					Icon(
+						painter = painterResource(if (isGrid) R.drawable.ic_list else R.drawable.ic_grid),
+						contentDescription = null,
+					)
+				}
+			}
+		}
+
+		if (searchOpen && selectedTab == 0) {
+			OutlinedTextField(
+				value = query,
+				onValueChange = {
+					query = it
+					viewModel.performChapterSearch(it.trim().ifEmpty { null })
+				},
+				placeholder = { Text(stringResource(R.string.search)) },
+				singleLine = true,
+				shape = RoundedCornerShape(50),
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = 16.dp, vertical = 6.dp),
+			)
+		}
+
+		AndroidView(
+			factory = { ctx ->
+				ViewPager2(ctx).apply {
+					id = R.id.pager
+					layoutParams = ViewGroup.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT,
+					)
+					offscreenPageLimit = adapter.itemCount
+					this.adapter = adapter
+					setCurrentItem(initialTab, false)
+					registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+						override fun onPageSelected(position: Int) {
+							selectedTab = position
+							onPageChanged(position)
+						}
+					})
+					pagerRef = this
+				}
+			},
+			modifier = Modifier
+				.fillMaxWidth()
+				.heightIn(min = 340.dp, max = 560.dp),
+		)
 	}
 }

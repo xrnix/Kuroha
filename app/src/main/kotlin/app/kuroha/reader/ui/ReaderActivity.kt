@@ -73,7 +73,6 @@ import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.core.util.ext.postDelayed
 import app.kuroha.core.util.ext.toUriOrNull
 import app.kuroha.core.util.ext.zipWithPrevious
-import app.kuroha.databinding.ActivityReaderBinding
 import app.kuroha.details.ui.pager.pages.PagesSavedObserver
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import app.kuroha.reader.data.TapGridSettings
@@ -92,7 +91,7 @@ import androidx.appcompat.R as appcompatR
 
 @AndroidEntryPoint
 class ReaderActivity :
-    BaseFullscreenActivity<ActivityReaderBinding>(),
+    BaseFullscreenActivity<ReaderActivityBinding>(),
     TapGridDispatcher.OnGridTouchListener,
     ReaderConfigSheet.Callback,
     ReaderControlDelegate.OnInteractionListener,
@@ -148,7 +147,7 @@ class ReaderActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(ActivityReaderBinding.inflate(layoutInflater))
+        setContentView(ReaderActivityBinding.inflate(layoutInflater))
         readerManager = ReaderManager(supportFragmentManager, viewBinding.container, settings)
         einkFlashView = createEInkFlashView()
         setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
@@ -292,8 +291,8 @@ class ReaderActivity :
     }
 
     override fun onClick(v: View) {
-        when (v.id) {
-            R.id.button_timer_fab -> onScrollTimerClick(isLongClick = false)
+        when (v) {
+            viewBinding.buttonTimerFab -> onScrollTimerClick(isLongClick = false)
         }
     }
 

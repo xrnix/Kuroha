@@ -2,83 +2,91 @@ package app.kuroha.picker.ui
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
+import android.widget.Toast
 import androidx.activity.viewModels
-import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isGone
-import androidx.core.view.isVisible
-import androidx.core.view.updatePadding
 import androidx.fragment.app.commit
-import com.google.android.material.appbar.AppBarLayout
 import dagger.hilt.android.AndroidEntryPoint
 import app.kuroha.BuildConfig
 import app.kuroha.R
-import app.kuroha.core.exceptions.resolve.DialogErrorObserver
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.BaseActivity
-import app.kuroha.core.util.ext.consume
-import app.kuroha.core.util.ext.observe
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.ui.compose.FragmentContainerHost
+import app.kuroha.core.ui.compose.SupportActionBarHost
+import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.databinding.ActivityPickerBinding
-import app.kuroha.main.ui.owners.AppBarOwner
-import app.kuroha.main.ui.owners.SnackbarOwner
-import org.koitharu.kotatsu.parsers.model.Manga
 import app.kuroha.picker.ui.manga.MangaPickerFragment
 import app.kuroha.picker.ui.page.PagePickerFragment
 import app.kuroha.reader.ui.PageSaveHelper
 import app.kuroha.reader.ui.pager.ReaderPage
+import org.koitharu.kotatsu.parsers.model.Manga
 import java.io.File
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class PageImagePickActivity : BaseActivity<ActivityPickerBinding>(),
-	AppBarOwner,
-	SnackbarOwner {
+class PageImagePickActivity : BaseComposeActivity() {
 
 	@Inject
 	lateinit var pageSaveHelperFactory: PageSaveHelper.Factory
-
-	override val appBar: AppBarLayout
-		get() = viewBinding.appbar
-
-	override val snackbarHost: CoordinatorLayout
-		get() = viewBinding.root
 
 	private lateinit var pageSaveHelper: PageSaveHelper
 	private val viewModel by viewModels<PageImagePickViewModel>()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		setContentView(ActivityPickerBinding.inflate(layoutInflater))
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
 		pageSaveHelper = pageSaveHelperFactory.create(this)
-		viewModel.onError.observeEvent(this, DialogErrorObserver(viewBinding.container, null))
+		viewModel.onError.observeEvent(this) { e ->
+			Toast.makeText(this, e.getDisplayMessage(resources), Toast.LENGTH_LONG).show()
+		}
 		viewModel.onFileReady.observeEvent(this, ::finishWithResult)
-		viewModel.isLoading.observe(this, ::onLoadingStateChanged)
-		val fm = supportFragmentManager
-		if (fm.findFragmentById(R.id.container) == null) {
-			fm.commit {
-				setReorderingAllowed(true)
-				if (intent?.hasExtra(AppRouter.KEY_MANGA) == true) {
-					replace(R.id.container, PagePickerFragment::class.java, intent.extras)
-				} else {
-					replace(R.id.container, MangaPickerFragment::class.java, null)
+
+		setComposeContent {
+			val isLoading by viewModel.isLoading.collectAsState()
+			Scaffold(
+				topBar = {
+					SupportActionBarHost(
+						activity = this,
+						showHomeAsUp = true,
+						showUpAsClose = false,
+					)
+				},
+			) { padding ->
+				Box(
+					modifier = Modifier
+						.fillMaxSize()
+						.padding(padding),
+				) {
+					FragmentContainerHost(
+						containerId = R.id.container,
+						modifier = Modifier.fillMaxSize(),
+					) {
+						val fm = supportFragmentManager
+						if (fm.findFragmentById(R.id.container) == null) {
+							fm.commit {
+								setReorderingAllowed(true)
+								if (intent?.hasExtra(AppRouter.KEY_MANGA) == true) {
+									replace(R.id.container, PagePickerFragment::class.java, intent.extras)
+								} else {
+									replace(R.id.container, MangaPickerFragment::class.java, null)
+								}
+							}
+						}
+					}
+					if (isLoading) {
+						CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+					}
 				}
 			}
 		}
-	}
-
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
-		val typeMask = WindowInsetsCompat.Type.systemBars()
-		val bars = insets.getInsets(typeMask)
-		viewBinding.appbar.updatePadding(
-			left = bars.left,
-			right = bars.right,
-			top = bars.top,
-		)
-		return insets.consume(v, typeMask, top = true)
 	}
 
 	fun onMangaPicked(manga: Manga) {
@@ -99,11 +107,6 @@ class PageImagePickActivity : BaseActivity<ActivityPickerBinding>(),
 			page = page.toMangaPage(),
 		)
 		viewModel.savePageToTempFile(pageSaveHelper, task)
-	}
-
-	private fun onLoadingStateChanged(isLoading: Boolean) {
-		viewBinding.container.isGone = isLoading
-		viewBinding.progressBar.isVisible = isLoading
 	}
 
 	private fun finishWithResult(file: File) {
