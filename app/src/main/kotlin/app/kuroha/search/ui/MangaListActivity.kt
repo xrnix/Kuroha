@@ -63,6 +63,8 @@ class MangaListActivity :
 		source = MangaSource(intent.getStringExtra(AppRouter.KEY_SOURCE))
 		title = source.getTitle(this)
 
+		getOrCreateFragmentContainer(R.id.container)
+		getOrCreateFragmentContainer(R.id.container_filter_header)
 		setComposeContent {
 			Scaffold(
 				topBar = {

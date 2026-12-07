@@ -50,6 +50,8 @@ class SettingsActivity :
 		super.onCreate(savedInstanceState)
 		viewModel.onNavigateToPreference.observeEvent(this, ::navigateToPreference)
 
+		getOrCreateFragmentContainer(R.id.container)
+		getOrCreateFragmentContainer(R.id.container_search)
 		setComposeContent {
 			val isSearchActive by viewModel.isSearchActive.collectAsState()
 			Scaffold(

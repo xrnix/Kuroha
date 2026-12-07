@@ -229,6 +229,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 		)
 
 		observeFoldHinge()
+		getOrCreateFragmentContainer(R.id.container)
 
 		setComposeContent {
 			MainScreenContent(savedInstanceState = savedInstanceState)

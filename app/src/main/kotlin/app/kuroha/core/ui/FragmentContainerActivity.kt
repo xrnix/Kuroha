@@ -18,6 +18,7 @@ abstract class FragmentContainerActivity(private val fragmentClass: Class<out Fr
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		getOrCreateFragmentContainer(R.id.container)
 		setComposeContent {
 			Scaffold(
 				topBar = {

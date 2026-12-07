@@ -4,13 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.CallSuper
+import androidx.annotation.IdRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.view.ActionMode
 import androidx.compose.runtime.Composable
+import androidx.fragment.app.FragmentContainerView
 import app.kuroha.R
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
 import app.kuroha.core.nav.AppRouter
@@ -36,12 +39,38 @@ abstract class BaseComposeActivity :
 		private set
 
 	private lateinit var entryPoint: BaseActivityEntryPoint
+	private val registeredFragmentContainers = mutableMapOf<Int, FragmentContainerView>()
 
 	/**
 	 * If true (default), apply the app's color-scheme theme overlay and edge-to-edge on top of
 	 * the manifest theme. Override to false for translucent/hidden activities.
 	 */
 	protected open val applyColorSchemeTheme: Boolean = true
+
+	internal fun getOrCreateFragmentContainer(@IdRes id: Int): FragmentContainerView {
+		return registeredFragmentContainers.getOrPut(id) {
+			FragmentContainerView(this).apply {
+				this.id = id
+				layoutParams = android.view.ViewGroup.LayoutParams(
+					android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+					android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+				)
+			}
+		}.also { existing ->
+			(existing.parent as? android.view.ViewGroup)?.removeView(existing)
+		}
+	}
+
+	internal fun registerFragmentContainer(@IdRes id: Int, container: FragmentContainerView) {
+		registeredFragmentContainers[id] = container
+	}
+
+	@Suppress("UNCHECKED_CAST")
+	override fun <T : View?> findViewById(@IdRes id: Int): T {
+		val found = super.findViewById<T>(id)
+		if (found != null) return found
+		return registeredFragmentContainers[id] as T
+	}
 
 	override fun attachBaseContext(newBase: Context) {
 		entryPoint = EntryPointAccessors.fromApplication<BaseActivityEntryPoint>(newBase.applicationContext)
@@ -68,6 +97,11 @@ abstract class BaseComposeActivity :
 	override fun onPostCreate(savedInstanceState: Bundle?) {
 		super.onPostCreate(savedInstanceState)
 		onBackPressedDispatcher.addCallback(actionModeDelegate)
+	}
+
+	override fun onDestroy() {
+		registeredFragmentContainers.clear()
+		super.onDestroy()
 	}
 
 	override fun onNewIntent(intent: Intent) {

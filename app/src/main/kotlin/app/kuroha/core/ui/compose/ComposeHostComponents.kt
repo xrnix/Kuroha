@@ -9,9 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnAttach
 import androidx.fragment.app.FragmentContainerView
 import com.google.android.material.appbar.MaterialToolbar
 import app.kuroha.R
+import app.kuroha.core.ui.BaseComposeActivity
+import app.kuroha.core.util.ext.findActivity
 
 @Composable
 fun SupportActionBarHost(
@@ -61,13 +64,19 @@ fun FragmentContainerHost(
 ) {
 	AndroidView(
 		factory = { ctx ->
-			FragmentContainerView(ctx).apply {
-				id = containerId
-				layoutParams = ViewGroup.LayoutParams(
-					ViewGroup.LayoutParams.MATCH_PARENT,
-					ViewGroup.LayoutParams.MATCH_PARENT,
-				)
-				onContainerReady(this)
+			val activity = ctx.findActivity() as? BaseComposeActivity
+			val container = activity?.getOrCreateFragmentContainer(containerId)
+				?: FragmentContainerView(ctx).apply {
+					id = containerId
+					layoutParams = ViewGroup.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT,
+					)
+				}
+			container.apply {
+				doOnAttach {
+					onContainerReady(this)
+				}
 			}
 		},
 		modifier = modifier,
