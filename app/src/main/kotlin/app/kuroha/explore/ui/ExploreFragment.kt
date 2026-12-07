@@ -9,12 +9,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.collection.MutableLongSet
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,15 +37,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +76,7 @@ import app.kuroha.core.model.getSummary
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.nav.router
 import app.kuroha.core.parser.external.ExternalMangaSource
-import app.kuroha.settings.compose.KurohaTheme
+import app.kuroha.core.parser.favicon.faviconUri
 import app.kuroha.core.ui.dialog.BigButtonsAlertDialog
 import app.kuroha.core.util.ext.addMenuProvider
 import app.kuroha.core.util.ext.getDisplayMessage
@@ -90,6 +89,7 @@ import app.kuroha.explore.ui.preset.SourcePresetListActivity
 import app.kuroha.list.ui.model.EmptyHint
 import app.kuroha.list.ui.model.ListHeader
 import app.kuroha.list.ui.model.LoadingState
+import app.kuroha.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 
@@ -180,6 +180,7 @@ private fun ExploreScreen(
 	onUninstallExternal: (ExternalMangaSource) -> Unit,
 ) {
 	val context = LocalContext.current
+	val cs = MaterialTheme.colorScheme
 	val content by viewModel.content.collectAsState()
 	val isGrid by viewModel.isGrid.collectAsState()
 	val isAllEnabled by viewModel.isAllSourcesEnabled.collectAsState()
@@ -199,7 +200,7 @@ private fun ExploreScreen(
 			val canUninstall = selectedSources.all { it.mangaSource is ExternalMangaSource }
 
 			Surface(
-				color = MaterialTheme.colorScheme.secondaryContainer,
+				color = cs.secondaryContainer,
 				modifier = Modifier.fillMaxWidth(),
 			) {
 				Row(
@@ -218,10 +219,7 @@ private fun ExploreScreen(
 						viewModel.setSourcesPinned(selectedSources, isPinned = allUnpinned)
 						selectedIds = emptySet()
 					}) {
-						Icon(
-							painter = painterResource(R.drawable.ic_pin),
-							contentDescription = null,
-						)
+						Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = null)
 					}
 					if (isSingle) {
 						IconButton(onClick = {
@@ -252,10 +250,10 @@ private fun ExploreScreen(
 		}
 
 		LazyVerticalGrid(
-			columns = if (isGrid) GridCells.Adaptive(minSize = 88.dp) else GridCells.Fixed(1),
-			contentPadding = PaddingValues(14.dp),
-			horizontalArrangement = Arrangement.spacedBy(10.dp),
-			verticalArrangement = Arrangement.spacedBy(10.dp),
+			columns = if (isGrid) GridCells.Adaptive(minSize = 96.dp) else GridCells.Fixed(1),
+			contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
+			verticalArrangement = Arrangement.spacedBy(8.dp),
 			modifier = Modifier.fillMaxSize(),
 		) {
 			items(
@@ -278,38 +276,34 @@ private fun ExploreScreen(
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.horizontalScroll(rememberScrollState()),
+								.padding(bottom = 6.dp),
 							horizontalArrangement = Arrangement.spacedBy(8.dp),
 						) {
-							FilledTonalButton(
+							ExploreActionCard(
+								iconRes = R.drawable.ic_storage,
+								label = stringResource(R.string.local_storage),
 								onClick = onOpenLocal,
-								shape = RoundedCornerShape(50),
-							) {
-								Text(stringResource(R.string.on_device))
-							}
-							FilledTonalButton(
-								onClick = onOpenDownloads,
-								shape = RoundedCornerShape(50),
-							) {
-								Text(stringResource(R.string.downloads))
-							}
-							FilledTonalButton(
-								onClick = { viewModel.openRandom() },
-								enabled = !item.isRandomLoading,
-								shape = RoundedCornerShape(50),
-							) {
-								if (item.isRandomLoading) {
-									CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-								} else {
-									Text(stringResource(R.string.random))
-								}
-							}
-							FilledTonalButton(
+								modifier = Modifier.weight(1f),
+							)
+							ExploreActionCard(
+								iconRes = R.drawable.ic_list_group,
+								label = item.activePresetName ?: stringResource(R.string.tap_grid_presets),
 								onClick = onOpenPresets,
-								shape = RoundedCornerShape(50),
-							) {
-								Text(item.activePresetName ?: stringResource(R.string.source_presets))
-							}
+								modifier = Modifier.weight(1f),
+							)
+							ExploreActionCard(
+								iconRes = R.drawable.ic_download,
+								label = stringResource(R.string.downloads),
+								onClick = onOpenDownloads,
+								modifier = Modifier.weight(1f),
+							)
+							ExploreActionCard(
+								iconRes = R.drawable.ic_dice,
+								label = stringResource(R.string.random),
+								isLoading = item.isRandomLoading,
+								onClick = { viewModel.openRandom() },
+								modifier = Modifier.weight(1f),
+							)
 						}
 					}
 
@@ -334,7 +328,8 @@ private fun ExploreScreen(
 										modifier = Modifier
 											.fillMaxWidth()
 											.aspectRatio(2f / 3f)
-											.clip(RoundedCornerShape(12.dp)),
+											.clip(RoundedCornerShape(12.dp))
+											.background(cs.surfaceContainerHigh),
 									)
 									Spacer(modifier = Modifier.height(4.dp))
 									Text(
@@ -381,8 +376,8 @@ private fun ExploreScreen(
 						val isSelected = item.id in selectedIds
 						Surface(
 							shape = RoundedCornerShape(16.dp),
-							color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-							border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+							color = if (isSelected) cs.secondaryContainer else cs.surfaceContainer,
+							border = if (isSelected) BorderStroke(2.dp, cs.primary) else null,
 							modifier = Modifier
 								.fillMaxWidth()
 								.combinedClickable(
@@ -400,64 +395,89 @@ private fun ExploreScreen(
 						) {
 							if (isGrid) {
 								Column(
-									modifier = Modifier.padding(10.dp),
+									modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
 									horizontalAlignment = Alignment.CenterHorizontally,
 								) {
 									AsyncImage(
-										model = item.source.mangaSource,
+										model = ImageRequest.Builder(context)
+											.data(item.source.mangaSource.faviconUri())
+											.build(),
 										contentDescription = null,
+										contentScale = ContentScale.Fit,
 										modifier = Modifier
-											.size(44.dp)
-											.clip(RoundedCornerShape(12.dp)),
+											.size(48.dp)
+											.clip(RoundedCornerShape(12.dp))
+											.background(cs.surfaceContainerHigh),
 									)
-									Spacer(modifier = Modifier.height(6.dp))
-									Text(
-										text = item.source.getTitle(context),
-										style = MaterialTheme.typography.labelMedium,
-										textAlign = TextAlign.Center,
-										maxLines = 2,
-										overflow = TextOverflow.Ellipsis,
-									)
+									Spacer(modifier = Modifier.height(8.dp))
+									Row(
+										verticalAlignment = Alignment.CenterVertically,
+										horizontalArrangement = Arrangement.Center,
+									) {
+										if (item.source.isPinned) {
+											Icon(
+												painter = painterResource(R.drawable.ic_pin_small),
+												contentDescription = null,
+												tint = cs.primary,
+												modifier = Modifier.size(12.dp),
+											)
+											Spacer(modifier = Modifier.width(2.dp))
+										}
+										Text(
+											text = item.source.getTitle(context),
+											style = MaterialTheme.typography.labelMedium,
+											textAlign = TextAlign.Center,
+											maxLines = 2,
+											overflow = TextOverflow.Ellipsis,
+										)
+									}
 								}
 							} else {
 								Row(
-									modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+									modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
 									verticalAlignment = Alignment.CenterVertically,
 								) {
 									AsyncImage(
-										model = item.source.mangaSource,
+										model = ImageRequest.Builder(context)
+											.data(item.source.mangaSource.faviconUri())
+											.build(),
 										contentDescription = null,
+										contentScale = ContentScale.Crop,
 										modifier = Modifier
 											.size(40.dp)
-											.clip(RoundedCornerShape(10.dp)),
+											.clip(RoundedCornerShape(10.dp))
+											.background(cs.surfaceContainerHigh),
 									)
-									Spacer(modifier = Modifier.width(12.dp))
+									Spacer(modifier = Modifier.width(14.dp))
 									Column(modifier = Modifier.weight(1f)) {
-										Text(
-											text = item.source.getTitle(context),
-											style = MaterialTheme.typography.bodyLarge,
-											fontWeight = FontWeight.Medium,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-										)
-										val summary = item.source.getSummary(context)
-										if (!summary.isNullOrBlank()) {
+										Row(verticalAlignment = Alignment.CenterVertically) {
+											if (item.source.isPinned) {
+												Icon(
+													painter = painterResource(R.drawable.ic_pin_small),
+													contentDescription = null,
+													tint = cs.primary,
+													modifier = Modifier.size(14.dp),
+												)
+												Spacer(modifier = Modifier.width(4.dp))
+											}
 											Text(
-												text = summary,
-												style = MaterialTheme.typography.bodySmall,
-												color = MaterialTheme.colorScheme.onSurfaceVariant,
+												text = item.source.getTitle(context),
+												style = MaterialTheme.typography.titleSmall,
 												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)
 										}
-									}
-									if (item.source.isPinned) {
-										Icon(
-											painter = painterResource(R.drawable.ic_pin),
-											contentDescription = null,
-											tint = MaterialTheme.colorScheme.primary,
-											modifier = Modifier.size(16.dp),
-										)
+										val summary = item.source.getSummary(context)
+										if (!summary.isNullOrBlank()) {
+											Spacer(modifier = Modifier.height(2.dp))
+											Text(
+												text = summary,
+												style = MaterialTheme.typography.bodySmall,
+												color = cs.onSurfaceVariant,
+												maxLines = 1,
+												overflow = TextOverflow.Ellipsis,
+											)
+										}
 									}
 								}
 							}
@@ -475,10 +495,10 @@ private fun ExploreScreen(
 								Icon(
 									painter = painterResource(item.icon),
 									contentDescription = null,
-									tint = MaterialTheme.colorScheme.onSurfaceVariant,
-									modifier = Modifier.size(48.dp),
+									tint = cs.onSurfaceVariant,
+									modifier = Modifier.size(44.dp),
 								)
-								Spacer(modifier = Modifier.height(12.dp))
+								Spacer(modifier = Modifier.height(10.dp))
 							}
 							Text(
 								text = stringResource(item.textPrimary),
@@ -490,21 +510,14 @@ private fun ExploreScreen(
 								Text(
 									text = stringResource(item.textSecondary),
 									style = MaterialTheme.typography.bodyMedium,
-									color = MaterialTheme.colorScheme.onSurfaceVariant,
+									color = cs.onSurfaceVariant,
 									textAlign = TextAlign.Center,
 								)
 							}
-							Spacer(modifier = Modifier.height(14.dp))
-							Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-								if (item.actionStringRes != 0) {
-									Button(onClick = onOpenManageSources, shape = RoundedCornerShape(50)) {
-										Text(stringResource(item.actionStringRes))
-									}
-								}
-								if (item.secondaryActionStringRes != 0) {
-									OutlinedButton(onClick = onOpenCatalog, shape = RoundedCornerShape(50)) {
-										Text(stringResource(item.secondaryActionStringRes))
-									}
+							if (item.actionStringRes != 0) {
+								Spacer(modifier = Modifier.height(12.dp))
+								Button(onClick = onOpenCatalog, shape = RoundedCornerShape(50)) {
+									Text(stringResource(item.actionStringRes))
 								}
 							}
 						}
@@ -520,8 +533,55 @@ private fun ExploreScreen(
 							CircularProgressIndicator()
 						}
 					}
+
+					else -> Unit
 				}
 			}
+		}
+	}
+}
+
+@Composable
+private fun ExploreActionCard(
+	@DrawableRes iconRes: Int,
+	label: String,
+	onClick: () -> Unit,
+	modifier: Modifier = Modifier,
+	isLoading: Boolean = false,
+) {
+	val cs = MaterialTheme.colorScheme
+	Surface(
+		shape = RoundedCornerShape(16.dp),
+		color = cs.surfaceContainer,
+		modifier = modifier
+			.defaultMinSize(minHeight = 68.dp)
+			.clip(RoundedCornerShape(16.dp))
+			.clickable(enabled = !isLoading, onClick = onClick),
+	) {
+		Column(
+			modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+			horizontalAlignment = Alignment.CenterHorizontally,
+			verticalArrangement = Arrangement.Center,
+		) {
+			if (isLoading) {
+				CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+			} else {
+				Icon(
+					painter = painterResource(iconRes),
+					contentDescription = label,
+					tint = cs.onSurfaceVariant,
+					modifier = Modifier.size(22.dp),
+				)
+			}
+			Spacer(modifier = Modifier.height(4.dp))
+			Text(
+				text = label,
+				style = MaterialTheme.typography.labelMedium,
+				color = cs.onSurfaceVariant,
+				maxLines = 1,
+				overflow = TextOverflow.Ellipsis,
+				textAlign = TextAlign.Center,
+			)
 		}
 	}
 }

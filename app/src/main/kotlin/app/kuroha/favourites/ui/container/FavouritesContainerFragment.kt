@@ -165,8 +165,14 @@ private fun FavouritesContainerScreen(
 								pagerRef?.setCurrentItem(index, true)
 							},
 							text = {
+								val label = when (cat.id) {
+									FavouritesContainerViewModel.ID_LOCAL -> stringResource(R.string.on_device)
+									FavouritesContainerViewModel.ID_BOOKMARKS -> stringResource(R.string.bookmarks)
+									FavouritesContainerViewModel.ID_TRACKING -> stringResource(R.string.tracking)
+									else -> cat.title.orEmpty().ifEmpty { stringResource(R.string.all_favourites) }
+								}
 								Text(
-									text = cat.title.orEmpty().ifEmpty { stringResource(R.string.all_favourites) },
+									text = label,
 									maxLines = 1,
 									overflow = TextOverflow.Ellipsis,
 								)

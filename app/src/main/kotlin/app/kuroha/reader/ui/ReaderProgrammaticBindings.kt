@@ -489,6 +489,8 @@ class ReaderActionsBinding private constructor(
 					layoutParams = FrameLayout.LayoutParams(size48, size48, Gravity.CENTER)
 					contentDescription = context.getString(descRes)
 					setIconResource(iconRes)
+					iconTint = ContextCompat.getColorStateList(context, R.color.reader_toolbar_icon)
+					backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
 					iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
 					iconPadding = 0
 					insetTop = 0
@@ -881,8 +883,15 @@ class ReaderActivityBinding private constructor(
 
 			val floatingToolbarContext = ContextThemeWrapper(context, R.style.Widget_Kotatsu_ReaderFloatingToolbar)
 			val toolbarDocked = FloatingToolbarLayout(floatingToolbarContext).apply {
+				background = android.graphics.drawable.GradientDrawable().apply {
+					shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+					cornerRadius = context.dp(32).toFloat()
+					setColor(surfaceContainerColor)
+				}
+				elevation = context.dp(6).toFloat()
+				clipToOutline = true
 				layoutParams = CoordinatorLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT,
 				).apply {
 					gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL

@@ -481,39 +481,83 @@ abstract class MangaListFragment : Fragment() {
 						}
 
 						is QuickFilter -> {
-							Row(
+							val colors = MaterialTheme.colorScheme
+							val haptic = app.kuroha.core.util.ext.rememberHapticEffect()
+							androidx.compose.foundation.lazy.LazyRow(
+								horizontalArrangement = Arrangement.spacedBy(8.dp),
+								contentPadding = PaddingValues(vertical = 4.dp),
 								modifier = Modifier
 									.fillMaxWidth()
-									.horizontalScroll(rememberScrollState()),
-								horizontalArrangement = Arrangement.spacedBy(8.dp),
-								verticalAlignment = Alignment.CenterVertically,
+									.padding(bottom = 2.dp),
 							) {
-								item.sortChips.forEach { sortChip ->
-									val label = buildString {
-										append(stringResource(sortChip.labelResId))
-										if (sortChip.isPrimarySelected && sortChip.primaryDir.isNotEmpty()) {
-											append(" ").append(sortChip.primaryDir)
-										} else if (sortChip.isReverseSelected && sortChip.reverseDir.isNotEmpty()) {
-											append(" ").append(sortChip.reverseDir)
-										}
+								items(item.sortChips.size, key = { idx -> "sort:$idx:${item.sortChips[idx].primary.name}" }) { idx ->
+									val sortChip = item.sortChips[idx]
+									val baseLabel = stringResource(sortChip.labelResId)
+									val label = when {
+										sortChip.isReverseSelected && sortChip.reverseDir.isNotEmpty() -> "$baseLabel ${sortChip.reverseDir}"
+										sortChip.isPrimarySelected && sortChip.primaryDir.isNotEmpty() -> "$baseLabel ${sortChip.primaryDir}"
+										else -> baseLabel
 									}
 									FilterChip(
 										selected = sortChip.isSelected,
-										onClick = { onSortOptionClick(sortChip.nextOrder()) },
-										label = { Text(label) },
+										onClick = {
+											haptic(app.kuroha.core.util.ext.HapticEffect.CONFIRM)
+											onSortOptionClick(sortChip.nextOrder())
+										},
+										label = {
+											Text(
+												text = label,
+												fontWeight = if (sortChip.isSelected) FontWeight.SemiBold else FontWeight.Normal,
+											)
+										},
+										shape = RoundedCornerShape(50),
+										colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+											containerColor = colors.surfaceContainer,
+											labelColor = colors.onSurfaceVariant,
+											selectedContainerColor = colors.primary,
+											selectedLabelColor = colors.onPrimary,
+											selectedLeadingIconColor = colors.onPrimary,
+										),
+										border = null,
 									)
 								}
-								item.items.forEach { chip ->
+								items(item.items.size, key = { idx -> "flt:$idx:${item.items[idx].hashCode()}" }) { idx ->
+									val chip = item.items[idx]
 									val label = chip.title?.toString()
-										?: if (chip.titleResId != 0) stringResource(chip.titleResId) else ""
+										?: chip.titleResId.takeIf { it != 0 }?.let { stringResource(it) }
+										?: ""
 									val opt = chip.data as? ListFilterOption
 									FilterChip(
 										selected = chip.isChecked,
 										onClick = {
+											haptic(app.kuroha.core.util.ext.HapticEffect.CONFIRM)
 											if (opt != null) onFilterOptionClick(opt)
 											else onFilterClick(rootView)
 										},
-										label = { Text(label) },
+										label = {
+											Text(
+												text = if (chip.counter > 0) "$label (${chip.counter})" else label,
+												fontWeight = if (chip.isChecked) FontWeight.SemiBold else FontWeight.Normal,
+											)
+										},
+										leadingIcon = if (chip.icon != 0) {
+											{
+												Icon(
+													painter = painterResource(chip.icon),
+													contentDescription = null,
+													modifier = Modifier.size(18.dp),
+												)
+											}
+										} else null,
+										shape = RoundedCornerShape(50),
+										colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+											containerColor = colors.surfaceContainer,
+											labelColor = colors.onSurfaceVariant,
+											selectedContainerColor = colors.primary,
+											selectedLabelColor = colors.onPrimary,
+											selectedLeadingIconColor = colors.onPrimary,
+										),
+										border = null,
 									)
 								}
 							}
@@ -711,61 +755,96 @@ abstract class MangaListFragment : Fragment() {
 									),
 							) {
 								Row(
-									modifier = Modifier.padding(12.dp),
+									modifier = Modifier.padding(10.dp),
 									verticalAlignment = Alignment.Top,
 								) {
-									AsyncImage(
-										model = ImageRequest.Builder(context)
-											.data(item.coverUrl)
-											.mangaSourceExtra(item.manga.source)
-											.build(),
-										contentDescription = null,
-										contentScale = ContentScale.Crop,
+									Box(
 										modifier = Modifier
-											.width(68.dp)
-											.aspectRatio(2f / 3f)
-											.clip(RoundedCornerShape(10.dp)),
-									)
-									Spacer(modifier = Modifier.width(12.dp))
-									Column(modifier = Modifier.weight(1f)) {
-										Text(
-											text = item.title,
-											style = MaterialTheme.typography.titleSmall,
-											fontWeight = FontWeight.SemiBold,
-											maxLines = 2,
-											overflow = TextOverflow.Ellipsis,
+											.width(79.dp)
+											.height(118.dp)
+											.clip(RoundedCornerShape(10.dp))
+											.background(MaterialTheme.colorScheme.surfaceContainer),
+									) {
+										AsyncImage(
+											model = ImageRequest.Builder(context)
+												.data(item.coverUrl)
+												.mangaSourceExtra(item.manga.source)
+												.build(),
+											contentDescription = null,
+											contentScale = ContentScale.Crop,
+											modifier = Modifier.fillMaxSize(),
 										)
-										if (!item.subtitle.isNullOrBlank()) {
-											Spacer(modifier = Modifier.height(2.dp))
+										if (item.counter > 0) {
+											Surface(
+												shape = RoundedCornerShape(50),
+												color = MaterialTheme.colorScheme.tertiary,
+												modifier = Modifier
+													.align(Alignment.TopEnd)
+													.padding(4.dp),
+											) {
+												Text(
+													text = item.counter.toString(),
+													style = MaterialTheme.typography.labelSmall,
+													color = MaterialTheme.colorScheme.onTertiary,
+													modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+												)
+											}
+										}
+									}
+									Spacer(modifier = Modifier.width(14.dp))
+									Column(
+										modifier = Modifier
+											.weight(1f)
+											.height(118.dp),
+										verticalArrangement = Arrangement.SpaceBetween,
+									) {
+										Column {
 											Text(
-												text = item.subtitle,
-												style = MaterialTheme.typography.bodySmall,
-												color = MaterialTheme.colorScheme.onSurfaceVariant,
-												maxLines = 1,
+												text = item.title,
+												style = MaterialTheme.typography.titleSmall,
+												fontWeight = FontWeight.SemiBold,
+												maxLines = 2,
 												overflow = TextOverflow.Ellipsis,
 											)
+											if (!item.subtitle.isNullOrBlank()) {
+												Spacer(modifier = Modifier.height(2.dp))
+												Text(
+													text = item.subtitle,
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+													maxLines = 1,
+													overflow = TextOverflow.Ellipsis,
+												)
+											}
 										}
 										if (item.tags.isNotEmpty()) {
-											Spacer(modifier = Modifier.height(6.dp))
 											FlowRow(
 												horizontalArrangement = Arrangement.spacedBy(4.dp),
 												verticalArrangement = Arrangement.spacedBy(4.dp),
+												maxLines = 2,
 											) {
-												item.tags.take(4).forEach { chip ->
+												item.tags.take(5).forEach { chip ->
 													val tag = chip.data as? MangaTag
-													AssistChip(
-														onClick = {
-															if (tag != null && rootView != null) {
-																onTagClick(item.manga, tag, rootView)
-															}
-														},
-														label = {
-															Text(
-																text = chip.title?.toString().orEmpty(),
-																style = MaterialTheme.typography.labelSmall,
-															)
-														},
-													)
+													Surface(
+														shape = RoundedCornerShape(50),
+														color = MaterialTheme.colorScheme.surfaceContainerHigh,
+														modifier = Modifier
+															.clip(RoundedCornerShape(50))
+															.clickable(enabled = tag != null) {
+																if (tag != null && rootView != null) {
+																	onTagClick(item.manga, tag, rootView)
+																}
+															},
+													) {
+														Text(
+															text = chip.title?.toString().orEmpty(),
+															style = MaterialTheme.typography.labelSmall,
+															color = MaterialTheme.colorScheme.onSurfaceVariant,
+															maxLines = 1,
+															overflow = TextOverflow.Ellipsis,
+															modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+														)
+													}
 												}
 											}
 										}
