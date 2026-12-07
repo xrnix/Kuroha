@@ -60,6 +60,15 @@ import org.koitharu.kotatsu.parsers.util.ifNullOrEmpty
 @AndroidEntryPoint
 class PreviewFragment : Fragment() {
 
+	companion object {
+		fun newInstance(manga: Manga) = PreviewFragment().apply {
+			arguments = android.os.Bundle(1).apply {
+				putParcelable(app.kuroha.core.nav.AppRouter.KEY_MANGA, app.kuroha.core.model.parcelable.ParcelableManga(manga))
+			}
+		}
+	}
+
+
 	private val viewModel: PreviewViewModel by viewModels()
 
 	override fun onCreateView(

@@ -49,6 +49,7 @@ class PageImagePickActivity : BaseComposeActivity() {
 		}
 		viewModel.onFileReady.observeEvent(this, ::finishWithResult)
 
+		getOrCreateFragmentContainer(R.id.container)
 		setComposeContent {
 			val isLoading by viewModel.isLoading.collectAsState()
 			Scaffold(

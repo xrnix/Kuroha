@@ -37,6 +37,7 @@ fun SupportActionBarHost(
 				setBackgroundColor(surfaceColor)
 				setTitleTextColor(onSurfaceColor)
 				setSubtitleTextColor(onSurfaceColor)
+				this.title = activity.title
 				activity.setSupportActionBar(this)
 				activity.supportActionBar?.apply {
 					setDisplayHomeAsUpEnabled(showHomeAsUp)

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -190,7 +191,7 @@ private fun ChaptersPagesContent(
 					Icon(
 						painter = painterResource(R.drawable.ic_arrow_up),
 						contentDescription = null,
-						modifier = androidx.compose.ui.draw.rotate(if (isReversed) 0f else 180f),
+						modifier = Modifier.rotate(if (isReversed) 0f else 180f),
 					)
 				}
 				IconButton(onClick = { viewModel.setChaptersInGridView(!isGrid) }) {

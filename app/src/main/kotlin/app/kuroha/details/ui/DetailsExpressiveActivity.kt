@@ -169,7 +169,11 @@ class DetailsExpressiveActivity : BaseComposeActivity() {
 			onReadClick = { openReader(isIncognitoMode = false) },
 			onIncognitoClick = { openReader(isIncognitoMode = true) },
 			onForgetHistoryClick = { viewModel.removeFromHistory() },
-			onChaptersClick = { router.showChapterPagesSheet() },
+			onChaptersClick = {
+				val cfg = resources.configuration
+				val dual = cfg.screenWidthDp >= 840 || (cfg.screenWidthDp >= 600 && cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+				if (!dual) router.showChapterPagesSheet()
+			},
 			onChaptersSheetAnchorMoved = { chaptersSheetTop = it },
 		)
 

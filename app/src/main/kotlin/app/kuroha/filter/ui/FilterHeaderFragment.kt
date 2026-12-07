@@ -16,7 +16,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +66,10 @@ class FilterHeaderFragment : Fragment() {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
-					val header by filterHeaderProducer.observeHeader(filter)
-						.flowOn(Dispatchers.Default)
-						.collectAsState(initial = FilterHeaderModel(emptyList(), null, false))
+					val headerFlow = remember(filter) {
+						filterHeaderProducer.observeHeader(filter).flowOn(Dispatchers.Default)
+					}
+					val header by headerFlow.collectAsState(initial = FilterHeaderModel(emptyList(), null, false))
 					FilterHeaderStrip(
 						chips = header.chips.toList(),
 						onChipClick = ::handleChipClick,
@@ -130,6 +135,7 @@ private fun FilterHeaderStrip(
 		chips.forEach { chip ->
 			val label = chip.title?.toString()
 				?: if (chip.titleResId != 0) stringResource(chip.titleResId) else ""
+			val colors = MaterialTheme.colorScheme
 			FilterChip(
 				selected = chip.isChecked,
 				onClick = {
@@ -149,6 +155,15 @@ private fun FilterHeaderStrip(
 						)
 					}
 				} else null,
+				shape = RoundedCornerShape(50),
+				colors = FilterChipDefaults.filterChipColors(
+					containerColor = colors.surfaceContainer,
+					labelColor = colors.onSurfaceVariant,
+					selectedContainerColor = colors.primary,
+					selectedLabelColor = colors.onPrimary,
+					selectedTrailingIconColor = colors.onPrimary,
+				),
+				border = null,
 			)
 		}
 	}

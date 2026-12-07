@@ -48,6 +48,7 @@ import coil3.request.ImageRequest
 import app.kuroha.R
 import app.kuroha.core.model.getSummary
 import app.kuroha.core.model.getTitle
+import app.kuroha.core.parser.favicon.faviconUri
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.search.domain.SearchKind
@@ -259,7 +260,7 @@ fun SearchSuggestionList(
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							AsyncImage(
-								model = item.source,
+								model = item.source.faviconUri(),
 								contentDescription = null,
 								modifier = Modifier
 									.size(36.dp)
@@ -305,7 +306,7 @@ fun SearchSuggestionList(
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							AsyncImage(
-								model = item.source,
+								model = item.source.faviconUri(),
 								contentDescription = null,
 								modifier = Modifier
 									.size(32.dp)
