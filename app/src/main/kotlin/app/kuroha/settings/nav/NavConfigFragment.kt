@@ -179,7 +179,7 @@ private fun NavConfigScreen(viewModel: NavConfigViewModel) {
 						enabled = index < navModels.lastIndex,
 					) {
 						Icon(
-							painter = painterResource(R.drawable.ic_arrow_down),
+							painter = painterResource(R.drawable.ic_expand_more),
 							contentDescription = null,
 						)
 					}

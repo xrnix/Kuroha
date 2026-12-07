@@ -374,7 +374,7 @@ private fun FavouriteCategoriesScreen(
 												modifier = Modifier.size(34.dp),
 											) {
 												Icon(
-													painter = painterResource(R.drawable.ic_arrow_down),
+													painter = painterResource(R.drawable.ic_expand_more),
 													contentDescription = null,
 													modifier = Modifier.size(18.dp),
 												)

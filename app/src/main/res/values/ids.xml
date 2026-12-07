@@ -42,4 +42,6 @@
 	<item name="button_prev" type="id" />
 	<item name="button_next" type="id" />
 	<item name="tag_page_info_binding" type="id" />
+	<item name="container_chapters" type="id" />
+	<item name="container_preview" type="id" />
 </resources>

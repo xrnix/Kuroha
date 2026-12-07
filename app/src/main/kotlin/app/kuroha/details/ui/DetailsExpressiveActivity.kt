@@ -173,6 +173,7 @@ class DetailsExpressiveActivity : BaseComposeActivity() {
 			onChaptersSheetAnchorMoved = { chaptersSheetTop = it },
 		)
 
+		getOrCreateFragmentContainer(R.id.container_chapters)
 		setComposeContent {
 			val details by viewModel.mangaDetails.collectAsState()
 			val history by viewModel.historyInfo.collectAsState()
@@ -192,60 +193,91 @@ class DetailsExpressiveActivity : BaseComposeActivity() {
 
 			val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 			val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+			val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+			val isDualPane = cfg.screenWidthDp >= 840 ||
+				(cfg.screenWidthDp >= 600 && cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
 
-			Box(modifier = Modifier.fillMaxSize()) {
-				PullToRefreshBox(
-					isRefreshing = loading,
-					onRefresh = { viewModel.reload() },
-					modifier = Modifier.fillMaxSize(),
+			androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
+				Box(
+					modifier = Modifier
+						.weight(if (isDualPane) 0.52f else 1f)
+						.fillMaxSize(),
 				) {
-					DetailsExpressiveScreen(
-						details = details,
-						tags = tags,
-						historyInfo = history,
-						isLoading = loading,
-						favouriteCount = favs.size,
-						favouriteLabel = favLabel,
-						scrobblings = scrob,
-						related = related,
-						localSize = localSize,
-						sourceTitle = srcTitle,
-						imageLoader = coil,
-						coverUrl = coverUrl,
-						coverRefreshes = coverRefreshes,
-						backdropUrl = backdropUrl,
-						isBackdropEnabled = isBackdropEnabled,
-						backdropBlurAmount = backdropBlurAmount,
-						style = settings.detailsUiMode,
-						topInset = statusBarTop,
-						bottomContentPadding = navBarBottom,
-						onScroll = {},
-						actions = actions,
+					PullToRefreshBox(
+						isRefreshing = loading,
+						onRefresh = { viewModel.reload() },
+						modifier = Modifier.fillMaxSize(),
+					) {
+						DetailsExpressiveScreen(
+							details = details,
+							tags = tags,
+							historyInfo = history,
+							isLoading = loading,
+							favouriteCount = favs.size,
+							favouriteLabel = favLabel,
+							scrobblings = scrob,
+							related = related,
+							localSize = localSize,
+							sourceTitle = srcTitle,
+							imageLoader = coil,
+							coverUrl = coverUrl,
+							coverRefreshes = coverRefreshes,
+							backdropUrl = backdropUrl,
+							isBackdropEnabled = isBackdropEnabled,
+							backdropBlurAmount = backdropBlurAmount,
+							style = settings.detailsUiMode,
+							topInset = statusBarTop,
+							bottomContentPadding = navBarBottom,
+							onScroll = {},
+							actions = actions,
+						)
+					}
+
+					AndroidView(
+						factory = { ctx ->
+							MaterialToolbar(ctx).apply {
+								id = R.id.toolbar
+								layoutParams = ViewGroup.LayoutParams(
+									ViewGroup.LayoutParams.MATCH_PARENT,
+									ViewGroup.LayoutParams.WRAP_CONTENT,
+								)
+								setBackgroundColor(android.graphics.Color.TRANSPARENT)
+								setSupportActionBar(this)
+								supportActionBar?.apply {
+									setDisplayHomeAsUpEnabled(true)
+									setDisplayShowTitleEnabled(false)
+								}
+								setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+							}
+						},
+						modifier = Modifier
+							.fillMaxWidth()
+							.statusBarsPadding()
+							.align(Alignment.TopCenter),
 					)
 				}
 
-				AndroidView(
-					factory = { ctx ->
-						MaterialToolbar(ctx).apply {
-							id = R.id.toolbar
-							layoutParams = ViewGroup.LayoutParams(
-								ViewGroup.LayoutParams.MATCH_PARENT,
-								ViewGroup.LayoutParams.WRAP_CONTENT,
-							)
-							setBackgroundColor(android.graphics.Color.TRANSPARENT)
-							setSupportActionBar(this)
-							supportActionBar?.apply {
-								setDisplayHomeAsUpEnabled(true)
-								setDisplayShowTitleEnabled(false)
+				if (isDualPane) {
+					androidx.compose.material3.VerticalDivider()
+					Box(
+						modifier = Modifier
+							.weight(0.48f)
+							.fillMaxSize()
+							.statusBarsPadding(),
+					) {
+						app.kuroha.core.ui.compose.FragmentContainerHost(
+							containerId = R.id.container_chapters,
+							modifier = Modifier.fillMaxSize(),
+						) {
+							if (supportFragmentManager.findFragmentById(R.id.container_chapters) == null) {
+								supportFragmentManager.beginTransaction()
+									.setReorderingAllowed(true)
+									.replace(R.id.container_chapters, app.kuroha.details.ui.pager.ChaptersPagesSheet())
+									.commit()
 							}
-							setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
 						}
-					},
-					modifier = Modifier
-						.fillMaxWidth()
-						.statusBarsPadding()
-						.align(Alignment.TopCenter),
-				)
+					}
+				}
 			}
 		}
 	}

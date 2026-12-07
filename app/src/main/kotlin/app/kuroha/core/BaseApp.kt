@@ -103,11 +103,11 @@ open class BaseApp : Application(), Configuration.Provider, coil3.SingletonImage
 			Security.insertProviderAt(Conscrypt.newProvider(), 1)
 		}
 		setupActivityLifecycleCallbacks()
+		dismissalConsent.start()
 		processLifecycleScope.launch(Dispatchers.Default) {
 			ACRA.errorReporter.putCustomData("isOriginalApp", appValidator.isOriginalApp.getOrNull().toString())
 			ACRA.errorReporter.putCustomData("isMiui", RomCompat.isMiui.getOrNull().toString())
 			workScheduleManager.init()
-			dismissalConsent.start()
 		}
 		processLifecycleScope.launch(Dispatchers.Default) {
 			setupDatabaseObservers()

@@ -1,21 +1,26 @@
 package app.kuroha.search.ui
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.commit
@@ -36,6 +41,7 @@ import app.kuroha.core.util.ext.getSerializableExtraCompat
 import app.kuroha.core.util.ext.observe
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.filter.ui.FilterHeaderFragment
+import app.kuroha.list.ui.preview.PreviewFragment
 import app.kuroha.local.ui.LocalListFragment
 import app.kuroha.remotelist.ui.RemoteListFragment
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -55,6 +61,11 @@ class MangaListActivity :
 	private lateinit var source: MangaSource
 	private var isFilterHeaderVisibleState by mutableStateOf(true)
 	private var sortOrderTitleRes by mutableStateOf(0)
+	private var previewManga by mutableStateOf<Manga?>(null)
+
+	private val isDualPane: Boolean
+		get() = resources.configuration.screenWidthDp >= 600 &&
+			resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -65,7 +76,10 @@ class MangaListActivity :
 
 		getOrCreateFragmentContainer(R.id.container)
 		getOrCreateFragmentContainer(R.id.container_filter_header)
+		getOrCreateFragmentContainer(R.id.container_preview)
 		setComposeContent {
+			val cfg = LocalConfiguration.current
+			val wideLandscape = cfg.screenWidthDp >= 600 && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
 			Scaffold(
 				topBar = {
 					Column(modifier = Modifier.fillMaxWidth()) {
@@ -78,6 +92,7 @@ class MangaListActivity :
 							Row(
 								modifier = Modifier
 									.fillMaxWidth()
+									.height(48.dp)
 									.padding(horizontal = 8.dp),
 								verticalAlignment = Alignment.CenterVertically,
 							) {
@@ -85,7 +100,7 @@ class MangaListActivity :
 									FilledTonalButton(
 										onClick = { router.showFilterSheet() },
 										shape = RoundedCornerShape(50),
-										modifier = Modifier.padding(end = 4.dp),
+										modifier = Modifier.padding(end = 6.dp),
 									) {
 										Text(text = stringResource(sortOrderTitleRes))
 									}
@@ -94,7 +109,7 @@ class MangaListActivity :
 									containerId = R.id.container_filter_header,
 									modifier = Modifier
 										.weight(1f)
-										.wrapContentHeight(),
+										.height(48.dp),
 								) {
 									if (findFilterOwner() != null &&
 										supportFragmentManager.findFragmentById(R.id.container_filter_header) == null
@@ -110,13 +125,36 @@ class MangaListActivity :
 					}
 				},
 			) { padding ->
-				FragmentContainerHost(
-					containerId = R.id.container,
+				Row(
 					modifier = Modifier
 						.fillMaxSize()
 						.padding(padding),
 				) {
-					initList(source, filter, sortOrder)
+					FragmentContainerHost(
+						containerId = R.id.container,
+						modifier = Modifier
+							.weight(1f)
+							.fillMaxHeight(),
+					) {
+						initList(source, filter, sortOrder)
+					}
+
+					if (wideLandscape && previewManga != null) {
+						VerticalDivider()
+						FragmentContainerHost(
+							containerId = R.id.container_preview,
+							modifier = Modifier
+								.width(360.dp)
+								.fillMaxHeight(),
+						) {
+							previewManga?.let { m ->
+								supportFragmentManager.commit {
+									setReorderingAllowed(true)
+									replace(R.id.container_preview, PreviewFragment.newInstance(m))
+								}
+							}
+						}
+					}
 				}
 			}
 		}
@@ -126,9 +164,29 @@ class MangaListActivity :
 		isFilterHeaderVisibleState = isVisible
 	}
 
-	fun showPreview(manga: Manga): Boolean = false
+	fun showPreview(manga: Manga): Boolean {
+		if (!isDualPane) return false
+		previewManga = manga
+		if (supportFragmentManager.findFragmentById(R.id.container_preview) != null) {
+			supportFragmentManager.commit {
+				setReorderingAllowed(true)
+				replace(R.id.container_preview, PreviewFragment.newInstance(manga))
+			}
+		}
+		return true
+	}
 
-	fun hidePreview(): Boolean = false
+	fun hidePreview(): Boolean {
+		if (previewManga == null) return false
+		previewManga = null
+		supportFragmentManager.findFragmentById(R.id.container_preview)?.let { f ->
+			supportFragmentManager.commit {
+				setReorderingAllowed(true)
+				remove(f)
+			}
+		}
+		return true
+	}
 
 	private fun initList(source: MangaSource, filter: MangaListFilter?, sortOrder: SortOrder?) {
 		val fm = supportFragmentManager

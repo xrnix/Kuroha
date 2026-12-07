@@ -4,16 +4,23 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
+import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
 import androidx.preference.Preference
@@ -46,14 +53,19 @@ class SettingsActivity :
 
 	private val viewModel: SettingsSearchViewModel by viewModels()
 
+	private val isDualPane: Boolean
+		get() = resources.configuration.screenWidthDp >= 600
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		viewModel.onNavigateToPreference.observeEvent(this, ::navigateToPreference)
 
+		getOrCreateFragmentContainer(R.id.container_master)
 		getOrCreateFragmentContainer(R.id.container)
 		getOrCreateFragmentContainer(R.id.container_search)
 		setComposeContent {
 			val isSearchActive by viewModel.isSearchActive.collectAsState()
+			val dualPane = LocalConfiguration.current.screenWidthDp >= 600
 			Scaffold(
 				topBar = {
 					SupportActionBarHost(
@@ -68,12 +80,41 @@ class SettingsActivity :
 						.fillMaxSize()
 						.padding(padding),
 				) {
-					FragmentContainerHost(
-						containerId = R.id.container,
-						modifier = Modifier.fillMaxSize(),
-					) {
-						if (supportFragmentManager.findFragmentById(R.id.container) == null) {
-							openDefaultFragment()
+					if (dualPane) {
+						Row(modifier = Modifier.fillMaxSize()) {
+							FragmentContainerHost(
+								containerId = R.id.container_master,
+								modifier = Modifier
+									.width(320.dp)
+									.fillMaxHeight(),
+							) {
+								if (supportFragmentManager.findFragmentById(R.id.container_master) == null) {
+									supportFragmentManager.commit {
+										setReorderingAllowed(true)
+										replace(R.id.container_master, RootSettingsFragment::class.java, null)
+									}
+								}
+							}
+							VerticalDivider()
+							FragmentContainerHost(
+								containerId = R.id.container,
+								modifier = Modifier
+									.weight(1f)
+									.fillMaxHeight(),
+							) {
+								if (supportFragmentManager.findFragmentById(R.id.container) == null) {
+									openDefaultFragment(dualPane = true)
+								}
+							}
+						}
+					} else {
+						FragmentContainerHost(
+							containerId = R.id.container,
+							modifier = Modifier.fillMaxSize(),
+						) {
+							if (supportFragmentManager.findFragmentById(R.id.container) == null) {
+								openDefaultFragment(dualPane = false)
+							}
 						}
 					}
 
@@ -108,7 +149,7 @@ class SettingsActivity :
 		openFragment(
 			fragmentClass = FragmentFactory.loadFragmentClass(classLoader, fragmentName),
 			args = pref.peekExtras(),
-			isFromRoot = false,
+			isFromRoot = caller is RootSettingsFragment,
 		)
 		return true
 	}
@@ -121,6 +162,9 @@ class SettingsActivity :
 		viewModel.discardSearch()
 		val fm = supportFragmentManager
 		val current = fm.findFragmentById(R.id.container)
+		if (isDualPane && isFromRoot) {
+			fm.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+		}
 		current?.apply {
 			exitTransition = MaterialSharedAxis(MaterialSharedAxis.X, true)
 			reenterTransition = MaterialSharedAxis(MaterialSharedAxis.X, false)
@@ -133,11 +177,13 @@ class SettingsActivity :
 		fm.commit {
 			setReorderingAllowed(true)
 			replace(R.id.container, fragment)
-			addToBackStack(null)
+			if (!(isDualPane && isFromRoot)) {
+				addToBackStack(null)
+			}
 		}
 	}
 
-	private fun openDefaultFragment() {
+	private fun openDefaultFragment(dualPane: Boolean) {
 		val fragment = when (intent?.action) {
 			AppRouter.ACTION_READER -> ReaderSettingsFragment()
 			AppRouter.ACTION_SUGGESTIONS -> SuggestionsSettingsFragment()
@@ -160,7 +206,7 @@ class SettingsActivity :
 			}
 
 			else -> null
-		} ?: RootSettingsFragment()
+		} ?: if (dualPane) AppearanceSettingsFragment() else RootSettingsFragment()
 		supportFragmentManager.commit {
 			setReorderingAllowed(true)
 			replace(R.id.container, fragment)

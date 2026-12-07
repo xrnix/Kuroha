@@ -188,8 +188,9 @@ private fun ChaptersPagesContent(
 				}
 				IconButton(onClick = { viewModel.setChaptersReversed(!isReversed) }) {
 					Icon(
-						painter = painterResource(if (isReversed) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down),
+						painter = painterResource(R.drawable.ic_arrow_up),
 						contentDescription = null,
+						modifier = androidx.compose.ui.draw.rotate(if (isReversed) 0f else 180f),
 					)
 				}
 				IconButton(onClick = { viewModel.setChaptersInGridView(!isGrid) }) {
