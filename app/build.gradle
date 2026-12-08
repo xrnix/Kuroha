@@ -69,6 +69,15 @@ android {
 		androidResources {
 			// https://issuetracker.google.com/issues/408030127
 			generateLocaleConfig false
+			// Keep only locales translated in this app so library locales don't bloat resources.arsc
+			localeFilters += [
+				'en', 'en-rGB', 'ab', 'ar', 'arq', 'arz', 'as', 'bci', 'be', 'bn', 'b+yue+Hant',
+				'ca', 'ckb', 'cs', 'de', 'el', 'enm', 'es', 'et', 'eu', 'fa', 'fi', 'fil', 'fr',
+				'frp', 'got', 'gu', 'hi', 'hr', 'hu', 'in', 'it', 'iw', 'ja', 'jv', 'kk', 'km',
+				'ko', 'lt', 'lv', 'lzh', 'ml', 'ms', 'my', 'nb-rNO', 'ne', 'nl', 'nn', 'or', 'pa',
+				'pa-rPK', 'pl', 'pt', 'pt-rBR', 'ro', 'ru', 'si', 'sr', 'sv', 'ta', 'te', 'th',
+				'tr', 'uk', 'vi', 'zh-rCN', 'zh-rTW'
+			]
 		}
 		def localProperties = new Properties()
 		def localPropertiesFile = rootProject.file('local.properties')
@@ -145,8 +154,15 @@ android {
 				'META-INF/LICENSE*',
 				'META-INF/INDEX.LIST',
 				'META-INF/DEPENDENCIES',
+				'META-INF/CHANGES',
+				'META-INF/*.version',
+				'META-INF/com.android.*',
+				'META-INF/androidx.*',
 				'DebugProbesKt.bin',
-				'kotlin-tooling-metadata.json'
+				'kotlin-tooling-metadata.json',
+				'**/*.proto',
+				'play-services-*.properties',
+				'firebase-*.properties'
 			]
 		}
 	}
@@ -213,6 +229,10 @@ tasks.matching { it.name.contains("AarMetadata") }.configureEach {
 	enabled = false
 }
 
+composeCompiler {
+	stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
 dependencies {
 	def parsersVersion = libs.versions.parsers.get()
 	if (System.properties.containsKey('parsersVersionOverride')) {
@@ -262,7 +282,6 @@ dependencies {
 	implementation libs.androidx.webkit
 
 	implementation libs.androidx.work.runtime
-	implementation libs.guava
 
     // Foldable/Window layout
     implementation libs.androidx.window
@@ -312,7 +331,6 @@ dependencies {
 	implementation libs.acra.dialog
 
 	implementation libs.conscrypt.android
-	implementation libs.play.services.auth
 
 	debugImplementation libs.leakcanary.android
 	nightlyImplementation libs.leakcanary.android

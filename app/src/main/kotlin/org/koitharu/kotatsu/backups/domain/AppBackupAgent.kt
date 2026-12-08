@@ -7,7 +7,6 @@ import android.app.backup.FullBackupDataOutput
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.annotation.VisibleForTesting
-import com.google.common.io.ByteStreams
 import kotlinx.coroutines.runBlocking
 import org.koitharu.kotatsu.backups.data.BackupRepository
 import org.koitharu.kotatsu.core.db.MangaDatabase
@@ -19,6 +18,8 @@ import org.koitharu.kotatsu.sourcescore.data.CommunitySettings
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.util.EnumSet
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -37,6 +38,25 @@ class AppBackupAgent : BackupAgent() {
 		newState: ParcelFileDescriptor?
 	) = Unit
 
+	private fun createRepository(): BackupRepository {
+		val db = MangaDatabase(context = applicationContext)
+		val settings = AppSettings(applicationContext)
+		return BackupRepository(
+			database = db,
+			settings = settings,
+			tapGridSettings = TapGridSettings(applicationContext),
+			mangaSourcesRepository = MangaSourcesRepository(
+				context = applicationContext,
+				db = db,
+				settings = settings,
+			),
+			savedFiltersRepository = SavedFiltersRepository(
+				context = applicationContext,
+			),
+			communitySettings = CommunitySettings(applicationContext),
+		)
+	}
+
 	/**
 	 * The community identity travels with the automatic backup.
 	 *
@@ -52,23 +72,7 @@ class AppBackupAgent : BackupAgent() {
 	 */
 	override fun onFullBackup(data: FullBackupDataOutput) {
 		super.onFullBackup(data)
-		val file = createBackupFile(
-			this,
-			BackupRepository(
-				database = MangaDatabase(context = applicationContext),
-				settings = AppSettings(applicationContext),
-				tapGridSettings = TapGridSettings(applicationContext),
-				mangaSourcesRepository = MangaSourcesRepository(
-					context = applicationContext,
-					db = MangaDatabase(context = applicationContext),
-					settings = AppSettings(applicationContext),
-				),
-				savedFiltersRepository = SavedFiltersRepository(
-					context = applicationContext,
-				),
-				communitySettings = CommunitySettings(applicationContext),
-			),
-		)
+		val file = createBackupFile(this, createRepository())
 		try {
 			fullBackupFile(file, data)
 		} finally {
@@ -85,24 +89,7 @@ class AppBackupAgent : BackupAgent() {
 		mtime: Long
 	) {
 		if (destination?.name?.endsWith(".bk.zip") == true) {
-			restoreBackupFile(
-				data.fileDescriptor,
-				size,
-				BackupRepository(
-					database = MangaDatabase(applicationContext),
-					settings = AppSettings(applicationContext),
-					tapGridSettings = TapGridSettings(applicationContext),
-					mangaSourcesRepository = MangaSourcesRepository(
-						context = applicationContext,
-						db = MangaDatabase(context = applicationContext),
-						settings = AppSettings(applicationContext),
-					),
-					savedFiltersRepository = SavedFiltersRepository(
-						context = applicationContext,
-					),
-					communitySettings = CommunitySettings(applicationContext),
-				),
-			)
+			restoreBackupFile(data.fileDescriptor, size, createRepository())
 			destination.delete()
 		} else {
 			super.onRestoreFile(data, size, destination, type, mode, mtime)
@@ -122,7 +109,7 @@ class AppBackupAgent : BackupAgent() {
 
 	@VisibleForTesting
 	fun restoreBackupFile(fd: FileDescriptor, size: Long, repository: BackupRepository) {
-		ZipInputStream(ByteStreams.limit(FileInputStream(fd), size)).use { input ->
+		ZipInputStream(LimitedInputStream(FileInputStream(fd), size)).use { input ->
 			val sections = EnumSet.allOf(BackupSection::class.java)
 			// managed externally
 			sections.remove(BackupSection.SETTINGS)
@@ -130,6 +117,37 @@ class AppBackupAgent : BackupAgent() {
 			runBlocking {
 				repository.restoreBackup(input, sections, null)
 			}
+		}
+	}
+
+	private class LimitedInputStream(
+		input: InputStream,
+		limit: Long,
+	) : FilterInputStream(input) {
+
+		private var remaining: Long = limit.coerceAtLeast(0L)
+
+		override fun available(): Int = minOf(`in`.available().toLong(), remaining).toInt()
+
+		override fun read(): Int {
+			if (remaining == 0L) return -1
+			val result = `in`.read()
+			if (result != -1) remaining--
+			return result
+		}
+
+		override fun read(b: ByteArray, off: Int, len: Int): Int {
+			if (remaining == 0L) return -1
+			val toRead = minOf(len.toLong(), remaining).toInt()
+			val result = `in`.read(b, off, toRead)
+			if (result != -1) remaining -= result
+			return result
+		}
+
+		override fun skip(n: Long): Long {
+			val skipped = `in`.skip(minOf(n, remaining))
+			remaining -= skipped
+			return skipped
 		}
 	}
 }
