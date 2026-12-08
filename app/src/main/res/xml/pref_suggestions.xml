@@ -8,6 +8,7 @@
 		android:defaultValue="true"
 		android:icon="@drawable/ic_suggestion"
 		android:key="suggestions"
+		android:layout="@layout/preference_toggle_header"
 		android:title="@string/suggestions_enable" />
 
 	<PreferenceCategory android:title="@string/suggestions">
@@ -20,7 +21,7 @@
 			android:summary="@string/suggestions_disabled_sources_summary"
 			android:title="@string/include_disabled_sources" />
 
-		<app.kuroha.settings.utils.MultiAutoCompleteTextViewPreference
+		<org.koitharu.kotatsu.settings.utils.MultiAutoCompleteTextViewPreference
 			android:dependency="suggestions"
 			android:icon="@drawable/ic_tag"
 			android:key="suggestions_exclude_tags"

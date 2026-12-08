@@ -7,6 +7,7 @@
 		android:defaultValue="true"
 		android:icon="@drawable/ic_feed"
 		android:key="tracker_enabled"
+		android:layout="@layout/preference_toggle_header"
 		android:title="@string/check_new_chapters_title" />
 
 	<ListPreference
@@ -60,7 +61,7 @@
 			android:title="@string/disable_battery_optimization"
 			app:isPreferenceVisible="false" />
 
-		<app.kuroha.settings.utils.LinksPreference
+		<org.koitharu.kotatsu.settings.utils.LinksPreference
 			android:icon="@drawable/ic_info_outline"
 			android:key="track_warning"
 			android:persistent="false"

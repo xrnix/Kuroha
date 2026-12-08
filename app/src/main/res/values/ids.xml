@@ -33,16 +33,4 @@
 	<item name="tag_epub_selectable_text" type="id" />
 	<item name="tag_pdf_layer" type="id" />
 	<item name="tag_bottom_nav_overlap" type="id" />
-	<item name="appbar" type="id" />
-	<item name="pager" type="id" />
-	<item name="ssiv" type="id" />
-	<item name="container_master" type="id" />
-	<item name="container_filter_header" type="id" />
-	<item name="container_search" type="id" />
-	<item name="button_prev" type="id" />
-	<item name="button_next" type="id" />
-	<item name="tag_page_info_binding" type="id" />
-	<item name="container_chapters" type="id" />
-	<item name="container_preview" type="id" />
-    <item name="action_replace_source" type="id" />
 </resources>

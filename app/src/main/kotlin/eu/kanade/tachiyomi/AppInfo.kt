@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi
 
-import app.kuroha.BuildConfig
+import org.koitharu.kotatsu.BuildConfig
 
 /**
  * Provides host application info for extensions.

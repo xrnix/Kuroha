@@ -157,9 +157,4 @@
 	<dimen name="menu_popup_selector_inset_horizontal">4dp</dimen>
 	<dimen name="menu_popup_selector_inset_vertical">4dp</dimen>
 	<dimen name="menu_icon_text_spacing_extra">10dp</dimen>
-
-	<dimen name="carousel_tile_width">150dp</dimen>
-	<dimen name="fastscroll_bubble_height">64dp</dimen>
-	<dimen name="fastscroll_bubble_height_small">40dp</dimen>
-	<dimen name="fastscroll_handle_width_grabbed">12dp</dimen>
 </resources>

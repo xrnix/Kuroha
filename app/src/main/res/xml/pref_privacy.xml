@@ -69,7 +69,7 @@
 
 	<PreferenceCategory android:title="@string/your_activity">
 
-		<app.kuroha.settings.utils.SplitSwitchPreference
+		<org.koitharu.kotatsu.settings.utils.SplitSwitchPreference
 			android:defaultValue="false"
 			android:icon="@drawable/ic_chart"
 			android:key="stats_on"

@@ -10,7 +10,7 @@
 		android:summary="@string/flash_on_page_change_summary"
 		android:title="@string/flash_on_page_change" />
 
-	<app.kuroha.settings.utils.SliderPreference
+	<org.koitharu.kotatsu.settings.utils.SliderPreference
 		android:dependency="eink_flash"
 		android:icon="@drawable/ic_timer"
 		android:key="eink_flash_duration"
@@ -20,7 +20,7 @@
 		android:valueTo="1000"
 		app:defaultValue="300" />
 
-	<app.kuroha.settings.utils.SliderPreference
+	<org.koitharu.kotatsu.settings.utils.SliderPreference
 		android:dependency="eink_flash"
 		android:icon="@drawable/ic_timelapse"
 		android:key="eink_flash_every"

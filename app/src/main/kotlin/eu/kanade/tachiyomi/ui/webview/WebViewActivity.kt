@@ -4,14 +4,14 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import app.kuroha.browser.BrowserActivity
-import app.kuroha.core.nav.AppRouter
+import org.koitharu.kotatsu.browser.BrowserActivity
+import org.koitharu.kotatsu.core.nav.AppRouter
 
 /**
  * Binary/runtime compatibility entry point for extensions which explicitly open Mihon's
  * WebViewActivity to solve a site challenge.
  *
- * The extension-facing extras are translated to Kuroha's existing browser activity, so this
+ * The extension-facing extras are translated to DropSauce's existing browser activity, so this
  * restores Mihon's class/intent contract without adding or changing any normal application UI.
  */
 class WebViewActivity : Activity() {

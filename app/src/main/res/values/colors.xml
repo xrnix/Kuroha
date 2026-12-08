@@ -55,6 +55,4 @@
 	<color name="splash_logo">@color/kotatsu_onPrimary</color>
 	<color name="list_badge_favourite">#FF8FAB</color>
 	<color name="list_badge_saved">#8FD0FF</color>
-
-	<color name="dynamic_on_secondary_container">@color/totoro_onSecondaryContainer</color>
 </resources>

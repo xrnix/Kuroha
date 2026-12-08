@@ -66,9 +66,4 @@
 	<color name="launcher_kuroha_dark_fg">#D0BCFF</color>
 	<color name="launcher_kuroha_light_bg">#FEF7FF</color>
 	<color name="launcher_kuroha_light_fg">#6750A4</color>
-
-	<color name="launcher_erza_dark_bg">#1E1519</color>
-	<color name="launcher_erza_dark_fg">#C61C2E</color>
-	<color name="launcher_erza_light_bg">#F1E6EA</color>
-	<color name="launcher_erza_light_fg">#980F22</color>
 </resources>

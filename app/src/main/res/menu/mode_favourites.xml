@@ -4,75 +4,63 @@
 	xmlns:app="http://schemas.android.com/apk/res-auto">
 
 	<item
+		android:id="@+id/action_share"
+		android:icon="?actionModeShareDrawable"
+		android:title="@string/share"
+		app:showAsAction="ifRoom|withText" />
+
+	<item
 		android:id="@+id/action_pin"
 		android:icon="@drawable/ic_pin"
 		android:title="@string/pin"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_unpin"
-		android:icon="@drawable/ic_unpin"
+		android:icon="@drawable/ic_pin"
 		android:title="@string/unpin"
-		app:showAsAction="ifRoom" />
-
-	<item
-		android:id="@+id/action_share"
-		android:icon="@drawable/ic_share"
-		android:title="@string/share"
-		app:showAsAction="never" />
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_remove"
 		android:icon="@drawable/ic_delete"
 		android:title="@string/remove"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_save"
 		android:icon="@drawable/ic_save"
 		android:title="@string/save"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
 	<item
-		android:id="@+id/action_fix"
-		android:icon="@drawable/ic_auto_fix"
-		android:title="@string/fix"
-		app:showAsAction="ifRoom" />
+		android:id="@+id/action_replace_source"
+		android:icon="@drawable/ic_replace"
+		android:title="@string/replace_source"
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_favourite"
 		android:icon="@drawable/ic_heart"
 		android:title="@string/categories"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_edit_override"
 		android:icon="@drawable/ic_edit"
 		android:title="@string/edit"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
-	<!-- never: an action-bar button would open appcompat's own sub-menu popup, not the app's menu -->
 	<item
-		android:id="@+id/action_mark_as"
-		android:icon="@drawable/ic_mark_as"
-		android:title="@string/mark_as"
-		app:showAsAction="never">
-		<menu>
-			<item
-				android:id="@+id/action_mark_read"
-				android:icon="@drawable/ic_eye_check"
-				android:title="@string/read" />
-			<item
-				android:id="@+id/action_mark_unread"
-				android:icon="@drawable/ic_mark_unread"
-				android:title="@string/unread" />
-		</menu>
-	</item>
+		android:id="@+id/action_mark_current"
+		android:icon="@drawable/ic_eye_check"
+		android:title="@string/mark_as_completed"
+		app:showAsAction="ifRoom|withText" />
 
 	<item
 		android:id="@+id/action_select_all"
-		android:icon="@drawable/ic_select_group"
+		android:icon="?actionModeSelectAllDrawable"
 		android:title="@android:string/selectAll"
-		app:showAsAction="ifRoom" />
+		app:showAsAction="ifRoom|withText" />
 
 </menu>

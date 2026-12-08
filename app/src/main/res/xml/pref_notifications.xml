@@ -47,7 +47,7 @@
 		android:summary="@string/suggestions_notifications_summary"
 		android:title="@string/suggestions" />
 
-	<app.kuroha.settings.utils.LinksPreference
+	<org.koitharu.kotatsu.settings.utils.LinksPreference
 		android:icon="@drawable/ic_info_outline"
 		android:key="tracker_notifications_info"
 		android:persistent="false"

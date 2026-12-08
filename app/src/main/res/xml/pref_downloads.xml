@@ -58,12 +58,12 @@
 
 	<PreferenceCategory android:title="@string/storage_usage">
 
-		<app.kuroha.settings.userdata.storage.StorageUsagePreference
+		<org.koitharu.kotatsu.settings.userdata.storage.StorageUsagePreference
 			android:icon="@drawable/ic_usage"
 			android:key="storage_usage" />
 
 		<Preference
-			android:fragment="app.kuroha.settings.userdata.storage.DataCleanupSettingsFragment"
+			android:fragment="org.koitharu.kotatsu.settings.userdata.storage.DataCleanupSettingsFragment"
 			android:icon="@drawable/ic_clear_all"
 			android:key="data_removal"
 			android:persistent="false"
