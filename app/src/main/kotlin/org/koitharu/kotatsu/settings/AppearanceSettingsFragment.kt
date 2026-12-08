@@ -137,22 +137,9 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 					activity?.splashScreen?.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
 				}
-				val switchedIcon = if (settings.appIcon == AppIcon.THEMED) {
-					activity?.takeUnless { AppIconManager.isApplied(it, settings) }?.let { activity ->
-						val context = activity.applicationContext
-						activity.finishAffinity()
-						activity.finishAndRemoveTask()
-						processLifecycleScope.launch(Dispatchers.Default) {
-							AppIconManager.apply(context, settings)
-						}
-						true
-					} ?: false
-				} else {
-					false
-				}
-				if (!switchedIcon) {
-					activityRecreationHandle.recreateAll()
-				}
+				// Don't force-close the app to swap the launcher icon; BaseApp applies the updated icon
+				// once the app goes to background so it takes effect on the next launch.
+				activityRecreationHandle.recreateAll()
 			}
 			AppSettings.KEY_UI_SCALE -> {
 				activityRecreationHandle.recreateAll()

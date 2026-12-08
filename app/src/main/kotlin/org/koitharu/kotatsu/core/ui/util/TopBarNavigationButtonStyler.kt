@@ -204,7 +204,7 @@ private fun View.routeToExpressiveMenu(menuView: ActionMenuView) {
 		// What appcompat does before showing its overflow: the screen re-runs onPrepareMenu, which is where
 		// checkable items get their current state. Not for action mode, which reopens its own popup on it.
 		if (menuView.parent is Toolbar) menu.changeMenuMode()
-		showExpressiveMenu(this, menu, menu.nonActionItems)
+		showExpressiveMenu(this, menu, menu.nonActionItems, forceShowIcon = true)
 	}
 }
 

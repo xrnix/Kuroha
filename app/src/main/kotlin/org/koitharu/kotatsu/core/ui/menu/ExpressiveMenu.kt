@@ -192,17 +192,18 @@ fun showExpressiveMenu(
 		highlight = Color(ColorUtils.setAlphaComponent(context.getThemeColor(materialR.attr.colorOnSurface), 69)),
 	)
 	fun tinted(drawable: Drawable?) = drawable?.mutate()?.apply { setTint(colors.content.toArgb()) }?.let(::DrawablePainter)
-	fun toEntries(owner: MenuBuilder, items: List<MenuItemImpl>, forceIcons: Boolean): List<MenuEntry> =
-		items.mapIndexed { index, item ->
-			val showIcon = forceIcons || item.shouldShowIcon()
+	fun toEntries(owner: MenuBuilder, items: List<MenuItemImpl>, forceIcons: Boolean): List<MenuEntry> {
+		val anyHasIcon = items.any { it.icon != null }
+		return items.mapIndexed { index, item ->
+			val showIcon = forceIcons || anyHasIcon || item.shouldShowIcon()
 			val optionIcon = optionIcons[item]
 			MenuEntry(
 				item = item,
 				title = item.title?.toString().orEmpty(),
 				// Tinted in place, like the old row's ImageView did.
 				icon = tinted(item.icon?.takeIf { showIcon }),
-				// A forced icon column keeps its space on rows without an icon, like the old rows.
-				reservesIconSpace = forceIcons,
+				// Keep aligned icon column whenever any row in this menu has an icon.
+				reservesIconSpace = forceIcons || anyHasIcon,
 				isEnabled = item.isEnabled,
 				check = when {
 					!item.isCheckable -> CheckMark.NONE
@@ -220,6 +221,7 @@ fun showExpressiveMenu(
 				trailingIcon = optionIcon?.takeIf { it != 0 }?.let { tinted(ContextCompat.getDrawable(context, it)) },
 			)
 		}
+	}
 	val backIcon = checkNotNull(tinted(ContextCompat.getDrawable(context, R.drawable.ic_arrow_back)))
 	val overlay = ComposeView(context)
 	overlay.setContent {

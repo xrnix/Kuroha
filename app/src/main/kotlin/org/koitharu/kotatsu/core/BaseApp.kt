@@ -108,6 +108,18 @@ open class BaseApp : Application(), Configuration.Provider {
 		}
 		workScheduleManager.init()
 		dismissalConsent.start()
+		androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+			object : androidx.lifecycle.DefaultLifecycleObserver {
+				override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+					val ctx = applicationContext
+					if (!org.koitharu.kotatsu.core.os.AppIconManager.isApplied(ctx, settings)) {
+						processLifecycleScope.launch(Dispatchers.Default) {
+							org.koitharu.kotatsu.core.os.AppIconManager.apply(ctx, settings)
+						}
+					}
+				}
+			},
+		)
 	}
 
 	override fun attachBaseContext(base: Context) {

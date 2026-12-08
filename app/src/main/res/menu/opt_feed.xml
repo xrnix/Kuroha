@@ -19,6 +19,7 @@
 
 	<item
 		android:id="@+id/action_show_updated"
+		android:icon="@drawable/ic_updated"
 		android:checkable="true"
 		android:orderInCategory="50"
 		android:title="@string/show_updated"
