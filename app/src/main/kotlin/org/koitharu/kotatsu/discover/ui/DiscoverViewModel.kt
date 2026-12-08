@@ -3,6 +3,7 @@ package org.koitharu.kotatsu.discover.ui
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,10 +22,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.plus
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.model.UnknownMangaSource
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.ListMode
 import org.koitharu.kotatsu.core.prefs.observeAsFlow
 import org.koitharu.kotatsu.core.ui.BaseViewModel
+import org.koitharu.kotatsu.core.util.ext.MutableEventFlow
+import org.koitharu.kotatsu.core.util.ext.call
 import org.koitharu.kotatsu.discover.data.DiscoverDismissals
 import org.koitharu.kotatsu.discover.data.DismissedIndex
 import org.koitharu.kotatsu.discover.domain.DiscoverFilter
@@ -62,6 +66,26 @@ class DiscoverViewModel @Inject constructor(
 	val tab = MutableStateFlow(DiscoverTab.FOR_YOU)
 	val filter = MutableStateFlow(DiscoverFilter())
 	val window = MutableStateFlow(DiscoverWindow.DAY)
+	val onOpenManga = MutableEventFlow<Manga>()
+	val onOpenSearch = MutableEventFlow<String>()
+
+	private var resolveJob: Job? = null
+
+	fun openManga(manga: Manga) {
+		if (manga.source != UnknownMangaSource) {
+			onOpenManga.call(manga)
+			return
+		}
+		resolveJob?.cancel()
+		resolveJob = launchLoadingJob(Dispatchers.Default) {
+			val resolved = repository.resolveMangaInRandomSource(manga)
+			if (resolved != null) {
+				onOpenManga.call(resolved)
+			} else {
+				onOpenSearch.call(manga.title)
+			}
+		}
+	}
 
 	/** Bumping it asks for everything again. Zero is the first load, which may use the cache. */
 	private val refreshes = MutableStateFlow(0)

@@ -9,7 +9,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.appcompat.widget.PopupMenu
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -75,6 +74,8 @@ import org.koitharu.kotatsu.core.ui.util.RecyclerViewOwner
 import org.koitharu.kotatsu.core.ui.util.SpanSizeResolver
 import org.koitharu.kotatsu.core.ui.widgets.TipView
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
+import org.koitharu.kotatsu.core.ui.menu.MenuPopup
+import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.core.util.ext.addMenuProvider
 import org.koitharu.kotatsu.core.util.ext.consumeAllSystemBarsInsets
 import org.koitharu.kotatsu.core.util.ext.findActivity
@@ -173,6 +174,8 @@ class DiscoverFragment :
 			val width = getColumnWidth()
 			columnResolvers.forEach { it.minItemWidth = width }
 		}
+		viewModel.onOpenManga.observeEvent(viewLifecycleOwner, router::openDetails)
+		viewModel.onOpenSearch.observeEvent(viewLifecycleOwner) { router.openSearch(it) }
 		addMenuProvider(DiscoverMenuProvider())
 	}
 
@@ -195,7 +198,7 @@ class DiscoverFragment :
 		viewModel.onScreenResumed()
 	}
 
-	override fun onItemClick(item: MangaListModel, view: View) = router.openDetails(item.manga)
+	override fun onItemClick(item: MangaListModel, view: View) = viewModel.openManga(item.manga)
 
 	override fun onItemLongClick(item: MangaListModel, view: View): Boolean {
 		offerDismiss(item.manga, view)
@@ -203,11 +206,14 @@ class DiscoverFragment :
 	}
 
 	private fun offerDismiss(manga: Manga, anchor: View) {
-		val popup = PopupMenu(anchor.context, anchor)
-		popup.menu.add(R.string.not_interested).setOnMenuItemClickListener {
-			dismissWithUndo(manga)
-			true
-		}
+		val popup = MenuPopup(anchor)
+		popup.setForceShowIcon(true)
+		popup.menu.add(R.string.not_interested)
+			.setIcon(R.drawable.ic_disable)
+			.setOnMenuItemClickListener {
+				dismissWithUndo(manga)
+				true
+			}
 		popup.show()
 	}
 
@@ -242,7 +248,7 @@ class DiscoverFragment :
 			sizeOf = { it.gridSizeDiscover },
 		)
 		val listAdapter = BaseListAdapter<ListModel>()
-			.addDelegate(ListItemType.DISCOVER_RANKED, discoverRankedAD({ router.openDetails(it) }, ::offerDismiss, ::dismissWithUndo))
+			.addDelegate(ListItemType.DISCOVER_RANKED, discoverRankedAD(viewModel::openManga, ::offerDismiss, ::dismissWithUndo))
 			.addDelegate(ListItemType.DISCOVER_ROW, discoverRowAD(rowSize, coverPool, { router.openSuggestions() }, this) { item, _ -> dismissWithUndo(item.manga) })
 			.addDelegate(ListItemType.FOOTER_LOADING, discoverPlaceholderAD())
 			.addDelegate(ListItemType.MANGA_GRID, mangaGridItemAD(gridSize, this) { item, _ -> dismissWithUndo(item.manga) })
