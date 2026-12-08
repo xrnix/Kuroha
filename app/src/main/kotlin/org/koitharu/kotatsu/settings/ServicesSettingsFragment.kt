@@ -52,12 +52,15 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.dialog.showConfirmDialog
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
+import org.koitharu.kotatsu.scrobbling.bulk.BulkTrackFragment
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerService
+import org.koitharu.kotatsu.scrobbling.common.domain.model.TrackerTitleLanguage
 import org.koitharu.kotatsu.scrobbling.common.ui.ScrobblerAuthHelper
 import org.koitharu.kotatsu.settings.compose.ActionSettingsItem
 import org.koitharu.kotatsu.settings.compose.ChoiceDialog
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.ListSettingsItem
 import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SettingsItem
@@ -65,6 +68,7 @@ import org.koitharu.kotatsu.settings.compose.SettingsScaffold
 import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
 import org.koitharu.kotatsu.settings.compose.rememberBooleanPref
 import org.koitharu.kotatsu.settings.compose.rememberIntPref
+import org.koitharu.kotatsu.settings.compose.rememberStringPref
 import org.koitharu.kotatsu.settings.discord.DiscordSettingsFragment
 import javax.inject.Inject
 
@@ -98,6 +102,13 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 					onConfigureSyncYomi = syncViewModel::configureSyncYomi,
 					onSyncYomiNow = syncViewModel::syncYomiNow,
 					onDisconnectSyncYomi = syncViewModel::disconnectSyncYomi,
+					onOpenBulkTrack = {
+						(activity as? SettingsActivity)?.openFragment(
+							BulkTrackFragment::class.java,
+							null,
+							isFromRoot = false,
+						)
+					},
 					onOpenSuggestions = {
 						(activity as? SettingsActivity)?.openFragment(
 							SuggestionsSettingsFragment::class.java,
@@ -198,7 +209,7 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 		val context = context ?: return
 		showConfirmDialog(
 			context = context,
-			icon = service.iconResId,
+			icon = if (service.isBitmapIcon) R.drawable.ic_sync else service.iconResId,
 			title = context.getString(service.titleResId),
 			message = context.getString(R.string.scrobbler_auth_intro, context.getString(service.titleResId)),
 			confirmLabel = context.getString(R.string.sign_in),
@@ -222,6 +233,7 @@ private fun ServicesScreen(
 	onConfigureSyncYomi: (String, String) -> Unit,
 	onSyncYomiNow: () -> Unit,
 	onDisconnectSyncYomi: () -> Unit,
+	onOpenBulkTrack: () -> Unit,
 	onOpenSuggestions: () -> Unit,
 	onOpenStatistics: () -> Unit,
 	onScrobblerClick: (ScrobblerService) -> Unit,
@@ -233,6 +245,10 @@ private fun ServicesScreen(
 	var statsEnabled by rememberBooleanPref(AppSettings.KEY_STATS_ENABLED, true)
 	var readingTime by rememberBooleanPref(AppSettings.KEY_READING_TIME, true)
 	var syncTrackingProgress by rememberBooleanPref(AppSettings.KEY_SCROBBLING_PROGRESS_SYNC, true)
+	var trackerTitleLanguage by rememberStringPref(
+		AppSettings.KEY_TRACKER_TITLE_LANGUAGE,
+		TrackerTitleLanguage.ENGLISH.name,
+	)
 
 	var eyeReminder by rememberBooleanPref(AppSettings.KEY_EYE_REMINDER, false)
 	var eyeReminderInterval by rememberIntPref(
@@ -358,12 +374,37 @@ private fun ServicesScreen(
 					}
 				}
 				Spacer(Modifier.height(8.dp).fillMaxWidth())
+				SettingsGroup {
+					item { pos ->
+						NavigationSettingsItem(
+							title = stringResource(R.string.bulk_track),
+							subtitle = stringResource(R.string.bulk_track_summary),
+							icon = R.drawable.ic_bulk_track,
+							shape = pos.shape,
+							onClick = onOpenBulkTrack,
+						)
+					}
+					item { pos ->
+						val languages = TrackerTitleLanguage.entries
+						ListSettingsItem(
+							title = stringResource(R.string.tracker_title_language),
+							entries = languages.map { stringResource(it.titleResId) },
+							entryValues = languages.map { it.name },
+							selectedValue = trackerTitleLanguage,
+							onValueChange = { trackerTitleLanguage = it },
+							icon = R.drawable.ic_tracker_language,
+							shape = pos.shape,
+						)
+					}
+				}
+				Spacer(Modifier.height(8.dp).fillMaxWidth())
 				val services = listOf(
 					ScrobblerService.ANILIST to R.drawable.ic_anilist,
+					ScrobblerService.COMICK to R.drawable.ic_comick,
 					ScrobblerService.KITSU to R.drawable.ic_kitsu,
 					ScrobblerService.MAL to R.drawable.ic_mal,
-					ScrobblerService.SHIKIMORI to R.drawable.ic_shikimori,
 					ScrobblerService.MANGABAKA to R.drawable.ic_mangabaka,
+					ScrobblerService.SHIKIMORI to R.drawable.ic_shikimori,
 				)
 				SettingsGroup {
 					services.forEach { (svc, icon) ->
@@ -372,6 +413,7 @@ private fun ServicesScreen(
 								title = stringResource(svc.titleResId),
 								subtitle = scrobblerSummaries[svc],
 								icon = icon,
+								tintIcon = !svc.isBitmapIcon,
 								shape = pos.shape,
 								onClick = { onScrobblerClick(svc) },
 							)

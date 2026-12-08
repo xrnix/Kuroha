@@ -587,11 +587,14 @@ class AppRouter private constructor(
         }.showDistinct()
     }
 
-    fun showScrobblingSelectorSheet(manga: Manga, scrobblerService: ScrobblerService?) {
-        ScrobblingSelectorSheet().withArgs(2) {
+    fun showScrobblingSelectorSheet(manga: Manga, scrobblerService: ScrobblerService?, isBulkPick: Boolean = false) {
+        ScrobblingSelectorSheet().withArgs(3) {
             putParcelable(KEY_MANGA, ParcelableManga(manga))
             if (scrobblerService != null) {
                 putInt(KEY_ID, scrobblerService.id)
+            }
+            if (isBulkPick) {
+                putBoolean(KEY_BULK_PICK, true)
             }
         }.show()
     }
@@ -824,6 +827,10 @@ class AppRouter private constructor(
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_TRACKER)
 
+        fun bulkTrackIntent(context: Context) =
+            Intent(context, SettingsActivity::class.java)
+                .setAction(ACTION_BULK_TRACK)
+
         fun periodicBackupSettingsIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_PERIODIC_BACKUP)
@@ -894,6 +901,7 @@ class AppRouter private constructor(
         const val KEY_FILE = "file"
         const val KEY_FILTER = "filter"
         const val KEY_ID = "id"
+        const val KEY_BULK_PICK = "bulk_pick"
         const val KEY_INDEX = "index"
         const val KEY_IS_BOTTOMTAB = "is_btab"
         const val KEY_KIND = "kind"
@@ -924,6 +932,7 @@ class AppRouter private constructor(
         const val ACTION_MANAGE_DISCORD = "${BuildConfig.APPLICATION_ID}.action.MANAGE_DISCORD"
         const val ACTION_SUGGESTIONS = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SUGGESTIONS"
         const val ACTION_TRACKER = "${BuildConfig.APPLICATION_ID}.action.MANAGE_TRACKER"
+        const val ACTION_BULK_TRACK = "${BuildConfig.APPLICATION_ID}.action.BULK_TRACK"
         const val ACTION_PERIODIC_BACKUP = "${BuildConfig.APPLICATION_ID}.action.MANAGE_PERIODIC_BACKUP"
         const val ACTION_SYNC = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SYNC"
 

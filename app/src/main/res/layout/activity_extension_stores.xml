@@ -11,7 +11,7 @@
 		android:layout_height="wrap_content"
 		android:fitsSystemWindows="false">
 
-		<com.google.android.material.appbar.CollapsingToolbarLayout
+		<org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout
 			style="?attr/collapsingToolbarLayoutMediumStyle"
 			android:layout_width="match_parent"
 			android:layout_height="?attr/collapsingToolbarLayoutMediumSize"
@@ -24,7 +24,7 @@
 				android:layout_height="?attr/actionBarSize"
 				app:layout_collapseMode="pin" />
 
-		</com.google.android.material.appbar.CollapsingToolbarLayout>
+		</org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout>
 
 	</com.google.android.material.appbar.AppBarLayout>
 
@@ -52,11 +52,8 @@
 		android:layout_height="wrap_content"
 		android:layout_margin="16dp"
 		android:contentDescription="@string/add_store"
-		app:backgroundTint="?attr/colorPrimaryContainer"
 		app:layout_anchor="@id/recyclerView"
 		app:layout_anchorGravity="bottom|end"
-		app:shapeAppearanceOverlay="?attr/shapeAppearanceCornerLarge"
-		app:srcCompat="@drawable/ic_add"
-		app:tint="?attr/colorOnPrimaryContainer" />
+		app:srcCompat="@drawable/ic_add" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

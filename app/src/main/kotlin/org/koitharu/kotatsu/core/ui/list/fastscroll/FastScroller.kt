@@ -5,42 +5,57 @@ import android.content.Context
 import android.content.res.TypedArray
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
 import androidx.annotation.DimenRes
-import androidx.annotation.DrawableRes
 import androidx.annotation.Px
 import androidx.annotation.StyleableRes
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.constraintlayout.widget.ConstraintSet
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentContainerView
 import androidx.core.content.withStyledAttributes
 import androidx.core.view.GravityCompat
 import androidx.core.view.ancestors
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.ui.util.SpringPopAnimator
 import org.koitharu.kotatsu.core.util.ext.getThemeColor
 import org.koitharu.kotatsu.core.util.ext.isLayoutReversed
 import org.koitharu.kotatsu.databinding.FastScrollerBinding
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.appcompat.R as appcompatR
 import com.google.android.material.R as materialR
 
 private const val SCROLLBAR_HIDE_DELAY = 1000L
 private const val TRACK_SNAP_RANGE = 5
+
+/** Section ticks closer together than this merge into one, so flicking through hundreds of chapters doesn't buzz. */
+private const val SECTION_TICK_INTERVAL_MS = 80L
+
+internal fun fastScrollerConstraintTargetId(
+	isRecyclerViewSibling: Boolean,
+	recyclerViewId: Int,
+): Int = if (isRecyclerViewSibling) recyclerViewId else ConstraintLayout.LayoutParams.PARENT_ID
 
 @Suppress("MemberVisibilityCanBePrivate", "unused")
 class FastScroller @JvmOverloads constructor(
@@ -49,9 +64,13 @@ class FastScroller @JvmOverloads constructor(
 	@AttrRes defStyleAttr: Int = R.attr.fastScrollerStyle,
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-	enum class BubbleSize(@DrawableRes val drawableId: Int, @DimenRes val textSizeId: Int) {
-		NORMAL(R.drawable.fastscroll_bubble, R.dimen.fastscroll_bubble_text_size),
-		SMALL(R.drawable.fastscroll_bubble_small, R.dimen.fastscroll_bubble_text_size_small)
+	enum class BubbleSize(@DimenRes val heightId: Int, @DimenRes val textSizeId: Int, @DimenRes val paddingId: Int) {
+		NORMAL(R.dimen.fastscroll_bubble_height, R.dimen.fastscroll_bubble_text_size, R.dimen.fastscroll_bubble_padding),
+		SMALL(
+			R.dimen.fastscroll_bubble_height_small,
+			R.dimen.fastscroll_bubble_text_size_small,
+			R.dimen.fastscroll_bubble_padding_small,
+		)
 	}
 
 	private val binding = FastScrollerBinding.inflate(LayoutInflater.from(context), this)
@@ -66,21 +85,48 @@ class FastScroller @JvmOverloads constructor(
 
 	private var bubbleHeight = 0
 	private var handleHeight = 0
-	private var viewHeight = 0
+	// Visible list area inside this view. Applied by offsetting the thumb/bubble, never via padding or
+	// layout: a relayout on every frame fights CoordinatorLayout's app bar and makes it jump.
+	private var insetTop = 0
+	private var insetBottom = 0
+	private val viewHeight: Int
+		get() = height - paddingTop - paddingBottom - insetTop - insetBottom
 	private var offset = 0
 	private var hideScrollbar = true
 	private var showBubble = true
 	private var showBubbleAlways = false
+	private var isTrackTouchEnabled = true
 	private var bubbleSize = BubbleSize.SMALL
 	private var bubbleImage: Drawable? = null
-	private var handleImage: Drawable? = null
+	private val handleImage = FastScrollThumbDrawable(
+		thinWidth = resources.getDimension(R.dimen.fastscroll_handle_width),
+		thickWidth = resources.getDimension(R.dimen.fastscroll_handle_width_grabbed),
+		height = resources.getDimensionPixelSize(R.dimen.fastscroll_handle_height),
+	)
 	private var trackImage: Drawable? = null
 	private var recyclerView: RecyclerView? = null
+	// True when we added this scroller to a parent ourselves (RecyclerView is a layout root with no
+	// sibling container). Such a parent is often shared/outlives the RecyclerView (e.g. an Activity's
+	// CoordinatorLayout hosting a FragmentContainerView), so we must remove ourselves on detach or the
+	// scroller lingers over later content. When declared in XML the parent owns us — don't touch it.
+	private var wasAddedToParent = false
 	private val scrollbarAnimator = ScrollbarAnimator(binding.scrollbar, scrollbarPaddingEnd)
-	private val bubbleAnimator = BubbleAnimator(binding.bubble)
+	private val bubbleAnimator = SpringPopAnimator(binding.bubble, hiddenScale = 0.5f)
+	private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+	/** Section under the thumb during the current drag; null until the first one is known. */
+	private var dragSectionText: String? = null
+	private var lastSectionTickAt = 0L
 
 	private var fastScrollListener: FastScrollListener? = null
 	private var sectionIndexer: SectionIndexer? = null
+
+	private val locationBuf = IntArray(2)
+
+	// The scroller often lives in a container larger than the list (e.g. the Activity's
+	// CoordinatorLayout that also holds the app bar), so every frame its track is fitted to the
+	// list's visible content area. This keeps it off the top bar and follows the bar as it slides.
+	private val boundsTracker = ViewTreeObserver.OnPreDrawListener { fitToRecyclerView() }
 
 	private val scrollbarHider = Runnable {
 		hideBubble()
@@ -162,17 +208,49 @@ class FastScroller @JvmOverloads constructor(
 		setHideScrollbar(hideScrollbar)
 		setBubbleVisible(showBubble, showBubbleAlways)
 		setTrackVisible(showTrack)
+		binding.thumb.setImageDrawable(handleImage)
+
+		// A circle for one letter, a pill for words
+		with(binding.bubble) {
+			val bubbleSizePx = resources.getDimensionPixelSize(bubbleSize.heightId)
+			minHeight = bubbleSizePx
+			minWidth = bubbleSizePx
+			val padding = resources.getDimensionPixelSize(bubbleSize.paddingId)
+			setPadding(padding, 0, padding, 0)
+			// Grows out of the thumb it is attached to
+			addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+				v.pivotX = (right - left).toFloat()
+				v.pivotY = (bottom - top) / 2f
+			}
+		}
 	}
 
-	override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
-		super.onSizeChanged(w, h, oldW, oldH)
-		viewHeight = h - paddingTop - paddingBottom
+	private fun fitToRecyclerView(): Boolean {
+		val rv = recyclerView ?: return true
+		// A squeezed parent (e.g. a RelativeLayout shorter than the row the list sits below) can lay
+		// the scroller out with a negative height; there is no track to fit then.
+		if (height <= 0 || !rv.isAttachedToWindow) return true
+		rv.getLocationInWindow(locationBuf)
+		val rvTop = locationBuf[1]
+		getLocationInWindow(locationBuf)
+		val top = rvTop - locationBuf[1]
+		val newTop = (top + rv.paddingTop).coerceIn(0, height)
+		// Keep the thumb above the main screen's floating nav pill instead of sliding under it
+		val navBar = ancestors.firstNotNullOfOrNull { (it as? View)?.getTag(R.id.tag_bottom_nav_overlap) as? Int } ?: 0
+		val navInset = navBar - (rootView.height - locationBuf[1] - height)
+		val newBottom = maxOf(height - top - rv.height + rv.paddingBottom, navInset).coerceIn(0, height - newTop)
+		if (newTop != insetTop || newBottom != insetBottom) {
+			insetTop = newTop
+			insetBottom = newBottom
+			if (!binding.thumb.isSelected) setViewPositions(rv.scrollProportion)
+		}
+		return true
 	}
 
 	@SuppressLint("ClickableViewAccessibility")
 	override fun onTouchEvent(event: MotionEvent): Boolean {
 		val setYPositions: () -> Unit = {
-			val y = event.y
+			val y = event.y - paddingTop - insetTop
 			setViewPositions(y)
 			setRecyclerViewPosition(y)
 		}
@@ -182,13 +260,23 @@ class FastScroller @JvmOverloads constructor(
 				if (!isScrollbarVisible || event.x.toInt() !in binding.scrollbar.left..binding.scrollbar.right) {
 					return false
 				}
+				if (!isTrackTouchEnabled && !event.isInThumbDragBounds()) {
+					return false
+				}
 
 				requestDisallowInterceptTouchEvent(true)
 				setHandleSelected(true)
+				dragSectionText = null
+				performHapticFeedback(
+					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+						HapticFeedbackConstants.GESTURE_START
+					} else {
+						HapticFeedbackConstants.VIRTUAL_KEY
+					},
+				)
 
 				handler.removeCallbacks(scrollbarHider)
 				showScrollbar()
-				if (showBubble && sectionIndexer != null) showBubble()
 
 				fastScrollListener?.onFastScrollStart(this)
 
@@ -215,6 +303,12 @@ class FastScroller @JvmOverloads constructor(
 		}
 
 		return super.onTouchEvent(event)
+	}
+
+	private fun MotionEvent.isInThumbDragBounds(): Boolean {
+		val thumbTop = binding.scrollbar.top + binding.thumb.y - touchSlop
+		val thumbBottom = thumbTop + binding.thumb.height + touchSlop * 2
+		return y in thumbTop..thumbBottom
 	}
 
 	/**
@@ -254,19 +348,15 @@ class FastScroller @JvmOverloads constructor(
 
 		when (viewGroup) {
 			is ConstraintLayout -> {
-				val endId = if (recyclerView?.parent === parent) recyclerViewId else ConstraintSet.PARENT_ID
-				val startId = id
-
-				ConstraintSet().apply {
-					clone(viewGroup)
-					connect(startId, ConstraintSet.TOP, endId, ConstraintSet.TOP)
-					connect(startId, ConstraintSet.BOTTOM, endId, ConstraintSet.BOTTOM)
-					connect(startId, ConstraintSet.END, endId, ConstraintSet.END)
-					applyTo(viewGroup)
-				}
-
+				val targetId = fastScrollerConstraintTargetId(
+					isRecyclerViewSibling = recyclerView?.parent === viewGroup,
+					recyclerViewId = recyclerViewId,
+				)
 				updateLayoutParams<ConstraintLayout.LayoutParams> {
 					height = 0
+					topToTop = targetId
+					bottomToBottom = targetId
+					endToEnd = targetId
 					marginStart = offset
 					marginEnd = offset
 					topMargin = offsetTop
@@ -276,8 +366,7 @@ class FastScroller @JvmOverloads constructor(
 
 			is CoordinatorLayout -> updateLayoutParams<CoordinatorLayout.LayoutParams> {
 				height = LayoutParams.MATCH_PARENT
-				anchorGravity = GravityCompat.END
-				anchorId = recyclerViewId
+				gravity = GravityCompat.END
 				marginStart = offset
 				marginEnd = offset
 				topMargin = offsetTop
@@ -321,6 +410,11 @@ class FastScroller @JvmOverloads constructor(
 		if (this.recyclerView != null) {
 			detachRecyclerView()
 		}
+		// FastScroller anchors its layout params against the RecyclerView's id; a root
+		// RecyclerView in a layout may have none (NO_ID). Assign one instead of crashing.
+		if (recyclerView.id == NO_ID) {
+			recyclerView.id = generateViewId()
+		}
 		this.recyclerView = recyclerView
 
 		if (parent is ViewGroup) {
@@ -329,11 +423,13 @@ class FastScroller @JvmOverloads constructor(
 			val viewGroup = findValidParent(recyclerView)
 			if (viewGroup != null) {
 				viewGroup.addView(this)
+				wasAddedToParent = true
 				setLayoutParams(viewGroup)
 			}
 		}
 
 		recyclerView.addOnScrollListener(scrollListener)
+		recyclerView.viewTreeObserver.addOnPreDrawListener(boundsTracker)
 
 		// set initial positions for bubble and thumb
 		post { setViewPositions(this.recyclerView?.scrollProportion ?: 0f) }
@@ -346,7 +442,17 @@ class FastScroller @JvmOverloads constructor(
 	 */
 	fun detachRecyclerView() {
 		recyclerView?.removeOnScrollListener(scrollListener)
+		recyclerView?.viewTreeObserver?.removeOnPreDrawListener(boundsTracker)
 		recyclerView = null
+		if (wasAddedToParent) {
+			wasAddedToParent = false
+			// Defer removal: detach often fires mid-window-teardown (dispatchDetachedFromWindow), where
+			// mutating the parent's child list synchronously corrupts the iteration and crashes. Posting
+			// runs it after teardown; the recyclerView==null guard skips removal if we've re-attached.
+			(parent as? ViewGroup)?.let { p ->
+				p.post { if (recyclerView == null && this.parent === p) p.removeView(this) }
+			}
+		}
 	}
 
 	/**
@@ -377,6 +483,10 @@ class FastScroller @JvmOverloads constructor(
 			this.hideScrollbar = hideScrollbar
 			binding.scrollbar.isGone = hideScrollbar
 		}
+	}
+
+	fun setTrackTouchEnabled(isEnabled: Boolean) {
+		isTrackTouchEnabled = isEnabled
 	}
 
 	/**
@@ -411,14 +521,8 @@ class FastScroller @JvmOverloads constructor(
 	 */
 	fun setHandleColor(@ColorInt color: Int) {
 		handleColor = color
-
-		if (handleImage == null) {
-			handleImage = ContextCompat.getDrawable(context, R.drawable.fastscroll_handle)
-		}
-
-		handleImage?.let {
-			it.setTint(handleColor)
-			binding.thumb.setImageDrawable(it)
+		if (!binding.thumb.isSelected) {
+			handleImage.setTint(color)
 		}
 	}
 
@@ -443,7 +547,7 @@ class FastScroller @JvmOverloads constructor(
 		bubbleColor = color
 
 		if (bubbleImage == null) {
-			bubbleImage = ContextCompat.getDrawable(context, bubbleSize.drawableId)
+			bubbleImage = ContextCompat.getDrawable(context, R.drawable.fastscroll_bubble)
 		}
 
 		bubbleImage?.let {
@@ -459,25 +563,15 @@ class FastScroller @JvmOverloads constructor(
 	 */
 	fun setBubbleTextColor(@ColorInt color: Int) = binding.bubble.setTextColor(color)
 
-	/**
-	 * Set the scaled pixel text size of the section bubble.
-	 *
-	 * @param size The scaled pixel text size for the section bubble
-	 */
-	fun setBubbleTextSize(size: Int) {
-		binding.bubble.textSize = size.toFloat()
+	private fun getScrollProportion(y: Float) = when {
+		binding.thumb.y <= insetTop -> 0f
+		binding.thumb.y - insetTop + handleHeight >= viewHeight - TRACK_SNAP_RANGE -> 1f
+		else -> (y / viewHeight.toFloat()).coerceIn(0f, 1f)
 	}
 
 	private fun getRecyclerViewTargetPosition(y: Float) = recyclerView?.let { recyclerView ->
 		val itemCount = recyclerView.adapter?.itemCount ?: 0
-
-		val proportion = when {
-			binding.thumb.y == 0f -> 0f
-			binding.thumb.y + handleHeight >= viewHeight - TRACK_SNAP_RANGE -> 1f
-			else -> y / viewHeight.toFloat()
-		}
-
-		var scrolledItemCount = (proportion * itemCount).roundToInt()
+		var scrolledItemCount = (getScrollProportion(y) * itemCount).roundToInt()
 
 		if (recyclerView.layoutManager.isLayoutReversed) {
 			scrolledItemCount = itemCount - scrolledItemCount
@@ -487,9 +581,29 @@ class FastScroller @JvmOverloads constructor(
 	} ?: 0
 
 	private fun setRecyclerViewPosition(y: Float) {
-		val layoutManager = recyclerView?.layoutManager ?: return
+		val recyclerView = recyclerView ?: return
+		val layoutManager = recyclerView.layoutManager ?: return
 		val targetPos = getRecyclerViewTargetPosition(y)
-		layoutManager.scrollToPosition(targetPos)
+		if (layoutManager is LinearLayoutManager) {
+			// Follow the thumb pixel by pixel: scrollToPosition() only moved the list once the target
+			// item (or grid row) left the screen, so dragging scrolled in chunks.
+			val range = recyclerView.computeVerticalScrollRange()
+			val target = getScrollProportion(y) * (range - recyclerView.computeVerticalScrollExtent())
+			val delta = (target - recyclerView.computeVerticalScrollOffset()).roundToInt()
+			val itemCount = recyclerView.adapter?.itemCount ?: 0
+			if (abs(delta) <= recyclerView.height * 2 || range <= 0 || itemCount == 0) {
+				recyclerView.scrollBy(0, delta)
+			} else {
+				// Far away: jump there rather than lay out every item in between
+				val pos = (target / range * itemCount).toInt().coerceIn(0, itemCount - 1)
+				layoutManager.scrollToPositionWithOffset(
+					if (layoutManager.reverseLayout) itemCount - 1 - pos else pos,
+					0,
+				)
+			}
+		} else {
+			layoutManager.scrollToPosition(targetPos)
+		}
 		if (showBubble) sectionIndexer?.let { bindBubble(it.getSectionText(context, targetPos)) }
 	}
 
@@ -497,14 +611,15 @@ class FastScroller @JvmOverloads constructor(
 		bubbleHeight = binding.bubble.measuredHeight
 		handleHeight = binding.thumb.measuredHeight
 
-		val bubbleHandleHeight = bubbleHeight + handleHeight / 2f
-
-		if (showBubble && viewHeight >= bubbleHandleHeight) {
-			binding.bubble.y = (y - bubbleHeight).coerceIn(0f, viewHeight - bubbleHandleHeight)
+		if (viewHeight >= handleHeight) {
+			binding.thumb.y = insetTop + (y - handleHeight / 2).coerceIn(0f, viewHeight - handleHeight.toFloat())
 		}
 
-		if (viewHeight >= handleHeight) {
-			binding.thumb.y = (y - handleHeight / 2).coerceIn(0f, viewHeight - handleHeight.toFloat())
+		if (showBubble && viewHeight >= bubbleHeight) {
+			// Centred on the thumb, so the label reads as part of the handle being held
+			val thumbCenter = binding.scrollbar.top + binding.thumb.y + handleHeight / 2f
+			binding.bubble.y = (thumbCenter - bubbleHeight / 2f)
+				.coerceIn(insetTop.toFloat(), (insetTop + viewHeight - bubbleHeight).toFloat())
 		}
 	}
 
@@ -536,7 +651,8 @@ class FastScroller @JvmOverloads constructor(
 
 	private fun setHandleSelected(selected: Boolean) {
 		binding.thumb.isSelected = selected
-		handleImage?.setTint(if (selected) bubbleColor else handleColor)
+		handleImage.setTint(if (selected) bubbleColor else handleColor)
+		handleImage.setGrabbed(selected)
 	}
 
 	private fun TypedArray.getBubbleSize(@StyleableRes index: Int, defaultValue: BubbleSize): BubbleSize {
@@ -545,7 +661,10 @@ class FastScroller @JvmOverloads constructor(
 	}
 
 	private fun findValidParent(view: View): ViewGroup? = view.ancestors.firstNotNullOfOrNull { p ->
-		if (p is FrameLayout || p is ConstraintLayout || p is CoordinatorLayout || p is RelativeLayout) {
+		// FragmentContainerView extends FrameLayout but throws for non-fragment children
+		if (p !is FragmentContainerView &&
+			(p is FrameLayout || p is ConstraintLayout || p is CoordinatorLayout || p is RelativeLayout)
+		) {
 			p
 		} else {
 			null
@@ -553,8 +672,22 @@ class FastScroller @JvmOverloads constructor(
 	}
 
 	private fun bindBubble(text: CharSequence?) {
+		if (text.isNullOrEmpty()) {
+			hideBubble()
+			return
+		}
+		if (binding.thumb.isSelected) {
+			// A light tick each time a new section passes under the thumb
+			val section = text.toString()
+			val now = SystemClock.uptimeMillis()
+			if (dragSectionText != null && section != dragSectionText && now - lastSectionTickAt >= SECTION_TICK_INTERVAL_MS) {
+				lastSectionTickAt = now
+				performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+			}
+			dragSectionText = section
+		}
 		binding.bubble.text = text
-		binding.bubble.alpha = if (text.isNullOrEmpty()) 0f else 1f
+		showBubble()
 	}
 
 	private val BubbleSize.textSize

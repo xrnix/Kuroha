@@ -114,6 +114,18 @@ class MangaListMapper @Inject constructor(
 						progress = progressMap[id],
 						isFavorite = id in favouriteIds,
 						isSaved = id in savedIds,
+						isTitleHidden = false,
+						isPinned = isPinned,
+					)
+
+					ListMode.COVER_ONLY -> MangaGridModel(
+						manga = item,
+						override = override,
+						counter = counter,
+						progress = progressMap[id],
+						isFavorite = id in favouriteIds,
+						isSaved = id in savedIds,
+						isTitleHidden = true,
 						isPinned = isPinned,
 					)
 				}
@@ -181,6 +193,7 @@ class MangaListMapper @Inject constructor(
 		@Options options: Int,
 		override: MangaOverride?,
 		isPinned: Boolean = false,
+		isTitleHidden: Boolean = false,
 	) = MangaGridModel(
 		manga = manga,
 		override = override,
@@ -188,6 +201,7 @@ class MangaListMapper @Inject constructor(
 		progress = getProgress(manga.id, options),
 		isFavorite = isFavorite(manga.id, options),
 		isSaved = isSaved(manga.id, options),
+		isTitleHidden = isTitleHidden,
 		isPinned = isPinned,
 	)
 
@@ -200,7 +214,8 @@ class MangaListMapper @Inject constructor(
 	): MangaListModel = when (mode) {
 		ListMode.LIST -> toCompactListModel(manga, options, override)
 		ListMode.DETAILED_LIST -> toDetailedListModel(manga, options, override, isPinned)
-		ListMode.GRID -> toGridModel(manga, options, override, isPinned)
+		ListMode.GRID -> toGridModel(manga, options, override, isPinned, isTitleHidden = false)
+		ListMode.COVER_ONLY -> toGridModel(manga, options, override, isPinned, isTitleHidden = true)
 	}
 
 	private suspend fun getCounter(mangaId: Long, @Options options: Int): Int {

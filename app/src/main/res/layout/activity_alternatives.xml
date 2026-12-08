@@ -12,13 +12,21 @@
 		android:layout_height="wrap_content"
 		android:fitsSystemWindows="false">
 
-		<com.google.android.material.appbar.MaterialToolbar
-			android:id="@id/toolbar"
+		<org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout
+			android:id="@+id/collapsingToolbarLayout"
+			style="?attr/collapsingToolbarLayoutMediumStyle"
 			android:layout_width="match_parent"
-			android:layout_height="?attr/actionBarSize"
-			app:subtitleCentered="true"
-			app:titleCentered="true"
-			tools:title="@string/replace_source" />
+			android:layout_height="?attr/collapsingToolbarLayoutMediumSize"
+			app:layout_scrollFlags="scroll|exitUntilCollapsed|snap"
+			app:toolbarId="@id/toolbar">
+
+			<com.google.android.material.appbar.MaterialToolbar
+				android:id="@id/toolbar"
+				android:layout_width="match_parent"
+				android:layout_height="?attr/actionBarSize"
+				app:layout_collapseMode="pin" />
+
+		</org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout>
 
 		<com.google.android.material.progressindicator.LinearProgressIndicator
 			android:id="@+id/progressSources"

@@ -44,6 +44,7 @@ import org.koitharu.kotatsu.settings.search.SettingsSearchViewModel
 import org.koitharu.kotatsu.settings.sources.SourceSettingsFragment
 import org.koitharu.kotatsu.settings.sources.SourcesSettingsFragment
 import org.koitharu.kotatsu.settings.sources.manage.SourcesManageFragment
+import org.koitharu.kotatsu.scrobbling.bulk.BulkTrackFragment
 import org.koitharu.kotatsu.settings.tracker.TrackerSettingsFragment
 import org.koitharu.kotatsu.sync.SyncFeature
 
@@ -175,6 +176,7 @@ class SettingsActivity :
 			AppRouter.ACTION_READER -> ReaderSettingsFragment()
 			AppRouter.ACTION_SUGGESTIONS -> SuggestionsSettingsFragment()
 			AppRouter.ACTION_TRACKER -> TrackerSettingsFragment()
+			AppRouter.ACTION_BULK_TRACK -> BulkTrackFragment()
 			AppRouter.ACTION_SYNC -> SyncFeature.createSettingsFragment()
 			AppRouter.ACTION_SOURCES -> SourcesSettingsFragment()
 			AppRouter.ACTION_MANAGE_SOURCES -> SourcesManageFragment()

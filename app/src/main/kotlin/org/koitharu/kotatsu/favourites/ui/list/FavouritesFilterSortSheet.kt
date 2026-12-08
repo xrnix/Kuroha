@@ -101,7 +101,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			}
 		}
 
-		val isGridMode = mode == ListMode.GRID
+		val isGridMode = mode == ListMode.GRID || mode == ListMode.COVER_ONLY
 		SettingsGroup(title = stringResource(R.string.grid)) {
 			item { pos ->
 				SliderSettingsItem(
@@ -163,6 +163,7 @@ class FavouritesFilterSortSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			ListMode.LIST to R.string.compact,
 			ListMode.DETAILED_LIST to R.string.details,
 			ListMode.GRID to R.string.grid,
+			ListMode.COVER_ONLY to R.string.cover_only,
 		)
 
 		fun newInstance(initialTab: Int = TAB_DISPLAY) = FavouritesFilterSortSheet().apply {

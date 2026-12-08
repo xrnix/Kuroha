@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.scrobbling.kitsu.data
 
+import org.koitharu.kotatsu.scrobbling.common.data.deleteRemote
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.FormBody
@@ -9,37 +10,45 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.IOException
 import org.json.JSONObject
-import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.db.MangaDatabase
+import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.util.ext.parseJsonOrNull
 import org.koitharu.kotatsu.parsers.util.await
 import org.koitharu.kotatsu.parsers.util.json.getFloatOrDefault
 import org.koitharu.kotatsu.parsers.util.json.getIntOrDefault
 import org.koitharu.kotatsu.parsers.util.json.getStringOrNull
+import org.koitharu.kotatsu.parsers.util.json.toStringSet
 import org.koitharu.kotatsu.parsers.util.json.mapJSON
 import org.koitharu.kotatsu.parsers.util.parseJson
 import org.koitharu.kotatsu.parsers.util.urlEncoded
 import org.koitharu.kotatsu.scrobbling.common.data.ScrobblerRepository
 import org.koitharu.kotatsu.scrobbling.common.data.ScrobblerStorage
 import org.koitharu.kotatsu.scrobbling.common.data.ScrobblingEntity
+import org.koitharu.kotatsu.scrobbling.common.domain.isTitleMatch
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerManga
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerMangaInfo
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerMangaType
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerService
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerUser
 import org.koitharu.kotatsu.scrobbling.kitsu.data.KitsuInterceptor.Companion.VND_JSON
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 private const val BASE_WEB_URL = "https://kitsu.app"
+
+// Kitsu stores reading dates as UTC timestamps and rejects a plain date
+private val KITSU_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter
+	.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
+	.withZone(ZoneOffset.UTC)
 
 class KitsuRepository(
 	@ApplicationContext context: Context,
 	private val okHttp: OkHttpClient,
 	private val storage: ScrobblerStorage,
 	private val db: MangaDatabase,
+	private val settings: AppSettings,
 ) : ScrobblerRepository {
-
-	// not in use yet
-	private val clientId = context.getString(R.string.kitsu_clientId)
-	private val clientSecret = context.getString(R.string.kitsu_clientSecret)
 
 	override val oauthUrl: String = "kotatsu+kitsu://auth"
 
@@ -88,27 +97,42 @@ class KitsuRepository(
 		storage.clear()
 	}
 
+	override suspend fun deleteRate(entity: ScrobblingEntity) {
+		okHttp.deleteRemote("$BASE_WEB_URL/api/edge/library-entries/${entity.id}")
+	}
+
 	override suspend fun unregister(mangaId: Long) {
 		return db.getScrobblingDao().delete(ScrobblerService.KITSU.id, mangaId)
 	}
 
-	override suspend fun findManga(query: String, offset: Int): List<ScrobblerManga> {
+	override suspend fun findManga(query: String, offset: Int, type: ScrobblerMangaType): List<ScrobblerManga> {
+		// Kitsu has no "everything but novels" filter, so the comic subtypes are listed explicitly
+		val subtypes = if (type.isNovel) "novel" else "manga,manhwa,manhua,oneshot,doujin,oel"
 		val request = Request.Builder()
 			.get()
-			.url("$BASE_WEB_URL/api/edge/manga?page[limit]=20&page[offset]=$offset&filter[text]=${query.urlEncoded()}")
+			.url(
+				"$BASE_WEB_URL/api/edge/manga?page[limit]=20&page[offset]=$offset" +
+					"&filter[subtype]=$subtypes&filter[text]=${query.urlEncoded()}",
+			)
 		val response = okHttp.newCall(request.build()).await().parseJson().ensureSuccess()
 		return response.getJSONArray("data").mapJSON { jo ->
 			val attrs = jo.getJSONObject("attributes")
-			val titles = attrs.getJSONObject("titles").valuesToStringList()
+			val titlesObj = attrs.optJSONObject("titles")
+			val titles = titlesObj?.valuesToStringList().orEmpty()
+			val allTitles = titles + attrs.optJSONArray("abbreviatedTitles")?.toStringSet().orEmpty()
+			val chosenName = selectTitle(attrs, titlesObj, titles)
 			ScrobblerManga(
 				id = jo.getAsLong("id"),
-				name = titles.first(),
-				altName = titles.drop(1).joinToString(),
+				name = chosenName,
+				altName = titles.filter { it != chosenName }.joinToString().takeIf { it.isNotEmpty() },
 				cover = attrs.getJSONObject("posterImage").getStringOrNull("small").orEmpty(),
 				url = "$BASE_WEB_URL/manga/${attrs.getString("slug")}",
-				isBestMatch = titles.any {
-					it.equals(query, ignoreCase = true)
-				}
+				isBestMatch = isTitleMatch(query, titles),
+				kind = attrs.getStringOrNull("subtype"),
+				year = attrs.getStringOrNull("startDate")?.take(4)?.toIntOrNull(),
+				chapters = attrs.optInt("chapterCount").takeIf { it > 0 },
+				primaryTitles = titles,
+				titles = allTitles,
 			)
 		}
 	}
@@ -119,19 +143,21 @@ class KitsuRepository(
 			.url("$BASE_WEB_URL/api/edge/manga/$id")
 		val data = okHttp.newCall(request.build()).await().parseJson().ensureSuccess().getJSONObject("data")
 		val attrs = data.getJSONObject("attributes")
+		val titlesObj = attrs.optJSONObject("titles")
 		return ScrobblerMangaInfo(
 			id = data.getAsLong("id"),
-			name = attrs.getString("canonicalTitle"),
+			name = selectTitle(attrs, titlesObj, titlesObj?.valuesToStringList().orEmpty()),
 			cover = attrs.getJSONObject("posterImage").getString("medium"),
 			url = "$BASE_WEB_URL/manga/${attrs.getString("slug")}",
 			descriptionHtml = attrs.getString("description").replace("\\n", "<br>"),
+			totalChapters = attrs.optInt("chapterCount"),
 		)
 	}
 
-	override suspend fun createRate(mangaId: Long, scrobblerMangaId: Long) {
+	override suspend fun createRate(mangaId: Long, scrobblerMangaId: Long): Boolean {
 		findExistingRate(scrobblerMangaId)?.let {
 			saveRate(it, mangaId)
-			return
+			return true
 		}
 		val user = cachedUser ?: loadUser()
 		val payload = JSONObject()
@@ -161,6 +187,15 @@ class KitsuRepository(
 			.post(payload.toKitsuRequestBody())
 		val response = okHttp.newCall(request.build()).await().parseJson().ensureSuccess().getJSONObject("data")
 		saveRate(response, mangaId)
+		return false
+	}
+
+	override suspend fun refreshRate(entity: ScrobblingEntity): ScrobblingEntity {
+		val request = Request.Builder()
+			.get()
+			.url("$BASE_WEB_URL/api/edge/library-entries/${entity.id}?include=manga")
+		val response = okHttp.newCall(request.build()).await().parseJson().ensureSuccess().getJSONObject("data")
+		return saveRate(response, entity.mangaId)
 	}
 
 	override suspend fun updateRate(rateId: Int, mangaId: Long, chapter: Int) {
@@ -179,7 +214,14 @@ class KitsuRepository(
 		saveRate(response, mangaId)
 	}
 
-	override suspend fun updateRate(rateId: Int, mangaId: Long, rating: Float, status: String?, comment: String?) {
+	override suspend fun updateRate(
+		rateId: Int,
+		mangaId: Long,
+		rating: Float,
+		status: String?,
+		comment: String?,
+		setStartDate: Boolean,
+	) {
 		val payload = JSONObject()
 		payload.putJO("data") {
 			put("type", "libraryEntries")
@@ -188,6 +230,9 @@ class KitsuRepository(
 				put("status", status)
 				put("ratingTwenty", (rating * 20).toInt().coerceIn(2, 20))
 				put("notes", comment)
+				if (setStartDate) {
+					put("startedAt", KITSU_DATE_FORMAT.format(Instant.now()))
+				}
 			}
 		}
 		val request = Request.Builder()
@@ -195,6 +240,38 @@ class KitsuRepository(
 			.patch(payload.toKitsuRequestBody())
 		val response = okHttp.newCall(request.build()).await().parseJson().ensureSuccess().getJSONObject("data")
 		saveRate(response, mangaId)
+	}
+
+	private fun selectTitle(attrs: JSONObject, titlesObj: JSONObject?, titles: List<String>): String {
+		val canonical = attrs.getStringOrNull("canonicalTitle")
+		val english = titlesObj?.getStringOrNull("en")
+			?: titlesObj?.getStringOrNull("en_us")
+		val romaji = titlesObj?.getStringOrNull("en_jp")
+			?: titlesObj?.getStringOrNull("en_kr")
+			?: titlesObj?.getStringOrNull("en_cn")
+			?: titlesObj?.firstValueMatching { it.startsWith("en_") }
+		val native = titlesObj?.getStringOrNull("ja_jp")
+			?: titlesObj?.getStringOrNull("ko_kr")
+			?: titlesObj?.getStringOrNull("zh_cn")
+			?: titlesObj?.getStringOrNull("zh_tw")
+			?: titlesObj?.firstValueMatching { it != "en" && !it.startsWith("en_") }
+		return settings.trackerTitleLanguage.select(
+			english = english,
+			romaji = romaji,
+			native = native,
+			default = canonical,
+			fallback = canonical ?: titles.firstOrNull().orEmpty(),
+		)
+	}
+
+	private inline fun JSONObject.firstValueMatching(predicate: (String) -> Boolean): String? {
+		for (key in keys()) {
+			if (predicate(key)) {
+				val value = getStringOrNull(key)
+				if (!value.isNullOrBlank()) return value
+			}
+		}
+		return null
 	}
 
 	private fun JSONObject.valuesToStringList(): List<String> {
@@ -220,7 +297,7 @@ class KitsuRepository(
 		return data.optJSONObject(0)
 	}
 
-	private suspend fun saveRate(json: JSONObject, mangaId: Long) {
+	private suspend fun saveRate(json: JSONObject, mangaId: Long): ScrobblingEntity {
 		val attrs = json.getJSONObject("attributes")
 		val manga = json.getJSONObject("relationships").getJSONObject("manga").getJSONObject("data")
 		val entity = ScrobblingEntity(
@@ -234,6 +311,7 @@ class KitsuRepository(
 			rating = (attrs.getFloatOrDefault("ratingTwenty", 0f) / 20f).coerceIn(0f, 1f),
 		)
 		db.getScrobblingDao().upsert(entity)
+		return entity
 	}
 
 	private fun JSONObject.ensureSuccess(): JSONObject {
@@ -243,7 +321,7 @@ class KitsuRepository(
 		throw IOException("$title: $detail")
 	}
 
-	private fun JSONObject.getAsLong(name: String): Long = when (val rawValue = opt(name)) {
+	private fun JSONObject.getAsLong(name: String): Long = when (val rawValue: Any? = opt(name)) {
 		is Long -> rawValue
 		is Number -> rawValue.toLong()
 		is String -> rawValue.toLong()

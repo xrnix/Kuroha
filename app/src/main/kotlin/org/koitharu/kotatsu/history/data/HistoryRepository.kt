@@ -127,6 +127,30 @@ class HistoryRepository @Inject constructor(
 		}
 	}
 
+	suspend fun advanceFromTracking(
+		manga: Manga,
+		chapters: List<org.koitharu.kotatsu.parsers.model.MangaChapter>,
+		targetIndex: Int,
+	): Boolean {
+		if (shouldSkip(manga) || targetIndex !in chapters.indices) {
+			return false
+		}
+		val existing = db.getHistoryDao().find(manga.id)
+		val currentIndex = existing?.let { h -> chapters.indexOfFirst { it.id == h.chapterId } } ?: -1
+		if (currentIndex >= targetIndex) {
+			return false
+		}
+		addOrUpdate(
+			manga = manga,
+			chapterId = chapters[targetIndex].id,
+			page = 0,
+			scroll = 0,
+			percent = (targetIndex + 1) / chapters.size.toFloat(),
+			force = true,
+		)
+		return true
+	}
+
 	suspend fun addOrUpdate(manga: Manga, chapterId: Long, page: Int, scroll: Int, percent: Float, force: Boolean) {
 		if (!force && shouldSkip(manga)) {
 			HistoryWriteLog.skipped(manga)

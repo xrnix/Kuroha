@@ -3,10 +3,14 @@ package org.koitharu.kotatsu.settings.compose
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,11 +40,15 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.koitharu.kotatsu.core.ui.ThemeSwitchCoverActivity
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 
@@ -129,15 +138,37 @@ internal fun PreviewTile(
 		label = "tileBorderColor",
 	)
 	val tileShape = RoundedCornerShape(24.dp)
+	val interactionSource = remember { MutableInteractionSource() }
+	val pressed by interactionSource.collectIsPressedAsState()
+	val pressScale by animateFloatAsState(
+		targetValue = if (pressed) 0.96f else 1f,
+		animationSpec = motion.fastSpatialSpec(),
+		label = "tilePressScale",
+	)
+	val centerHolder = remember { arrayOf(Offset.Unspecified) }
 	Column(
 		modifier = modifier
+			.onGloballyPositioned { coords ->
+				centerHolder[0] = coords.boundsInWindow().center
+			}
 			.alpha(if (enabled) 1f else 0.38f)
+			.graphicsLayer {
+				scaleX = pressScale
+				scaleY = pressScale
+			}
+			.clip(RoundedCornerShape(16.dp))
 			.clickable(
-				interactionSource = null,
-				indication = null,
+				interactionSource = interactionSource,
+				indication = LocalIndication.current,
 				enabled = enabled,
 				role = Role.RadioButton,
-				onClick = onClick,
+				onClick = {
+					val c = centerHolder[0]
+					if (c != Offset.Unspecified) {
+						ThemeSwitchCoverActivity.recordRevealOrigin(c.x, c.y)
+					}
+					onClick()
+				},
 			),
 		horizontalAlignment = Alignment.CenterHorizontally,
 	) {

@@ -35,6 +35,7 @@ import org.koitharu.kotatsu.core.util.ext.toUriOrNull
 import org.koitharu.kotatsu.explore.data.SourcesSortOrder
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.parsers.model.SortOrder
+import org.koitharu.kotatsu.scrobbling.common.domain.model.TrackerTitleLanguage
 import org.koitharu.kotatsu.parsers.util.find
 import org.koitharu.kotatsu.parsers.util.mapNotNullToSet
 import org.koitharu.kotatsu.parsers.util.mapToSet
@@ -1039,6 +1040,12 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_EXTENSION_UPDATE_NOTIFICATIONS, true)
 		set(value) = prefs.edit { putBoolean(KEY_EXTENSION_UPDATE_NOTIFICATIONS, value) }
 
+	val isScrobblingProgressSyncEnabled: Boolean
+		get() = prefs.getBoolean(KEY_SCROBBLING_PROGRESS_SYNC, true)
+
+	val trackerTitleLanguage: TrackerTitleLanguage
+		get() = prefs.getEnumValue(KEY_TRACKER_TITLE_LANGUAGE, TrackerTitleLanguage.ENGLISH)
+
 	var lastExtensionUpdateNotificationTime: Long
 		get() = prefs.getLong(KEY_LAST_EXTENSION_UPDATE_NOTIFICATION_TIME, 0L)
 		set(value) = prefs.edit { putLong(KEY_LAST_EXTENSION_UPDATE_NOTIFICATION_TIME, value) }
@@ -1196,6 +1203,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_CHAPTER_JUMP_DIALOG = "chapter_jump_dialog"
 		const val KEY_CHECK_DUPLICATES = "check_duplicates"
 		const val KEY_SCROBBLING_PROGRESS_SYNC = "scrobbler_progress_sync"
+		const val KEY_TRACKER_TITLE_LANGUAGE = "tracker_title_language"
 		const val KEY_EYE_REMINDER = "eye_reminder"
 		const val KEY_EYE_REMINDER_INTERVAL = "eye_reminder_interval"
 		const val EYE_REMINDER_DEFAULT_INTERVAL = 1200

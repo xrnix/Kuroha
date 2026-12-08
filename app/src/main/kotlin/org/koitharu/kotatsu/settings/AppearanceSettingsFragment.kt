@@ -110,10 +110,8 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 	private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
 		when (key) {
 			AppSettings.KEY_THEME -> {
-				// Let the picked tile's outline move first, so the switch starts from the new selection.
-				view?.postDelayed({
-					activity?.let { ThemeSwitchCoverActivity.switchNightMode(it, settings.theme) }
-				}, 300)
+				// Expanding circular reveal from the tapped theme tile.
+				activity?.let { ThemeSwitchCoverActivity.switchNightMode(it, settings.theme) }
 			}
 			AppSettings.KEY_APP_ICON,
 			AppSettings.KEY_APP_ICON_STYLE -> {
@@ -231,7 +229,7 @@ private fun AppearanceScreen(
 
 	// Same names as the display options sheet on the lists themselves.
 	val listModeEntries = remember {
-		listOf(R.string.compact, R.string.details, R.string.grid).map(ctx::getString)
+		listOf(R.string.compact, R.string.details, R.string.grid, R.string.cover_only).map(ctx::getString)
 	}
 	val listModeValues = remember { ListMode.entries.names().toList() }
 	val badgeEntries = remember { ctx.resources.getStringArray(R.array.list_badges).toList() }

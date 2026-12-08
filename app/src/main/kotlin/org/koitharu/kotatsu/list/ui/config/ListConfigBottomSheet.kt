@@ -117,7 +117,7 @@ class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 
 			// Cover options only mean something in the two cover-based modes; in the list modes they
 			// stay where they are, greyed out, so the sheet keeps its height.
-			val isGridMode = mode == ListMode.GRID
+			val isGridMode = mode == ListMode.GRID || mode == ListMode.COVER_ONLY
 			SettingsGroup(title = stringResource(R.string.grid)) {
 				item { pos ->
 					// Bigger covers to the right: the rightmost stop is one per row.
@@ -182,6 +182,7 @@ class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			ListMode.LIST to R.string.compact,
 			ListMode.DETAILED_LIST to R.string.details,
 			ListMode.GRID to R.string.grid,
+			ListMode.COVER_ONLY to R.string.cover_only,
 		)
 	}
 }

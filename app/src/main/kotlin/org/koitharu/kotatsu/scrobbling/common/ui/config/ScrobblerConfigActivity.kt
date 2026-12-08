@@ -1,17 +1,20 @@
 package org.koitharu.kotatsu.scrobbling.common.ui.config
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.viewModels
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import org.koitharu.kotatsu.core.exceptions.resolve.SnackbarErrorObserver
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.ui.BaseActivity
+import org.koitharu.kotatsu.core.ui.dialog.showConfirmDialog
 import org.koitharu.kotatsu.core.ui.list.OnListItemClickListener
 import org.koitharu.kotatsu.core.util.ext.consumeAllSystemBarsInsets
 import org.koitharu.kotatsu.core.util.ext.observe
@@ -20,6 +23,7 @@ import org.koitharu.kotatsu.core.util.ext.showOrHide
 import org.koitharu.kotatsu.core.util.ext.systemBarsInsets
 import org.koitharu.kotatsu.databinding.ActivityScrobblerConfigBinding
 import org.koitharu.kotatsu.list.ui.adapter.TypedListSpacingDecoration
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerService
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerUser
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingInfo
 import org.koitharu.kotatsu.scrobbling.common.ui.config.adapter.ScrobblingMangaAdapter
@@ -33,12 +37,18 @@ class ScrobblerConfigActivity : BaseActivity<ActivityScrobblerConfigBinding>(),
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// The Comick filter can only match the whole scheme, so stray links of that scheme land here too
+		if (intent.action == Intent.ACTION_VIEW && intent.data?.let(::serviceOf) == null) {
+			finish()
+			return
+		}
 		setContentView(ActivityScrobblerConfigBinding.inflate(layoutInflater))
 		setTitle(viewModel.titleResId)
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
 
 		val listAdapter = ScrobblingMangaAdapter(this)
 		with(viewBinding.recyclerView) {
+			roundTopCorners(resources.getDimension(R.dimen.list_selector_corner))
 			adapter = listAdapter
 			setHasFixedSize(true)
 			val decoration = TypedListSpacingDecoration(context, false)
@@ -73,7 +83,7 @@ class ScrobblerConfigActivity : BaseActivity<ActivityScrobblerConfigBinding>(),
 		)
 		viewBinding.recyclerView.setPadding(
 			barsInsets.left + basePadding,
-			barsInsets.top + basePadding,
+			basePadding,
 			barsInsets.right + basePadding,
 			barsInsets.bottom + basePadding,
 		)
@@ -110,17 +120,18 @@ class ScrobblerConfigActivity : BaseActivity<ActivityScrobblerConfigBinding>(),
 	}
 
 	private fun onLoadingStateChanged(isLoading: Boolean) {
-		viewBinding.progressBar.showOrHide(isLoading)
+		viewBinding.progressBar.isVisible = isLoading
 	}
 
 	private fun showUserDialog() {
-		MaterialAlertDialogBuilder(this)
-			.setTitle(title)
-			.setMessage(getString(R.string.logged_in_as, viewModel.user.value?.nickname))
-			.setNegativeButton(R.string.close, null)
-			.setPositiveButton(R.string.logout) { _, _ ->
-				viewModel.logout()
-			}.show()
+		showConfirmDialog(
+			context = this,
+			icon = R.drawable.ic_account_circle,
+			title = title.toString(),
+			message = getString(R.string.logged_in_as, viewModel.user.value?.nickname),
+			confirmLabel = getString(R.string.logout),
+			onConfirm = viewModel::logout,
+		)
 	}
 
 	companion object {
@@ -129,5 +140,17 @@ class ScrobblerConfigActivity : BaseActivity<ActivityScrobblerConfigBinding>(),
 		const val HOST_MAL_AUTH = "mal-auth"
 		const val HOST_KITSU_AUTH = "kitsu-auth"
 		const val HOST_MANGABAKA_AUTH = "mangabaka-auth"
+		const val HOST_COMICK_AUTH = "comick-auth"
+
+		/** The service an auth redirect belongs to; Comick's redirect has no host, its name is the path. */
+		fun serviceOf(uri: Uri): ScrobblerService? = when (uri.host ?: uri.path?.removePrefix("/")) {
+			HOST_SHIKIMORI_AUTH -> ScrobblerService.SHIKIMORI
+			HOST_ANILIST_AUTH -> ScrobblerService.ANILIST
+			HOST_MAL_AUTH -> ScrobblerService.MAL
+			HOST_KITSU_AUTH -> ScrobblerService.KITSU
+			HOST_MANGABAKA_AUTH -> ScrobblerService.MANGABAKA
+			HOST_COMICK_AUTH -> ScrobblerService.COMICK
+			else -> null
+		}
 	}
 }

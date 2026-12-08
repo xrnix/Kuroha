@@ -15,6 +15,7 @@
 
 	<item
 		android:id="@+id/action_downloaded"
+		android:icon="@drawable/ic_storage"
 		android:checkable="true"
 		android:orderInCategory="18"
 		android:title="@string/on_device"
@@ -22,6 +23,7 @@
 
 	<item
 		android:id="@+id/action_reversed"
+		android:icon="@drawable/ic_revert"
 		android:checkable="true"
 		android:orderInCategory="20"
 		android:title="@string/reverse"
@@ -29,6 +31,7 @@
 
 	<item
 		android:id="@+id/action_grid_view"
+		android:icon="@drawable/ic_grid"
 		android:checkable="true"
 		android:orderInCategory="30"
 		android:title="@string/chapters_grid_view"

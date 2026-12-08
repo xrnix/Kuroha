@@ -1,13 +1,18 @@
 package org.koitharu.kotatsu.scrobbling.common.ui.selector
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.appcompat.graphics.drawable.DrawableWrapperCompat
 import androidx.appcompat.widget.SearchView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.viewModels
 import androidx.recyclerview.widget.AsyncListDiffer
@@ -20,8 +25,10 @@ import org.koitharu.kotatsu.core.exceptions.resolve.ExceptionResolver
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.ui.list.OnListItemClickListener
 import org.koitharu.kotatsu.core.ui.list.PaginationScrollListener
+import org.koitharu.kotatsu.core.ui.sheet.AdaptiveSheetBehavior.Companion.STATE_EXPANDED
+import org.koitharu.kotatsu.core.ui.sheet.AdaptiveSheetCallback
 import org.koitharu.kotatsu.core.ui.sheet.BaseAdaptiveSheet
-import org.koitharu.kotatsu.core.ui.util.CollapseActionViewCallback
+import org.koitharu.kotatsu.core.ui.util.PredictiveBackCallback
 import org.koitharu.kotatsu.core.util.RecyclerViewScrollCallback
 import org.koitharu.kotatsu.core.util.ext.consume
 import org.koitharu.kotatsu.core.util.ext.firstVisibleItemPosition
@@ -37,6 +44,8 @@ import org.koitharu.kotatsu.list.ui.adapter.TypedListSpacingDecoration
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingFooter
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerManga
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerMangaType
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblerService
 import org.koitharu.kotatsu.scrobbling.common.ui.selector.adapter.ScrobblerMangaSelectionDecoration
 import org.koitharu.kotatsu.scrobbling.common.ui.selector.adapter.ScrobblerSelectorAdapter
 
@@ -46,15 +55,23 @@ class ScrobblingSelectorSheet :
 	OnListItemClickListener<ScrobblerManga>,
 	PaginationScrollListener.Callback,
 	View.OnClickListener,
-	MenuItem.OnActionExpandListener,
 	SearchView.OnQueryTextListener,
 	TabLayout.OnTabSelectedListener,
 	ListStateHolderListener,
+	AdaptiveSheetCallback,
 	AsyncListDiffer.ListListener<ListModel> {
 
-	private var collapsibleActionViewCallback: CollapseActionViewCallback? = null
 	private var paginationScrollListener: PaginationScrollListener? = null
 	private val viewModel by viewModels<ScrobblingSelectorViewModel>()
+
+	private val searchBackCallback = object : PredictiveBackCallback(false) {
+		override val backPreviewTarget: View?
+			get() = view
+
+		override fun onBackConfirmed() {
+			collapseSearch()
+		}
+	}
 
 	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): SheetScrobblingSelectorBinding {
 		return SheetScrobblingSelectorBinding.inflate(inflater, container, false)
@@ -63,6 +80,7 @@ class ScrobblingSelectorSheet :
 	override fun onViewBindingCreated(binding: SheetScrobblingSelectorBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		disableFitToContents()
+		addSheetCallback(this, viewLifecycleOwner)
 		val listAdapter = ScrobblerSelectorAdapter(this, this)
 		listAdapter.addListListener(this)
 		val decoration = ScrobblerMangaSelectionDecoration(binding.root.context)
@@ -77,8 +95,18 @@ class ScrobblingSelectorSheet :
 			)
 		}
 		binding.buttonDone.setOnClickListener(this)
-		initOptionsMenu()
+		setupSearch(binding)
+		onBackPressedDispatcher.addCallback(viewLifecycleOwner, searchBackCallback)
 		initTabs()
+		initTypeTabs()
+		if (viewModel.isBulkPick) {
+			// Link your library works on one tracker: what is being linked, and where, takes the tabs' place
+			binding.textViewBulkTitle.text = viewModel.manga.title
+			viewModel.availableScrobblers.firstOrNull()?.let {
+				binding.imageViewTracker.setImageResource(it.scrobblerService.iconResId)
+			}
+		}
+		setSearchExpanded(false)
 
 		viewModel.content.observe(viewLifecycleOwner, listAdapter)
 		viewModel.selectedItemId.observe(viewLifecycleOwner) {
@@ -94,9 +122,10 @@ class ScrobblingSelectorSheet :
 			if (isLoading) {
 				binding.buttonDone.setProgressIcon()
 			} else {
-				binding.buttonDone.setIconResource(R.drawable.ic_check)
+				binding.buttonDone.icon = null
 			}
 			binding.tabs.setTabsEnabled(!isLoading)
+			binding.tabsType.setTabsEnabled(!isLoading)
 		}
 		viewModel.selectedScrobblerIndex.observe(viewLifecycleOwner) { index ->
 			val tab = binding.tabs.getTabAt(index)
@@ -108,7 +137,6 @@ class ScrobblingSelectorSheet :
 
 	override fun onDestroyView() {
 		super.onDestroyView()
-		collapsibleActionViewCallback = null
 		paginationScrollListener = null
 	}
 
@@ -165,26 +193,12 @@ class ScrobblingSelectorSheet :
 		viewModel.loadNextPage()
 	}
 
-	override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-		setExpanded(isExpanded = true, isLocked = true)
-		collapsibleActionViewCallback?.onMenuItemActionExpand(item)
-		return true
-	}
-
-	override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
-		val searchView = (item.actionView as? SearchView) ?: return false
-		searchView.setQuery("", false)
-		searchView.post { setExpanded(isExpanded = false, isLocked = false) }
-		collapsibleActionViewCallback?.onMenuItemActionCollapse(item)
-		return true
-	}
-
 	override fun onQueryTextSubmit(query: String?): Boolean {
 		if (query == null || query.length < 3) {
 			return false
 		}
 		viewModel.search(query)
-		requireViewBinding().toolbar.menu.findItem(R.id.action_search)?.collapseActionView()
+		collapseSearch()
 		return true
 	}
 
@@ -204,8 +218,58 @@ class ScrobblingSelectorSheet :
 	}
 
 	private fun openSearch() {
-		val menuItem = requireViewBinding().toolbar.menu.findItem(R.id.action_search) ?: return
-		menuItem.expandActionView()
+		viewBinding?.searchView?.isIconified = false
+	}
+
+	private fun setupSearch(binding: SheetScrobblingSelectorBinding) {
+		with(binding.searchView) {
+			setIconifiedByDefault(true)
+			setOnQueryTextListener(this@ScrobblingSelectorSheet)
+			queryHint = getString(R.string.search)
+			setOnSearchClickListener {
+				setSearchExpanded(true)
+				setExpanded(isExpanded = true, isLocked = true)
+				searchBackCallback.isEnabled = true
+			}
+			setOnCloseListener {
+				setSearchExpanded(false)
+				setExpanded(isExpanded = false, isLocked = false)
+				searchBackCallback.isEnabled = false
+				false
+			}
+		}
+	}
+
+	// Collapsed: a search icon at the end of the bar next to the tabs and the done button. Expanded:
+	// the field takes the whole bar (tabs and done step aside).
+	private fun setSearchExpanded(expanded: Boolean) {
+		val binding = viewBinding ?: return
+		binding.tabs.isVisible = !expanded && !viewModel.isBulkPick
+		binding.layoutBulkTitle.isVisible = !expanded && viewModel.isBulkPick
+		binding.buttonDone.isVisible = !expanded
+		binding.searchView.updateLayoutParams<LinearLayout.LayoutParams> {
+			width = if (expanded) 0 else LinearLayout.LayoutParams.WRAP_CONTENT
+			weight = if (expanded) 1f else 0f
+		}
+	}
+
+	override fun onStateChanged(sheet: View, newState: Int) {
+		// Snap the handle to its final state for programmatic moves, where no slide is dispatched.
+		viewBinding?.headerBar?.setDragHandleCollapseProgress(if (newState == STATE_EXPANDED) 1f else 0f)
+	}
+
+	override fun onSlide(sheet: View, slideOffset: Float) {
+		// Melt the drag handle away over the top of the drag, so reaching full screen is one upward
+		// motion instead of a rise followed by a band of empty space where the handle used to be.
+		viewBinding?.headerBar?.setDragHandleCollapseFromSlide(slideOffset)
+	}
+
+	private fun collapseSearch() {
+		val searchView = viewBinding?.searchView ?: return
+		searchView.setQuery("", false)
+		if (!searchView.isIconified) {
+			searchView.isIconified = true
+		}
 	}
 
 	private fun onError(e: Throwable) {
@@ -215,35 +279,57 @@ class ScrobblingSelectorSheet :
 		}
 	}
 
-	private fun initOptionsMenu() {
-		requireViewBinding().toolbar.inflateMenu(R.menu.opt_shiki_selector)
-		val searchMenuItem = requireViewBinding().toolbar.menu.findItem(R.id.action_search)
-		searchMenuItem.setOnActionExpandListener(this)
-		val searchView = searchMenuItem.actionView as SearchView
-		searchView.setOnQueryTextListener(this)
-		searchView.setIconifiedByDefault(false)
-		searchView.queryHint = searchMenuItem.title
-		collapsibleActionViewCallback = CollapseActionViewCallback(searchMenuItem).also {
-			onBackPressedDispatcher.addCallback(it)
-		}
-	}
-
 	private fun initTabs() {
 		val entries = viewModel.availableScrobblers
 		val tabs = requireViewBinding().tabs
 		val selectedId = arguments?.getInt(AppRouter.KEY_ID, -1) ?: -1
 		tabs.removeAllTabs()
 		tabs.clearOnTabSelectedListeners()
-		tabs.addOnTabSelectedListener(this)
 		for (entry in entries) {
 			val tab = tabs.newTab()
 			tab.tag = entry.scrobblerService
-			tab.setIcon(entry.scrobblerService.iconResId)
+			val iconRes = entry.scrobblerService.iconResId
+			if (entry.scrobblerService.isBitmapIcon) {
+				// TabLayout tints an icon as soon as it is set and again on every selection change,
+				// flattening a colour logo; hand it an untouched copy that ignores tinting.
+				val icon = ContextCompat.getDrawable(tabs.context, iconRes)?.mutate()
+				tab.icon = icon?.let {
+					object : DrawableWrapperCompat(it) {
+						override fun setTintList(tint: ColorStateList?) = Unit
+					}
+				}
+			} else {
+				tab.setIcon(iconRes)
+			}
 			tab.setText(entry.scrobblerService.titleResId)
 			tabs.addTab(tab)
 			if (entry.scrobblerService.id == selectedId) {
 				tab.select()
 			}
 		}
+		// Listen only after the initial pick: re-selecting the auto-selected first tab counted as a
+		// reselect tap, which expands the sheet to full screen right as it opens.
+		viewModel.setScrobblerIndex(tabs.selectedTabPosition)
+		tabs.addOnTabSelectedListener(this)
+	}
+
+	private fun initTypeTabs() {
+		val tabs = requireViewBinding().tabsType
+		tabs.removeAllTabs()
+		tabs.clearOnTabSelectedListeners()
+		for (type in ScrobblerMangaType.entries) {
+			tabs.addTab(tabs.newTab().setText(type.titleResId))
+		}
+		// select before listening so restoring the initial tab does not kick off a redundant reload
+		tabs.getTabAt(viewModel.selectedTypeIndex.value)?.select()
+		tabs.addOnTabSelectedListener(
+			object : TabLayout.OnTabSelectedListener {
+				override fun onTabSelected(tab: TabLayout.Tab) = viewModel.setTypeIndex(tab.position)
+
+				override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
+
+				override fun onTabReselected(tab: TabLayout.Tab?) = Unit
+			},
+		)
 	}
 }

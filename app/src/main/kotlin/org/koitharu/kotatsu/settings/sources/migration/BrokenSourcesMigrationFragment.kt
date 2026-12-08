@@ -696,7 +696,7 @@ private fun MigrationProgressBanner(progress: AutoFixService.Progress) {
 }
 
 @Composable
-private fun SourceSectionHeader(
+internal fun SourceSectionHeader(
 	title: String,
 	isChecked: Boolean? = null,
 	onToggle: (() -> Unit)? = null,
@@ -845,7 +845,7 @@ private fun SourceCheckboxRow(
 }
 
 @Composable
-private fun SourceDivider() {
+internal fun SourceDivider() {
 	HorizontalDivider(
 		modifier = Modifier.padding(start = 68.dp, end = 16.dp),
 		thickness = 1.dp,

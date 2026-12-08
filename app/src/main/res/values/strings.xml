@@ -11,6 +11,7 @@
     <string name="list">Liste</string>
     <string name="detailed_list">Detailed list</string>
     <string name="grid">Grid</string>
+    <string name="cover_only">Cover only</string>
     <string name="list_mode">List mode</string>
     <string name="settings">Settings</string>
     <string name="remote_sources">Manga sources</string>
@@ -1288,7 +1289,6 @@ Optional — skip it and you appear as anon.</string>
 	<string name="bar_blur">Blur behind bars</string>
 	<string name="bar_blur_summary">Blur the content behind the status bar and the navigation bar</string>
 	<string name="favorite">Favorite</string>
-	<string name="cover_only">Cover only</string>
 	<string name="title_over_cover">Show title over cover</string>
 	<string name="title_tap_to_read">Tap title to read</string>
 	<string name="title_tap_to_read_summary">In favorites and history, tapping a manga\'s name opens the reader directly</string>
@@ -2013,4 +2013,68 @@ Optional — skip it and you appear as anon.</string>
 	<string name="syncyomi_api_key">API key</string>
 	<string name="syncyomi_configure">Configure SyncYomi</string>
 	<string name="syncyomi_disconnect">Disconnect SyncYomi</string>
+
+    <string name="also_remove_from_tracker">Also remove it from your %s list</string>
+    <string name="bulk_track">Link your library</string>
+    <string name="bulk_track_all_linked">Everything is linked</string>
+    <string name="bulk_track_continue_link">Continue linking</string>
+    <string name="bulk_track_continue_scan">Continue scanning</string>
+    <string name="bulk_track_duplicate">Already used by %s</string>
+    <string name="bulk_track_error">Couldn\'t search, tap to try again</string>
+    <string name="bulk_track_info">Pick a tracker and the categories to link, then scan. The scan only searches the tracker, so nothing changes on your list yet. Titles with the exact same name are ticked for you; everything else waits in Needs you, where you can tap a title to pick the right entry. When you\'re happy, link the ticked titles. Both steps keep going in the background, at the pace the tracker allows. You can link another tracker afterwards</string>
+    <string name="bulk_track_information">How it works</string>
+    <string name="bulk_track_link_done">Library linking finished</string>
+    <string name="bulk_track_link_failed">Couldn\'t link, it\'ll be retried</string>
+    <string name="bulk_track_linked_state">Linked</string>
+    <string name="bulk_track_linking">Linking your library</string>
+    <string name="bulk_track_linking_progress">Linking %1$d of %2$d</string>
+    <string name="bulk_track_no_trackers">Sign in to a tracker in the tracking settings first</string>
+    <string name="bulk_track_not_found">No match found, tap to search</string>
+    <string name="bulk_track_nothing_matched">No matches yet</string>
+    <string name="bulk_track_nothing_needs_you">Nothing needs you</string>
+    <string name="bulk_track_paused">Paused</string>
+    <string name="bulk_track_ready">Tick what looks right, then link</string>
+    <string name="bulk_track_reset">Start over</string>
+    <string name="bulk_track_reset_message">This stops the current run and starts over from the beginning. Anything already linked will stay linked.</string>
+    <string name="bulk_track_reset_title">Cancel setup?</string>
+    <string name="bulk_track_scan">Scan library</string>
+    <string name="bulk_track_scan_done">Library scan finished</string>
+    <string name="bulk_track_scanning">Scanning your library</string>
+    <string name="bulk_track_scanning_progress">Scanning %1$d of %2$d</string>
+    <string name="bulk_track_tab_matched">Matched</string>
+    <string name="bulk_track_tab_needs_you">Needs you</string>
+    <string name="tracker_title_language_default">Tracker default</string>
+    <string name="tracker_title_language_english">English</string>
+    <string name="tracker_title_language_native">Native</string>
+    <string name="tracker_title_language_romaji">Romanized</string>
+    <string name="unlink">Unlink</string>
+    <string name="unlink_tracker_title">Unlink from %s?</string>
+    <plurals name="bulk_track_link_button">
+        <item quantity="one">Link %d title</item>
+        <item quantity="other">Link %d titles</item>
+    </plurals>
+    <plurals name="bulk_track_linked">
+        <item quantity="one">%d linked</item>
+        <item quantity="other">%d linked</item>
+    </plurals>
+    <plurals name="bulk_track_matched">
+        <item quantity="one">%d matched</item>
+        <item quantity="other">%d matched</item>
+    </plurals>
+    <plurals name="bulk_track_needs_you">
+        <item quantity="one">%d needs you</item>
+        <item quantity="other">%d need you</item>
+    </plurals>
+    <plurals name="bulk_track_titles">
+        <item quantity="one">%d title</item>
+        <item quantity="other">%d titles</item>
+    </plurals>
+    <plurals name="bulk_track_to_link">
+        <item quantity="one">%d title to link</item>
+        <item quantity="other">%d titles to link</item>
+    </plurals>
+    <string name="main_screen_sections_hint">Reorder or remove sections, or tap Add to include more tabs in the navigation bar.</string>
+    <string name="tracker_title_language">Title language</string>
+    <string name="bulk_track_summary">Link all your titles to your trackers in one go</string>
+    <string name="feed_settings">Feed settings</string>
 </resources>

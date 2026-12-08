@@ -59,6 +59,16 @@ class FeedMenuProvider(
 			true
 		}
 
+		R.id.action_tracker_settings -> {
+			context.startActivity(org.koitharu.kotatsu.core.nav.AppRouter.trackerSettingsIntent(context))
+			true
+		}
+
+		R.id.action_tracker_debug -> {
+			context.startActivity(android.content.Intent(context, org.koitharu.kotatsu.tracker.ui.debug.TrackerDebugActivity::class.java))
+			true
+		}
+
 		else -> false
 	}
 }

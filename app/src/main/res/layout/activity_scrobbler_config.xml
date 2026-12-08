@@ -12,7 +12,7 @@
 		android:layout_height="wrap_content"
 		android:fitsSystemWindows="false">
 
-		<com.google.android.material.appbar.CollapsingToolbarLayout
+		<org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout
 			android:id="@+id/collapsingToolbarLayout"
 			style="?attr/collapsingToolbarLayoutMediumStyle"
 			android:layout_width="match_parent"
@@ -45,27 +45,25 @@
 
 			</com.google.android.material.appbar.MaterialToolbar>
 
-		</com.google.android.material.appbar.CollapsingToolbarLayout>
+		</org.koitharu.kotatsu.core.ui.widgets.FitTitleCollapsingToolbarLayout>
 
 	</com.google.android.material.appbar.AppBarLayout>
 
-	<androidx.recyclerview.widget.RecyclerView
+	<org.koitharu.kotatsu.core.ui.list.fastscroll.FastScrollRecyclerView
 		android:id="@+id/recyclerView"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
 		android:clipToPadding="false"
 		android:orientation="vertical"
 		android:padding="@dimen/list_spacing_normal"
-		android:scrollbars="vertical"
 		app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
 		app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior"
 		tools:listitem="@layout/item_scrobbling_manga" />
 
-	<com.google.android.material.progressindicator.CircularProgressIndicator
+	<com.google.android.material.loadingindicator.LoadingIndicator
 		android:id="@+id/progressBar"
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"
-		android:indeterminate="true"
 		android:visibility="gone"
 		app:layout_anchor="@id/recyclerView"
 		app:layout_anchorGravity="center"

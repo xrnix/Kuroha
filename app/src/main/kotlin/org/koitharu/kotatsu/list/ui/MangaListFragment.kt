@@ -39,6 +39,7 @@ import org.koitharu.kotatsu.core.util.ext.consumeAll
 import org.koitharu.kotatsu.core.util.ext.findAppCompatDelegate
 import org.koitharu.kotatsu.core.util.ext.observe
 import org.koitharu.kotatsu.core.util.ext.observeEvent
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import org.koitharu.kotatsu.core.util.ext.viewLifecycleScope
 import org.koitharu.kotatsu.databinding.FragmentListBinding
 import org.koitharu.kotatsu.list.domain.ListFilterOption
@@ -254,6 +255,14 @@ abstract class MangaListFragment :
 	private fun onListModeChanged(mode: ListMode) {
 		spanSizeLookup.invalidateCache()
 		with(requireViewBinding().recyclerView) {
+			if (mode == ListMode.GRID || mode == ListMode.COVER_ONLY) {
+				roundTopCorners(
+					radius = resources.getDimension(R.dimen.cover_corner_large),
+					extraInset = resources.getDimensionPixelOffset(R.dimen.grid_spacing_outer),
+				)
+			} else {
+				roundTopCorners(radius = 0f)
+			}
 			val currentLm = layoutManager
 			when (mode) {
 				ListMode.LIST,
@@ -264,6 +273,7 @@ abstract class MangaListFragment :
 					}
 				}
 
+				ListMode.COVER_ONLY,
 				ListMode.GRID -> {
 					if (currentLm !is FitHeightGridLayoutManager) {
 						removeOnLayoutChangeListener(spanResolver)
