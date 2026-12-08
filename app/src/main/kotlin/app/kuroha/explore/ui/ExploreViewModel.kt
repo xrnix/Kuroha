@@ -4,19 +4,21 @@ import androidx.collection.LongSet
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import app.kuroha.R
 import app.kuroha.core.model.MangaSourceInfo
-import app.kuroha.core.model.isNsfw
+import app.kuroha.core.model.isNovelSource
 import app.kuroha.core.os.AppShortcutManager
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.observeAsFlow
@@ -25,49 +27,54 @@ import app.kuroha.core.ui.BaseViewModel
 import app.kuroha.core.ui.util.ReversibleAction
 import app.kuroha.core.util.ext.MutableEventFlow
 import app.kuroha.core.util.ext.call
-import app.kuroha.core.util.ext.combine
-import app.kuroha.discover.data.DiscoverDismissals
+import app.kuroha.explore.data.ExtensionLayout
 import app.kuroha.explore.data.MangaSourcesRepository
-import app.kuroha.explore.data.SourcePreset
-import app.kuroha.explore.data.SourcePresetsRepository
-import app.kuroha.explore.domain.ExploreRepository
-import app.kuroha.explore.ui.model.ExploreButtons
+import app.kuroha.explore.data.SourceLanguage
 import app.kuroha.explore.ui.model.MangaSourceItem
-import app.kuroha.explore.ui.model.RecommendationsItem
-import app.kuroha.list.ui.model.EmptyHint
-import app.kuroha.list.ui.model.ListHeader
+import app.kuroha.explore.ui.model.ExploreSources
+import app.kuroha.list.ui.model.EmptyState
 import app.kuroha.list.ui.model.ListModel
 import app.kuroha.list.ui.model.LoadingState
 import app.kuroha.list.ui.model.MangaCompactListModel
+import app.kuroha.list.ui.model.TipModel
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaSource
-import app.kuroha.sourcescore.domain.SourceRanker
-import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import app.kuroha.settings.sources.catalog.ExtensionStoreManager
 import app.kuroha.suggestions.domain.SuggestionRepository
 import javax.inject.Inject
+import app.kuroha.mihon.model.MihonMangaSource
 
 @HiltViewModel
 class ExploreViewModel @Inject constructor(
 	private val settings: AppSettings,
 	private val suggestionRepository: SuggestionRepository,
-	private val exploreRepository: ExploreRepository,
 	private val sourcesRepository: MangaSourcesRepository,
-	private val presetsRepository: SourcePresetsRepository,
 	private val shortcutManager: AppShortcutManager,
-	private val sourceRanker: SourceRanker,
-	private val dismissals: DiscoverDismissals,
+	private val extensionStoreManager: ExtensionStoreManager,
 ) : BaseViewModel() {
 
-	val isGrid = settings.observeAsStateFlow(
-		key = AppSettings.KEY_SOURCES_GRID,
+	val layout = settings.observeAsStateFlow(
+		key = AppSettings.KEY_SOURCES_LAYOUT,
 		scope = viewModelScope + Dispatchers.IO,
-		valueProducer = { isSourcesGridMode },
+		valueProducer = { sourcesLayout },
 	)
 
-	val isAllSourcesEnabled = settings.observeAsStateFlow(
+	val gridColumns = settings.observeAsStateFlow(
+		key = AppSettings.KEY_SOURCES_GRID_COLUMNS,
 		scope = viewModelScope + Dispatchers.IO,
-		key = AppSettings.KEY_SOURCES_ENABLED_ALL,
-		valueProducer = { isAllSourcesEnabled },
+		valueProducer = { sourcesGridColumns },
+	)
+
+	val novelTabFirst = settings.observeAsStateFlow(
+		key = AppSettings.KEY_EXPLORE_NOVEL_TAB_FIRST,
+		scope = viewModelScope + Dispatchers.IO,
+		valueProducer = { isNovelTabFirst },
+	)
+
+	val singleKind = settings.observeAsStateFlow(
+		key = AppSettings.KEY_EXPLORE_SINGLE_KIND,
+		scope = viewModelScope + Dispatchers.IO,
+		valueProducer = { isExploreSingleKind },
 	)
 
 	private val isSuggestionsEnabled = settings.observeAsFlow(
@@ -75,37 +82,54 @@ class ExploreViewModel @Inject constructor(
 		valueProducer = { isSuggestionsEnabled },
 	)
 
-	private val activePresetFlow: StateFlow<SourcePreset?> = settings.observeAsFlow(
-		key = AppSettings.KEY_ACTIVE_SOURCE_PRESET,
-		valueProducer = { activeSourcePresetId },
-	).flatMapLatest { id ->
-		if (id == 0L) flowOf(null) else presetsRepository.observe(id)
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
-
-	val onOpenManga = MutableEventFlow<Manga>()
 	val onActionDone = MutableEventFlow<ReversibleAction>()
 	val onShowSuggestionsTip = MutableEventFlow<Unit>()
-	private val isRandomLoading = MutableStateFlow(false)
 
-	val presets: StateFlow<List<SourcePreset>> = presetsRepository.observeAll()
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
+	val hasExtensionUpdates: StateFlow<Boolean> = extensionStoreManager.hasUpdates
+		.stateIn(viewModelScope + Dispatchers.IO, SharingStarted.Eagerly, false)
 
-	val activePresetId: Long
-		get() = settings.activeSourcePresetId
-
-	fun setActivePreset(presetId: Long) {
-		settings.activeSourcePresetId = presetId
-	}
-
-	val content: StateFlow<List<ListModel>> = isLoading.flatMapLatest { loading ->
-		if (loading) {
-			flowOf(getLoadingStateList())
-		} else {
-			createContentFlow()
+	/**
+	 * The suggestions carousel: `null` hides it, an empty list shows the skeleton (still loading, so
+	 * the extensions don't jump down once it arrives), anything else is the carousel.
+	 */
+	val suggestions: StateFlow<List<MangaCompactListModel>?> = getSuggestionFlow().map { recommendation ->
+		when {
+			recommendation == null -> emptyList()
+			recommendation.isEmpty() -> null
+			else -> recommendation.toRecommendationList()
 		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), getLoadingStateList())
+	}.withErrorHandling()
+		.stateIn(
+			viewModelScope + Dispatchers.Default,
+			SharingStarted.Eagerly,
+			if (settings.isSuggestionsEnabled) emptyList() else null,
+		)
+
+	/** Which of the two Explore tabs sits on the left (and is therefore the one that opens first). */
+	var isNovelTabFirst: Boolean
+		get() = settings.isNovelTabFirst
+		set(value) {
+			settings.isNovelTabFirst = value
+		}
+
+	var isSingleKind: Boolean
+		get() = settings.isExploreSingleKind
+		set(value) {
+			settings.isExploreSingleKind = value
+		}
+
+	val sources: StateFlow<ExploreSources> = createSourcesFlow()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, loadingSources)
 
 	init {
+		launchJob(Dispatchers.IO) {
+			extensionStoreManager.initialize()
+		}
+		launchJob(Dispatchers.Default) {
+			// Ensure extensions are loaded so the source list is populated.
+			// This is a no-op if extensions are already loading or ready.
+			sourcesRepository.ensureMihonSourcesLoaded()
+		}
 		launchJob(Dispatchers.Default) {
 			if (!settings.isSuggestionsEnabled && settings.isTipEnabled(TIP_SUGGESTIONS)) {
 				onShowSuggestionsTip.call(Unit)
@@ -113,36 +137,17 @@ class ExploreViewModel @Inject constructor(
 		}
 	}
 
-	fun openRandom() {
-		if (isRandomLoading.value) {
-			return
-		}
-		launchJob(Dispatchers.Default) {
-			isRandomLoading.value = true
-			try {
-				val manga = exploreRepository.findRandomManga(tagsLimit = 8)
-				onOpenManga.call(manga)
-			} finally {
-				isRandomLoading.value = false
-			}
-		}
+	/** Cycles Explore's extension layout between Chips -> Grid -> List right from the header. */
+	fun cycleLayout() {
+		val entries = ExtensionLayout.entries
+		settings.sourcesLayout = entries[(entries.indexOf(settings.sourcesLayout) + 1) % entries.size]
 	}
 
-	fun disableSources(sources: Collection<MangaSource>) {
-		launchJob(Dispatchers.Default) {
-			val preset = activePresetFlow.value
-			if (preset != null) {
-				val namesToRemove = sources.mapTo(HashSet(sources.size)) { it.name }
-				val updated = preset.sources - namesToRemove
-				presetsRepository.updatePresetSources(preset.id, updated)
-				val message = if (sources.size == 1) R.string.source_disabled else R.string.sources_disabled
-				onActionDone.call(ReversibleAction(message, null))
-			} else {
-				val rollback = sourcesRepository.setSourcesEnabled(sources, isEnabled = false)
-				val message = if (sources.size == 1) R.string.source_disabled else R.string.sources_disabled
-				onActionDone.call(ReversibleAction(message, rollback))
-			}
-		}
+	/** Languages offered by the installed sources, for the Explore language filter. */
+	fun sourceLanguages(): List<SourceLanguage> = sourcesRepository.getSourceLanguages()
+
+	fun setHiddenLanguages(codes: Set<String>) {
+		sourcesRepository.setHiddenLanguages(codes)
 	}
 
 	fun requestPinShortcut(source: MangaSource) {
@@ -163,110 +168,133 @@ class ExploreViewModel @Inject constructor(
 		}
 	}
 
+	fun hideSources(sources: Collection<MangaSource>) {
+		launchJob(Dispatchers.Default) {
+			val handle = sourcesRepository.setSourcesHidden(sources, hidden = true)
+			val message = if (sources.size == 1) R.string.extension_hidden else R.string.extensions_hidden
+			onActionDone.call(ReversibleAction(message, handle))
+		}
+	}
+
+	fun hideSuggestion(manga: Manga) {
+		launchJob(Dispatchers.Default) {
+			val handle = suggestionRepository.hide(manga)
+			onActionDone.call(ReversibleAction(R.string.suggestion_hidden, handle))
+		}
+	}
+
 	fun respondSuggestionTip(isAccepted: Boolean) {
 		settings.isSuggestionsEnabled = isAccepted
 		settings.closeTip(TIP_SUGGESTIONS)
 	}
 
+	/** Permanently dismisses the multi-language note at the bottom of Explore. */
+	fun dismissLanguageTip() {
+		settings.closeTip(TIP_LANGUAGES)
+	}
+
 	fun sourcesSnapshot(ids: LongSet): List<MangaSourceInfo> {
-		return content.value.mapNotNull {
+		val content = sources.value
+		return (content.manga + content.novel).mapNotNull {
 			(it as? MangaSourceItem)?.takeIf { x -> x.id in ids }?.source
 		}
 	}
 
-	private fun observeSourcesForDisplay(): Flow<List<MangaSourceInfo>> =
-		activePresetFlow.flatMapLatest { preset: SourcePreset? ->
-			if (preset != null) {
-				// Same ordering rules as the enabled list, and re-sorted when scores download.
-				combine(
-					sourcesRepository.observeSourcesSortOrder(),
-					sourcesRepository.observeScoreUpdates(),
-				) { order, _ ->
-					sourcesRepository.sortForDisplay(getPresetSources(preset), order)
-				}
-			} else {
-				sourcesRepository.observeEnabledSources()
-			}
-		}
-
-	private fun getPresetSources(preset: SourcePreset): List<MangaSourceInfo> {
-		if (preset.sources.isEmpty()) return emptyList()
-		val skipNsfw = settings.isNsfwContentDisabled
-		val allSources = sourcesRepository.allMangaSources + sourcesRepository.getMihonSources()
-		return allSources
-			.filter { it.name in preset.sources && (!skipNsfw || !it.isNsfw()) }
-			.map { MangaSourceInfo(it, isEnabled = true, isPinned = false) }
-	}
-
-	private fun createContentFlow() = combine(
-		observeSourcesForDisplay(),
-		isGrid,
-		isRandomLoading,
-		isAllSourcesEnabled,
-		activePresetFlow,
-	) { sources, grid, randomLoading, allSourcesEnabled, activePreset ->
-		buildList(sources, grid, randomLoading, allSourcesEnabled, activePreset)
+	@Suppress("UNCHECKED_CAST")
+	private fun createSourcesFlow() = kotlinx.coroutines.flow.combine(
+		sourcesRepository.observeEnabledSources(),
+		sourcesRepository.observeMihonLoadingState(),
+		sourcesRepository.observeHasMultiLanguageSources(),
+		settings.observeAsFlow(AppSettings.KEY_TIPS_CLOSED) { isTipEnabled(TIP_LANGUAGES) },
+		extensionStoreManager.packagesWithUpdates,
+	) { args ->
+		val allSources = args[0] as List<MangaSourceInfo>
+		val isExtensionsLoading = args[1] as Boolean
+		val hasMultiLanguageSources = args[2] as Boolean
+		val isLanguageTipEnabled = args[3] as Boolean
+		val packagesWithUpdates = args[4] as Set<String>
+		ExploreSources(
+			manga = buildSourcesPage(
+				allSources, isExtensionsLoading, hasMultiLanguageSources, isLanguageTipEnabled, packagesWithUpdates, false,
+			),
+			novel = buildSourcesPage(
+				allSources, isExtensionsLoading, hasMultiLanguageSources, isLanguageTipEnabled, packagesWithUpdates, true,
+			),
+		)
 	}.withErrorHandling()
 
-	private suspend fun buildList(
+	private fun buildSourcesPage(
 		sources: List<MangaSourceInfo>,
-		isGrid: Boolean,
-		randomLoading: Boolean,
-		allSourcesEnabled: Boolean,
-		activePreset: SourcePreset?,
+		isExtensionsLoading: Boolean,
+		hasMultiLanguageSources: Boolean,
+		isLanguageTipEnabled: Boolean,
+		packagesWithUpdates: Set<String>,
+		isNovelShown: Boolean,
 	): List<ListModel> {
 		val result = ArrayList<ListModel>(sources.size + 2)
-		result += ExploreButtons(randomLoading, activePreset?.title)
-		if (sources.isNotEmpty()) {
-			result += ListHeader(
-				textRes = R.string.remote_sources,
-				buttonTextRes = R.string.sources,
-				secondaryButtonTextRes = R.string.extensions,
-			)
-			// Markers come from the community score, ranked within this user's language. A failure
-			// here just means no markers - it must never cost the source list itself.
-			val trending = runCatchingCancellable {
-				sourceRanker.trendingSources(sources.map { it.mangaSource })
-			}.getOrDefault(emptySet())
-			sources.mapTo(result) { MangaSourceItem(it, isGrid, it.name in trending) }
-		} else {
-			result += EmptyHint(
+		val shown = sources.filter { it.isNovelSource == isNovelShown }
+		when {
+			shown.isNotEmpty() -> shown.mapTo(result) {
+				val pkgName = (it.mangaSource as? MihonMangaSource)?.pkgName
+				MangaSourceItem(it, hasUpdate = pkgName != null && pkgName in packagesWithUpdates)
+			}
+			// Novels can also come from extension APKs now, so the spinner belongs on both tabs —
+			// otherwise the novels tab claims nothing is installed while the scan is still running.
+			isExtensionsLoading -> result += LoadingState
+			else -> result += EmptyState(
 				icon = R.drawable.ic_empty_common,
-				textPrimary = R.string.no_manga_sources,
-				textSecondary = R.string.no_manga_sources_text,
-				actionStringRes = R.string.sources,
-				secondaryActionStringRes = R.string.extensions,
+				textPrimary = if (isNovelShown) {
+					R.string.no_novel_extension_installed
+				} else {
+					R.string.no_external_source_installed
+				},
+				textSecondary = R.string.manage_manga_extensions_from_settings_icon,
+				actionStringRes = NO_ACTION_STRING_RES,
+			)
+		}
+		// Footer note: only relevant when a multi-language source is installed and not dismissed.
+		if (shown.isNotEmpty() && hasMultiLanguageSources && isLanguageTipEnabled) {
+			result += TipModel(
+				key = TIP_LANGUAGES,
+				title = R.string.multi_language_sources,
+				text = R.string.explore_language_note,
+				icon = R.drawable.ic_language,
+				primaryButtonText = NO_ACTION_STRING_RES,
+				secondaryButtonText = NO_ACTION_STRING_RES,
+				isClosable = true,
 			)
 		}
 		return result
 	}
 
-	private fun getLoadingStateList() = listOf(
-		ExploreButtons(isRandomLoading.value),
-		LoadingState(),
-	)
-
-	private fun getSuggestionFlow() = combine(
-		isSuggestionsEnabled.mapLatest { isEnabled ->
-			if (isEnabled) {
-				runCatchingCancellable {
-					// More than shown: some of them may have been passed on since they were stored
-					suggestionRepository.getRandomList(SUGGESTIONS_COUNT * 2)
-				}.getOrDefault(emptyList())
+	private fun getSuggestionFlow(): Flow<List<Manga>?> = combine(
+		isSuggestionsEnabled,
+		settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter },
+		settings.observeAsFlow(AppSettings.KEY_MIXED_SOURCE_NAMES) { mixedSourceNames },
+		::Triple,
+	).flatMapLatest { (isEnabled, contentFilter, mixedSources) ->
+		if (isEnabled) {
+			val skipNsfw = contentFilter < app.kuroha.core.model.ContentWarning.NSFW
+			val excludedSources = if (contentFilter == app.kuroha.core.model.ContentWarning.SAFE) {
+				mixedSources
 			} else {
-				emptyList()
+				emptySet()
 			}
-		},
-		dismissals.observe(),
-	) { list, dismissed ->
-		list.filterNot { dismissed.matches(it) }.take(SUGGESTIONS_COUNT)
+			// Observe the suggestions reactively so the carousel refreshes in place when suggestions
+			// are regenerated (e.g. from the Suggestions screen) instead of staying stale until restart.
+			suggestionRepository.observeRandomList(SUGGESTIONS_COUNT, skipNsfw, excludedSources)
+				.catch { emit(emptyList()) }
+				.onStart<List<Manga>?> { emit(null) }
+		} else {
+			flowOf(emptyList())
+		}
 	}
 
 	private fun List<Manga>.toRecommendationList() = map { manga ->
 		MangaCompactListModel(
 			manga = manga,
 			override = null,
-			subtitle = manga.tags.joinToString { it.title },
+			subtitle = manga.authors.joinToString(", "),
 			counter = 0,
 		)
 	}
@@ -274,6 +302,10 @@ class ExploreViewModel @Inject constructor(
 	companion object {
 
 		private const val TIP_SUGGESTIONS = "suggestions"
+		private const val TIP_LANGUAGES = "languages_note"
 		const val SUGGESTIONS_COUNT = 12
+		private const val NO_ACTION_STRING_RES = 0
+
+		private val loadingSources = ExploreSources(listOf(LoadingState), listOf(LoadingState))
 	}
 }

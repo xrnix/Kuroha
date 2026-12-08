@@ -1,6 +1,8 @@
 package app.kuroha.stats.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.MapColumn
 import androidx.room.Query
 import androidx.room.RawQuery
@@ -12,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import app.kuroha.core.db.entity.MangaEntity
-import kotlin.collections.forEach
 
 @Dao
 abstract class StatsDao {
@@ -23,23 +24,14 @@ abstract class StatsDao {
 	@Query("SELECT IFNULL(SUM(pages),0) FROM stats WHERE manga_id = :mangaId")
 	abstract suspend fun getReadPagesCount(mangaId: Long): Int
 
-	@Query("SELECT IFNULL(SUM(duration)/SUM(pages), 0) FROM stats WHERE manga_id = :mangaId")
-	abstract suspend fun getAverageTimePerPage(mangaId: Long): Long
+	@Query("SELECT IFNULL(SUM(duration), 0) FROM stats WHERE chapters > 0")
+	abstract suspend fun getTotalReadDurationWithChapters(): Long
 
-	@Query("SELECT IFNULL(SUM(duration)/SUM(pages), 0) FROM stats")
-	abstract suspend fun getAverageTimePerPage(): Long
+	@Query("SELECT IFNULL(SUM(chapters), 0) FROM stats")
+	abstract suspend fun getTotalReadChapters(): Int
 
-	/** How much of each manga has actually gone past the reader's eyes, for everything they have read. */
-	@Query("SELECT manga_id AS mangaId, SUM(pages) AS pages FROM stats GROUP BY manga_id")
-	abstract suspend fun findPagesPerManga(): List<MangaPagesRead>
-
-	/**
-	 * Hands everything read of one manga to another: for a manga moved to another source, which is the same
-	 * reading under a new id. The other has to be in the history already, as these rows hang on it. A session
-	 * the other already has from the very same moment stays as it is.
-	 */
-	@Query("UPDATE OR IGNORE stats SET manga_id = :toMangaId WHERE manga_id = :fromMangaId")
-	abstract suspend fun moveAll(fromMangaId: Long, toMangaId: Long)
+	@Query("SELECT started_at, duration FROM stats WHERE started_at + duration >= :fromDate ORDER BY started_at")
+	abstract suspend fun getDurationEntriesIntersecting(fromDate: Long): List<DurationEntry>
 
 	@Query("DELETE FROM stats")
 	abstract suspend fun clear()
@@ -51,15 +43,26 @@ abstract class StatsDao {
 	abstract suspend fun upsert(entity: StatsEntity)
 
 	suspend fun getDurationStats(fromDate: Long, favouriteCategories: Set<Long>): Map<MangaEntity, Long> {
-		val where = statsWhereClause(fromDate, favouriteCategories)
+		val where = whereClause(fromDate, favouriteCategories)
+		// INNER JOIN: a stats row whose manga was purged would otherwise group under a NULL manga_id
+		// and hand Room an all-null MangaEntity.
 		val query = SimpleSQLiteQuery(
 			"SELECT manga.*, SUM(duration) AS d FROM stats JOIN manga ON manga.manga_id = stats.manga_id WHERE $where GROUP BY manga.manga_id ORDER BY d DESC",
 		)
 		return getDurationStatsImpl(query)
 	}
 
+	@RawQuery
+	protected abstract suspend fun getDurationStatsImpl(
+		query: SupportSQLiteQuery
+	): Map<@MapColumn("manga") MangaEntity, @MapColumn("d") Long>
+
+	/**
+	 * Raw reading sessions for a period, filtered exactly like [getDurationStats] so the summary
+	 * numbers, the activity chart and the per-title breakdown always describe the same data set.
+	 */
 	suspend fun getSessions(fromDate: Long, favouriteCategories: Set<Long>): List<StatsEntity> {
-		val where = statsWhereClause(fromDate, favouriteCategories)
+		val where = whereClause(fromDate, favouriteCategories)
 		return getSessionsImpl(
 			SimpleSQLiteQuery(
 				"SELECT stats.* FROM stats JOIN manga ON manga.manga_id = stats.manga_id WHERE $where ORDER BY started_at",
@@ -70,7 +73,8 @@ abstract class StatsDao {
 	@RawQuery
 	protected abstract suspend fun getSessionsImpl(query: SupportSQLiteQuery): List<StatsEntity>
 
-	private fun statsWhereClause(fromDate: Long, favouriteCategories: Set<Long>): String {
+	/** Shared by both statistics queries so their totals can never describe different rows. */
+	private fun whereClause(fromDate: Long, favouriteCategories: Set<Long>): String {
 		val conditions = ArrayList<String>(3)
 		conditions.add("(SELECT deleted_at FROM history WHERE history.manga_id = stats.manga_id) = 0")
 		conditions.add("stats.started_at >= $fromDate")
@@ -81,47 +85,48 @@ abstract class StatsDao {
 		return conditions.joinToString(separator = " AND ")
 	}
 
-	suspend fun getDurationStats(
-		fromDate: Long,
-		isNsfw: Boolean?,
-		favouriteCategories: Set<Long>
-	): Map<MangaEntity, Long> {
-		val conditions = ArrayList<String>()
-		conditions.add("(SELECT deleted_at FROM history WHERE history.manga_id = stats.manga_id) = 0")
-		conditions.add("stats.started_at >= $fromDate")
-		if (favouriteCategories.isNotEmpty()) {
-			val ids = favouriteCategories.joinToString(",")
-			conditions.add("stats.manga_id IN (SELECT manga_id FROM favourites WHERE category_id IN ($ids))")
-		}
-		if (isNsfw != null) {
-			val flag = if (isNsfw) 1 else 0
-			conditions.add("manga.nsfw = $flag")
-		}
-		val where = conditions.joinToString(separator = " AND ")
-		val query = SimpleSQLiteQuery(
-			"SELECT manga.*, SUM(duration) AS d FROM stats LEFT JOIN manga ON manga.manga_id = stats.manga_id WHERE $where GROUP BY manga.manga_id ORDER BY d DESC",
-		)
-		return getDurationStatsImpl(query)
-	}
+	protected class StatsDumpRow(
+		@ColumnInfo(name = "rowid") val rowId: Long,
+		@Embedded val stats: StatsEntity,
+	)
 
-	@RawQuery
-	protected abstract suspend fun getDurationStatsImpl(
-		query: SupportSQLiteQuery
-	): Map<@MapColumn("manga") MangaEntity, @MapColumn("d") Long>
+	// Stats need their history row; a backup carries no cleared history, so its stats could never be restored
+	@Query("SELECT rowid, stats.* FROM stats WHERE manga_id IN (SELECT manga_id FROM history WHERE deleted_at = 0) AND rowid > :lastRowId ORDER BY rowid ASC LIMIT :limit")
+	protected abstract suspend fun findDumpAfter(lastRowId: Long, limit: Int): List<StatsDumpRow>
 
-	@Query("SELECT * FROM stats ORDER BY started_at LIMIT :limit OFFSET :offset")
-	protected abstract suspend fun findAll(offset: Int, limit: Int): List<StatsEntity>
 	fun dumpEnabled(): Flow<StatsEntity> = flow {
-		val window = 10
-		var offset = 0
+		val window = DUMP_PAGE_SIZE
+		var lastRowId = 0L
 		while (currentCoroutineContext().isActive) {
-			val list = findAll(offset, window)
+			val list = findDumpAfter(lastRowId, window)
 			if (list.isEmpty()) {
 				break
 			}
-			offset += window
-			list.forEach { emit(it) }
+			for (row in list) {
+				emit(row.stats)
+			}
+			if (list.size < window) {
+				break
+			}
+			lastRowId = list.last().rowId
 		}
+	}
+
+
+	@Query("SELECT IFNULL(SUM(duration)/SUM(pages), 0) FROM stats WHERE manga_id = :mangaId")
+	abstract suspend fun getAverageTimePerPage(mangaId: Long): Long
+
+	@Query("SELECT IFNULL(SUM(duration)/SUM(pages), 0) FROM stats")
+	abstract suspend fun getAverageTimePerPage(): Long
+
+	@Query("SELECT manga_id AS mangaId, SUM(pages) AS pages FROM stats GROUP BY manga_id")
+	abstract suspend fun findPagesPerManga(): List<MangaPagesRead>
+
+	@Query("UPDATE OR IGNORE stats SET manga_id = :toMangaId WHERE manga_id = :fromMangaId")
+	abstract suspend fun moveAll(fromMangaId: Long, toMangaId: Long)
+
+	private companion object {
+		const val DUMP_PAGE_SIZE = 200
 	}
 }
 

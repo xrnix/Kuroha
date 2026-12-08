@@ -113,6 +113,7 @@ class ReaderViewModel @Inject constructor(
     deleteLocalMangaUseCase: DeleteLocalMangaUseCase,
     downloadScheduler: DownloadWorker.Scheduler,
     readerSettingsProducerFactory: ReaderSettings.Producer.Factory,
+    mangaRepositoryFactory: app.kuroha.core.parser.MangaRepository.Factory,
 ) : ChaptersPagesViewModel(
     settings = settings,
     interactor = interactor,
@@ -121,6 +122,8 @@ class ReaderViewModel @Inject constructor(
     downloadScheduler = downloadScheduler,
     deleteLocalMangaUseCase = deleteLocalMangaUseCase,
     localStorageChanges = localStorageChanges,
+    mangaDataRepository = dataRepository,
+    mangaRepositoryFactory = mangaRepositoryFactory,
 ) {
     private val intent = MangaIntent(savedStateHandle)
 
@@ -254,7 +257,7 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun reload() {
+    override fun reload() {
         loadingJob?.cancel()
         loadImpl()
     }
@@ -713,7 +716,7 @@ class ReaderViewModel @Inject constructor(
         // chapter — is indistinguishable from a finished chapter. Once the user has
         // read anything after the detection, their exact saved position must win;
         // otherwise every reopen silently advances one more chapter.
-        val detectedAt = trackingRepository.getLastUpdateTime(manga.id)
+        val detectedAt = trackingRepository.getLastLogTime(manga.id)
         if (detectedAt <= 0L || history.updatedAt.toEpochMilli() >= detectedAt) {
             return null
         }

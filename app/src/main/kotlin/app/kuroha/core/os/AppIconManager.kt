@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.edit
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,13 +19,11 @@ import app.kuroha.core.util.ext.processLifecycleScope
 import javax.inject.Inject
 
 /**
- * Launcher icon choices, all following the app's light / dark / OLED look (Mono only has light and dark),
- * except Static: the dark default icon that never switches, for launchers that glitch on icon swaps.
+ * Launcher icon choices. Static is the dark default icon that never switches (and is the default for
+ * all users, avoiding launcher closes on theme changes); Blue ([DEFAULT]), Themed, and Mono follow
+ * the app's light / dark / OLED look (Mono has light and dark).
  */
-enum class AppIcon { DEFAULT, THEMED, MONO, STATIC }
-
-/** Base artwork style for the launcher icon. */
-enum class AppIconStyle { CALLIGRAPHIC, CHISELED }
+enum class AppIcon { STATIC, DEFAULT, THEMED, MONO }
 
 /**
  * Each icon is an `org.koitharu.kotatsu.icon.*` activity-alias of MainActivity in the manifest, and
@@ -34,6 +33,8 @@ enum class AppIconStyle { CALLIGRAPHIC, CHISELED }
 object AppIconManager {
 
 	private const val PREFIX = "org.koitharu.kotatsu.icon."
+	private const val PREFS_NAME = "app_icon_state"
+	private const val KEY_APPLIED_ALIAS = "applied_alias"
 
 	/** Index into a light / dark / OLED triple. */
 	private const val LIGHT = 0
@@ -44,41 +45,40 @@ object AppIconManager {
 	private var appliedAlias: String? = null
 
 	/** Themed icons per scheme, as light / dark / OLED. */
-	private val THEMED: Map<ColorScheme, IntArray> = mapOf(
+	private val THEMED = mapOf(
 		ColorScheme.DEFAULT to intArrayOf(R.mipmap.ic_launcher_default_light, R.mipmap.ic_launcher_default_dark, R.mipmap.ic_launcher_default_oled),
 		ColorScheme.EXPRESSIVE to intArrayOf(R.mipmap.ic_launcher_expressive_light, R.mipmap.ic_launcher_expressive_dark, R.mipmap.ic_launcher_expressive_oled),
 		ColorScheme.MIKU to intArrayOf(R.mipmap.ic_launcher_miku_light, R.mipmap.ic_launcher_miku_dark, R.mipmap.ic_launcher_miku_oled),
 		ColorScheme.RENA to intArrayOf(R.mipmap.ic_launcher_rena_light, R.mipmap.ic_launcher_rena_dark, R.mipmap.ic_launcher_rena_oled),
 		ColorScheme.FROG to intArrayOf(R.mipmap.ic_launcher_frog_light, R.mipmap.ic_launcher_frog_dark, R.mipmap.ic_launcher_frog_oled),
+		ColorScheme.BLUEBERRY to intArrayOf(R.mipmap.ic_launcher_blueberry_light, R.mipmap.ic_launcher_blueberry_dark, R.mipmap.ic_launcher_blueberry_oled),
 		ColorScheme.SAKURA to intArrayOf(R.mipmap.ic_launcher_sakura_light, R.mipmap.ic_launcher_sakura_dark, R.mipmap.ic_launcher_sakura_oled),
+		ColorScheme.MAMIMI to intArrayOf(R.mipmap.ic_launcher_mamimi_light, R.mipmap.ic_launcher_mamimi_dark, R.mipmap.ic_launcher_mamimi_oled),
 		ColorScheme.KANADE to intArrayOf(R.mipmap.ic_launcher_kanade_light, R.mipmap.ic_launcher_kanade_dark, R.mipmap.ic_launcher_kanade_oled),
 		ColorScheme.ITSUKA to intArrayOf(R.mipmap.ic_launcher_itsuka_light, R.mipmap.ic_launcher_itsuka_dark, R.mipmap.ic_launcher_itsuka_oled),
-		ColorScheme.KUROHA to intArrayOf(R.mipmap.ic_launcher_kuroha_light, R.mipmap.ic_launcher_kuroha_dark, R.mipmap.ic_launcher_kuroha_oled),
-		ColorScheme.SKY to intArrayOf(R.mipmap.ic_launcher_blueberry_light, R.mipmap.ic_launcher_blueberry_dark, R.mipmap.ic_launcher_blueberry_oled),
-		ColorScheme.LIME to intArrayOf(R.mipmap.ic_launcher_frog_light, R.mipmap.ic_launcher_frog_dark, R.mipmap.ic_launcher_frog_oled),
-		ColorScheme.SHANA to intArrayOf(R.mipmap.ic_launcher_rena_light, R.mipmap.ic_launcher_rena_dark, R.mipmap.ic_launcher_rena_oled),
-	)
-
-	/** Chiseled themed icons per scheme, as light / dark / OLED. */
-	private val CHISELED_THEMED: Map<ColorScheme, IntArray> = mapOf(
-		ColorScheme.DEFAULT to intArrayOf(R.mipmap.ic_launcher_chiseled_default_light, R.mipmap.ic_launcher_chiseled_default_dark, R.mipmap.ic_launcher_chiseled_default_oled),
-		ColorScheme.EXPRESSIVE to intArrayOf(R.mipmap.ic_launcher_chiseled_expressive_light, R.mipmap.ic_launcher_chiseled_expressive_dark, R.mipmap.ic_launcher_chiseled_expressive_oled),
-		ColorScheme.MIKU to intArrayOf(R.mipmap.ic_launcher_chiseled_miku_light, R.mipmap.ic_launcher_chiseled_miku_dark, R.mipmap.ic_launcher_chiseled_miku_oled),
-		ColorScheme.RENA to intArrayOf(R.mipmap.ic_launcher_chiseled_rena_light, R.mipmap.ic_launcher_chiseled_rena_dark, R.mipmap.ic_launcher_chiseled_rena_oled),
-		ColorScheme.FROG to intArrayOf(R.mipmap.ic_launcher_chiseled_frog_light, R.mipmap.ic_launcher_chiseled_frog_dark, R.mipmap.ic_launcher_chiseled_frog_oled),
-		ColorScheme.SAKURA to intArrayOf(R.mipmap.ic_launcher_chiseled_sakura_light, R.mipmap.ic_launcher_chiseled_sakura_dark, R.mipmap.ic_launcher_chiseled_sakura_oled),
-		ColorScheme.KANADE to intArrayOf(R.mipmap.ic_launcher_chiseled_kanade_light, R.mipmap.ic_launcher_chiseled_kanade_dark, R.mipmap.ic_launcher_chiseled_kanade_oled),
-		ColorScheme.ITSUKA to intArrayOf(R.mipmap.ic_launcher_chiseled_itsuka_light, R.mipmap.ic_launcher_chiseled_itsuka_dark, R.mipmap.ic_launcher_chiseled_itsuka_oled),
-		ColorScheme.KUROHA to intArrayOf(R.mipmap.ic_launcher_chiseled_kuroha_light, R.mipmap.ic_launcher_chiseled_kuroha_dark, R.mipmap.ic_launcher_chiseled_kuroha_oled),
-		ColorScheme.SKY to intArrayOf(R.mipmap.ic_launcher_chiseled_blueberry_light, R.mipmap.ic_launcher_chiseled_blueberry_dark, R.mipmap.ic_launcher_chiseled_blueberry_oled),
-		ColorScheme.LIME to intArrayOf(R.mipmap.ic_launcher_chiseled_frog_light, R.mipmap.ic_launcher_chiseled_frog_dark, R.mipmap.ic_launcher_chiseled_frog_oled),
-		ColorScheme.SHANA to intArrayOf(R.mipmap.ic_launcher_chiseled_rena_light, R.mipmap.ic_launcher_chiseled_rena_dark, R.mipmap.ic_launcher_chiseled_rena_oled),
+		ColorScheme.SHANA to intArrayOf(R.mipmap.ic_launcher_shana_light, R.mipmap.ic_launcher_shana_dark, R.mipmap.ic_launcher_shana_oled),
+		ColorScheme.ERZA to intArrayOf(R.mipmap.ic_launcher_erza_light, R.mipmap.ic_launcher_erza_dark, R.mipmap.ic_launcher_erza_oled),
+		ColorScheme.LIME to intArrayOf(R.mipmap.ic_launcher_lime_light, R.mipmap.ic_launcher_lime_dark, R.mipmap.ic_launcher_lime_oled),
+		ColorScheme.AMBER to intArrayOf(R.mipmap.ic_launcher_amber_light, R.mipmap.ic_launcher_amber_dark, R.mipmap.ic_launcher_amber_oled),
+		ColorScheme.SKY to intArrayOf(R.mipmap.ic_launcher_sky_light, R.mipmap.ic_launcher_sky_dark, R.mipmap.ic_launcher_sky_oled),
 	)
 
 	/** Enables the alias the current settings call for and disables all the others. Blocking; call off the main thread. */
-	fun apply(context: Context, settings: AppSettings) {
-		val target = aliasName(settings.appIcon, settings.appIconStyle, settings.colorScheme, mode(settings))
-		if (target == appliedAlias) return
+	@Synchronized
+	fun apply(context: Context, settings: AppSettings, force: Boolean = false) {
+		val target = aliasName(settings.appIcon, settings.colorScheme, mode(settings))
+		if (!force && target == appliedAlias) return
+		val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+		if (force) {
+			appliedAlias = null
+			prefs.edit { remove(KEY_APPLIED_ALIAS) }
+		} else if (target == prefs.getString(KEY_APPLIED_ALIAS, null) && isEnabled(context, target)) {
+			appliedAlias = target
+			return
+		} else {
+			appliedAlias = null
+			prefs.edit { remove(KEY_APPLIED_ALIAS) }
+		}
 		// The new entry goes on before the old one goes off, so the launcher never sees the app without one.
 		val names = listOf(target) + allAliases().filter { it != target }
 		for (name in names) {
@@ -97,11 +97,12 @@ object AppIconManager {
 			}
 		}
 		appliedAlias = target
+		prefs.edit { putString(KEY_APPLIED_ALIAS, target) }
 	}
 
 	/** Whether the launcher entry the settings call for is already the enabled one, so nothing would switch. */
 	fun isApplied(context: Context, settings: AppSettings): Boolean =
-		isEnabled(context, aliasName(settings.appIcon, settings.appIconStyle, settings.colorScheme, mode(settings)))
+		isEnabled(context, aliasName(settings.appIcon, settings.colorScheme, mode(settings)))
 
 	private fun isEnabled(context: Context, name: String): Boolean =
 		when (context.packageManager.getComponentEnabledSetting(ComponentName(context, PREFIX + name))) {
@@ -110,22 +111,14 @@ object AppIconManager {
 			else -> false
 		}
 
-	/** The adaptive icon [icon] gets in [style], [scheme] and the given look, for previews. */
-	fun iconRes(icon: AppIcon, style: AppIconStyle, scheme: ColorScheme, isDark: Boolean, isOled: Boolean): Int {
+	/** The adaptive icon [icon] gets in [scheme] and the given look, for previews. */
+	fun iconRes(icon: AppIcon, scheme: ColorScheme, isDark: Boolean, isOled: Boolean): Int {
 		val mode = mode(isDark, isOled)
-		return when (style) {
-			AppIconStyle.CALLIGRAPHIC -> when (icon) {
-				AppIcon.DEFAULT -> intArrayOf(R.mipmap.ic_launcher_white, R.mipmap.ic_launcher, R.mipmap.ic_launcher_black)[mode]
-				AppIcon.MONO -> if (mode == LIGHT) R.mipmap.ic_launcher_mono_light else R.mipmap.ic_launcher_mono
-				AppIcon.THEMED -> (THEMED[scheme] ?: THEMED.getValue(ColorScheme.DEFAULT))[mode]
-				AppIcon.STATIC -> R.mipmap.ic_launcher
-			}
-			AppIconStyle.CHISELED -> when (icon) {
-				AppIcon.DEFAULT -> intArrayOf(R.mipmap.ic_launcher_chiseled_white, R.mipmap.ic_launcher_chiseled, R.mipmap.ic_launcher_chiseled_black)[mode]
-				AppIcon.MONO -> if (mode == LIGHT) R.mipmap.ic_launcher_chiseled_mono_light else R.mipmap.ic_launcher_chiseled_mono
-				AppIcon.THEMED -> (CHISELED_THEMED[scheme] ?: CHISELED_THEMED.getValue(ColorScheme.DEFAULT))[mode]
-				AppIcon.STATIC -> R.mipmap.ic_launcher_chiseled
-			}
+		return when (icon) {
+			AppIcon.DEFAULT -> intArrayOf(R.mipmap.ic_launcher_white, R.mipmap.ic_launcher, R.mipmap.ic_launcher_black)[mode]
+			AppIcon.MONO -> if (mode == LIGHT) R.mipmap.ic_launcher_mono_light else R.mipmap.ic_launcher_mono
+			AppIcon.THEMED -> THEMED.getValue(scheme)[mode]
+			AppIcon.STATIC -> R.mipmap.ic_launcher
 		}
 	}
 
@@ -146,33 +139,15 @@ object AppIconManager {
 		else -> DARK
 	}
 
-	private val MANIFEST_THEME_ALIASES = listOf(
-		"DEFAULT", "EXPRESSIVE", "MIKU", "RENA", "FROG",
-		"BLUEBERRY", "SAKURA", "MAMIMI", "KANADE", "ITSUKA", "KUROHA",
-	)
-
-	private fun ColorScheme.manifestAliasKey(): String = when (this) {
-		ColorScheme.SKY -> "BLUEBERRY"
-		ColorScheme.LIME -> "FROG"
-		ColorScheme.SHANA -> "RENA"
-		else -> name
+	private fun aliasName(icon: AppIcon, scheme: ColorScheme, mode: Int) = when (icon) {
+		AppIcon.DEFAULT -> arrayOf("DEFAULT_WHITE", "DEFAULT", "DEFAULT_BLACK")[mode]
+		AppIcon.MONO -> if (mode == LIGHT) "MONO_LIGHT" else "MONO"
+		AppIcon.THEMED -> "THEME_${scheme.name}_" + arrayOf("LIGHT", "DARK", "OLED")[mode]
+		AppIcon.STATIC -> "DEFAULT"
 	}
 
-	private fun aliasName(icon: AppIcon, style: AppIconStyle, scheme: ColorScheme, mode: Int): String {
-		val base = when (icon) {
-			AppIcon.DEFAULT -> arrayOf("DEFAULT_WHITE", "DEFAULT", "DEFAULT_BLACK")[mode]
-			AppIcon.MONO -> if (mode == LIGHT) "MONO_LIGHT" else "MONO"
-			AppIcon.THEMED -> "THEME_${scheme.manifestAliasKey()}_" + arrayOf("LIGHT", "DARK", "OLED")[mode]
-			AppIcon.STATIC -> "DEFAULT"
-		}
-		return if (style == AppIconStyle.CHISELED) "CHISELED_$base" else base
-	}
-
-	private fun allAliases(): List<String> {
-		val baseAliases = listOf("DEFAULT", "DEFAULT_WHITE", "DEFAULT_BLACK", "MONO", "MONO_LIGHT") +
-			MANIFEST_THEME_ALIASES.flatMap { key -> listOf("LIGHT", "DARK", "OLED").map { "THEME_${key}_$it" } }
-		return baseAliases + baseAliases.map { "CHISELED_$it" }
-	}
+	private fun allAliases(): List<String> = listOf("DEFAULT", "DEFAULT_WHITE", "DEFAULT_BLACK", "MONO", "MONO_LIGHT") +
+		ColorScheme.entries.flatMap { scheme -> listOf("LIGHT", "DARK", "OLED").map { "THEME_${scheme.name}_$it" } }
 }
 
 /**
@@ -191,7 +166,7 @@ class AppIconRepairReceiver : BroadcastReceiver() {
 		val pending = goAsync()
 		processLifecycleScope.launch(Dispatchers.Default) {
 			try {
-				AppIconManager.apply(context.applicationContext, settings)
+				AppIconManager.apply(context.applicationContext, settings, force = true)
 			} finally {
 				pending.finish()
 			}

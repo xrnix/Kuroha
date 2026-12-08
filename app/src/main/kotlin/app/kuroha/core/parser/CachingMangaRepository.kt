@@ -12,18 +12,18 @@ import kotlinx.coroutines.currentCoroutineContext
 import app.kuroha.BuildConfig
 import app.kuroha.core.cache.MemoryContentCache
 import app.kuroha.core.cache.SafeDeferred
+import app.kuroha.core.logs.breadcrumb
 import app.kuroha.core.util.MultiMutex
 import app.kuroha.core.util.ext.processLifecycleScope
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import kotlin.coroutines.ContinuationInterceptor
 
 abstract class CachingMangaRepository(
 	private val cache: MemoryContentCache,
 ) : MangaRepository, FreshMangaDetailsRepository {
-
-	override suspend fun getFreshDetails(manga: Manga): Manga = getDetails(manga, CachePolicy.WRITE_ONLY)
 
 	private val detailsMutex = MultiMutex<Long>()
 	private val relatedMangaMutex = MultiMutex<Long>()
@@ -31,14 +31,25 @@ abstract class CachingMangaRepository(
 
 	final override suspend fun getDetails(manga: Manga): Manga = getDetails(manga, CachePolicy.ENABLED)
 
-	final override suspend fun getPages(chapter: MangaChapter): List<MangaPage> = pagesMutex.withLock(chapter.id) {
-		cache.getPages(source, chapter.url)?.let { return it }
-		val pages = asyncSafe {
-			getPagesImpl(chapter).distinctById()
+	final override suspend fun getFreshDetails(manga: Manga): Manga = getDetails(manga, CachePolicy.WRITE_ONLY)
+
+	final override suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> = pagesMutex.withLock(chapter.id) {
+		// Same key as Mihon's ChapterCache: chapter "12" of two manga must not share a page list.
+		val key = manga.url + "\n" + chapter.url
+		cache.getPages(source, key)?.let {
+			logPages(manga, chapter, it, "cache hit")
+			return it
 		}
-		cache.putPages(source, chapter.url, pages)
+		val pages = asyncSafe {
+			getPagesImpl(manga, chapter).distinctById()
+		}
+		cache.putPages(source, key, pages)
 		pages
-	}.await()
+	}.await().also { logPages(manga, chapter, it, "fetched") }
+
+	private fun logPages(manga: Manga, chapter: MangaChapter, pages: List<MangaPage>, origin: String) = breadcrumb(TAG) {
+		"getPages ${source.name}: manga=${manga.url} chapter=${chapter.url} -> ${pages.size} pages ($origin)"
+	}
 
 	final override suspend fun getRelated(seed: Manga): List<Manga> = relatedMangaMutex.withLock(seed.id) {
 		cache.getRelatedManga(source, seed.url)?.let { return it }
@@ -62,10 +73,6 @@ abstract class CachingMangaRepository(
 		details
 	}.await()
 
-	suspend fun peekDetails(manga: Manga): Manga? {
-		return cache.getDetails(source, manga.url)
-	}
-
 	fun invalidateCache() {
 		cache.clear(source)
 	}
@@ -74,12 +81,10 @@ abstract class CachingMangaRepository(
 
 	protected abstract suspend fun getRelatedMangaImpl(seed: Manga): List<Manga>
 
-	protected abstract suspend fun getPagesImpl(chapter: MangaChapter): List<MangaPage>
-
-	protected open suspend fun getPagesImpl(manga: Manga, chapter: MangaChapter): List<MangaPage> = getPagesImpl(chapter)
+	protected abstract suspend fun getPagesImpl(manga: Manga, chapter: MangaChapter): List<MangaPage>
 
 	private suspend fun <T> asyncSafe(block: suspend CoroutineScope.() -> T): SafeDeferred<T> {
-		var dispatcher = currentCoroutineContext()[CoroutineDispatcher.Key]
+		var dispatcher = currentCoroutineContext()[ContinuationInterceptor] as? CoroutineDispatcher
 		if (dispatcher == null || dispatcher is MainCoroutineDispatcher) {
 			dispatcher = Dispatchers.Default
 		}
@@ -106,3 +111,5 @@ abstract class CachingMangaRepository(
 		return result
 	}
 }
+
+private const val TAG = "MangaRepository"

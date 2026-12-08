@@ -120,7 +120,6 @@ class LocalListViewModel @Inject constructor(
 
 	override fun toggleFilterOption(option: ListFilterOption) {
 		when (option) {
-			is ListFilterOption.All -> clearFilter()
 			is ListFilterOption.Tag -> {
 				val tag = option.tag
 				val isSelected = tag in filterCoordinator.snapshot().listFilter.tags
@@ -190,7 +189,7 @@ class LocalListViewModel @Inject constructor(
 			return null
 		}
 		val result = ArrayList<ChipsView.ChipModel>(minOf(availableTags.size, maxCount) + 1)
-		result.add(ListFilterOption.All.toChipModel(isChecked = appliedTags.isEmpty()))
+		result.add(ListFilterOption.Downloaded.toChipModel(isChecked = appliedTags.isEmpty()))
 		appliedTags.mapTo(result) { tag ->
 			ListFilterOption.Tag(tag).toChipModel(isChecked = true)
 		}

@@ -54,7 +54,7 @@ class DetailsMenuProvider(
 		activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)?.post {
 			activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)?.applyTonalTopBarStyle()
 		}
-		menu.findItem(R.id.action_shortcut).isVisible = appShortcutManager.isPinShortcutSupported
+		menu.findItem(R.id.action_shortcut).isVisible = appShortcutManager.isPinShortcutSupported()
 		menu.findItem(R.id.action_scrobbling).isVisible = viewModel.isScrobblingAvailable
 		menu.findItem(R.id.action_online).isVisible = viewModel.remoteManga.value != null
 		menu.findItem(R.id.action_stats).isVisible = viewModel.isStatsAvailable.value

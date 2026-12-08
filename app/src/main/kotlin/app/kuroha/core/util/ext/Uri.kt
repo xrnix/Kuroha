@@ -36,3 +36,7 @@ fun File.toUri(fragment: String?): Uri = toUri().run {
 		this
 	}
 }
+
+const val URI_SCHEME_PDF = "pdf"
+
+fun Uri.isPdfUri() = scheme == URI_SCHEME_PDF

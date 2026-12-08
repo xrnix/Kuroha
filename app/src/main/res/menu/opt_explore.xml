@@ -3,12 +3,15 @@
 	xmlns:android="http://schemas.android.com/apk/res/android">
 
 	<item
-		android:id="@+id/action_presets"
-		android:title="@string/source_presets" />
+		android:id="@+id/action_language_filter"
+		android:icon="@drawable/ic_language_filter"
+		android:title="@string/filter_by_language"
+		android:titleCondensed="@string/language" />
 
 	<item
-		android:id="@+id/action_manage"
-		android:title="@string/manage_sources"
-		android:titleCondensed="@string/manage" />
+		android:id="@+id/action_extension_settings"
+		android:icon="@drawable/ic_extension_settings"
+		android:title="@string/extension_settings"
+		android:titleCondensed="@string/settings" />
 
 </menu>

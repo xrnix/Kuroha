@@ -4,14 +4,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import androidx.annotation.ColorRes
 import androidx.annotation.IntDef
+import androidx.collection.MutableScatterSet
+import androidx.collection.ScatterSet
 import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import app.kuroha.R
+import app.kuroha.core.db.MangaDatabase
 import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ListMode
+import app.kuroha.core.prefs.ProgressIndicatorMode
 import app.kuroha.core.ui.model.MangaOverride
 import app.kuroha.core.ui.widgets.ChipsView
 import app.kuroha.favourites.domain.FavouritesRepository
@@ -37,8 +39,10 @@ class MangaListMapper @Inject constructor(
 	private val favouritesRepository: FavouritesRepository,
 	private val localMangaIndex: LocalMangaIndex,
 	private val dataRepository: MangaDataRepository,
+	private val db: MangaDatabase,
 ) {
 
+	private val dict by lazy { readTagsDict(context) }
 
 	suspend fun toListModelList(
 		manga: Collection<Manga>,
@@ -58,65 +62,101 @@ class MangaListMapper @Inject constructor(
 		manga: Collection<Manga>,
 		mode: ListMode,
 		@Flags flags: Int = DEFAULTS,
-		pinnedIds: Set<Long> = emptySet(),
 	) {
 		if (manga.isEmpty()) return
 		val options = getOptions(flags)
-		val ids = manga.map { it.id }
-		val needCounter = options.isBadgeEnabled(COUNTER) && settings.isTrackerEnabled
-		val needProgress = mode != ListMode.LIST && options.isBadgeEnabled(PROGRESS)
-		val needFavorite = mode != ListMode.LIST && options.isBadgeEnabled(FAVORITE)
-		val needSaved = mode != ListMode.LIST && options.isBadgeEnabled(SAVED)
-		val progressMode = settings.progressIndicatorMode
-
-		coroutineScope {
-			val overridesDeferred = async { dataRepository.getOverrides() }
-			val countersDeferred = if (needCounter) async { trackingRepository.getNewChaptersCounts(ids) } else null
-			val progressDeferred = if (needProgress) async { historyRepository.getProgressMap(ids, progressMode) } else null
-			val favouritesDeferred = if (needFavorite) async { favouritesRepository.getFavouriteIds(ids) } else null
-			val savedDeferred = if (needSaved) async { localMangaIndex.getSavedIds(ids) } else null
-
-			val overrides = overridesDeferred.await()
-			val counters = countersDeferred?.await().orEmpty()
-			val progressMap = progressDeferred?.await().orEmpty()
-			val favouriteIds = favouritesDeferred?.await().orEmpty()
-			val savedIds = savedDeferred?.await().orEmpty()
-
-			manga.mapTo(destination) { item ->
-				val id = item.id
-				val override = overrides[id]
-				val counter = counters[id] ?: 0
-				val isPinned = id in pinnedIds
-				when (mode) {
-					ListMode.LIST -> MangaCompactListModel(
-						manga = item,
-						override = override,
-						subtitle = item.tags.joinToString(", ") { it.title },
-						counter = counter,
-					)
-
-					ListMode.DETAILED_LIST -> MangaDetailedListModel(
-						subtitle = item.altTitles.firstOrNull(),
-						manga = item,
-						override = override,
-						counter = counter,
-						progress = progressMap[id],
-						isFavorite = id in favouriteIds,
-						isSaved = id in savedIds,
-						tags = mapTags(item.tags),
-						isPinned = isPinned,
-					)
-
-					ListMode.GRID -> MangaGridModel(
-						manga = item,
-						override = override,
-						counter = counter,
-						progress = progressMap[id],
-						isFavorite = id in favouriteIds,
-						isSaved = id in savedIds,
-						isPinned = isPinned,
-					)
+		val overrides = dataRepository.getOverrides()
+		val ids = manga.mapTo(HashSet(manga.size)) { it.id }
+		val counters = if (settings.isTrackerEnabled) {
+			db.getTracksDao().findNewChaptersMap(ids)
+		} else {
+			emptyMap()
+		}
+		val needExtras = mode != ListMode.LIST
+		val progressMap = if (needExtras && options.isBadgeEnabled(PROGRESS)) {
+			val progressMode = settings.progressIndicatorMode
+			if (progressMode == ProgressIndicatorMode.NONE) {
+				emptyMap()
+			} else {
+				val rawProgress = db.getHistoryDao().findProgressMap(ids)
+				HashMap<Long, ReadingProgress>(rawProgress.size).apply {
+					for ((mangaId, row) in rawProgress) {
+						val fixedPercent = if (ReadingProgress.isCompleted(row.percent)) 1f else row.percent
+						val progress = ReadingProgress(
+							percent = fixedPercent,
+							totalChapters = row.chaptersCount,
+							mode = progressMode,
+						)
+						if (progress.isValid()) {
+							put(mangaId, progress)
+						}
+					}
 				}
+			}
+		} else {
+			emptyMap()
+		}
+		val favouriteIds = if (needExtras && options.isBadgeEnabled(FAVORITE)) {
+			db.getFavouritesDao().findFavouriteIds(ids)
+		} else {
+			emptySet()
+		}
+		val savedIds = if (needExtras && options.isBadgeEnabled(SAVED)) {
+			localMangaIndex.findSavedIds(ids)
+		} else {
+			emptySet()
+		}
+		val isTitleOverCover = if (mode == ListMode.GRID || mode == ListMode.COVER_ONLY) {
+			settings.isTitleOverCover
+		} else {
+			false
+		}
+		val isGridSpacingIncreased = if (mode == ListMode.GRID || mode == ListMode.COVER_ONLY) {
+			settings.isGridSpacingIncreased
+		} else {
+			false
+		}
+		manga.mapTo(destination) { item ->
+			val id = item.id
+			when (mode) {
+				ListMode.LIST -> MangaCompactListModel(
+					manga = item,
+					override = overrides[id],
+					subtitle = item.authors.joinToString(", "),
+					counter = counters[id] ?: 0,
+				)
+				ListMode.DETAILED_LIST -> MangaDetailedListModel(
+					subtitle = item.altTitles.firstOrNull(),
+					manga = item,
+					override = overrides[id],
+					counter = counters[id] ?: 0,
+					progress = progressMap[id],
+					isFavorite = id in favouriteIds,
+					isSaved = id in savedIds,
+					tags = mapTags(item.tags),
+				)
+				ListMode.GRID -> MangaGridModel(
+					manga = item,
+					override = overrides[id],
+					counter = counters[id] ?: 0,
+					progress = progressMap[id],
+					isFavorite = id in favouriteIds,
+					isSaved = id in savedIds,
+					isTitleHidden = false,
+					isTitleOverCover = isTitleOverCover,
+					isGridSpacingIncreased = isGridSpacingIncreased,
+				)
+				ListMode.COVER_ONLY -> MangaGridModel(
+					manga = item,
+					override = overrides[id],
+					counter = counters[id] ?: 0,
+					progress = progressMap[id],
+					isFavorite = id in favouriteIds,
+					isSaved = id in savedIds,
+					isTitleHidden = true,
+					isTitleOverCover = isTitleOverCover,
+					isGridSpacingIncreased = isGridSpacingIncreased,
+				)
 			}
 		}
 	}
@@ -132,13 +172,56 @@ class MangaListMapper @Inject constructor(
 		override = dataRepository.getOverride(manga.id),
 	)
 
-	suspend fun toFeedItem(logItem: TrackingLogItem) = FeedItem(
-		id = logItem.id,
-		override = dataRepository.getOverride(logItem.manga.id),
-		count = logItem.chapters.size,
-		manga = logItem.manga,
-		isNew = logItem.isNew,
-	)
+	suspend fun toFeedItems(logItems: Collection<TrackingLogItem>): List<FeedItem> {
+		if (logItems.isEmpty()) return emptyList()
+		val overrides = dataRepository.getOverrides()
+		val mangaIds = logItems.mapTo(HashSet(logItems.size)) { it.manga.id }
+		val historyChapterIds = db.getHistoryDao().findChapterIds(mangaIds)
+		val neededChapterIds = if (historyChapterIds.isNotEmpty()) {
+			HashSet<Long>().apply {
+				for (logItem in logItems) {
+					val lastReadId = historyChapterIds[logItem.manga.id] ?: continue
+					add(lastReadId)
+					for (chapter in logItem.chapters) {
+						chapter.id?.let(::add)
+					}
+				}
+			}
+		} else {
+			emptySet()
+		}
+		val chapterIndices = if (historyChapterIds.isNotEmpty() && neededChapterIds.isNotEmpty()) {
+			db.getChaptersDao().findIndices(historyChapterIds.keys, neededChapterIds)
+		} else {
+			emptyMap()
+		}
+		return logItems.map { logItem ->
+			val historyChapterId = historyChapterIds[logItem.manga.id]
+			val chapters = if (historyChapterId != null) {
+				val indexByChapter = chapterIndices[logItem.manga.id]
+				val lastReadChapterIndex = indexByChapter?.get(historyChapterId)
+				if (lastReadChapterIndex != null) {
+					logItem.chapters.map { chapter ->
+						val chapterIndex = chapter.id?.let { indexByChapter[it] }
+						val isNew = chapterIndex == null || chapterIndex > lastReadChapterIndex
+						chapter.copy(isNew = isNew)
+					}
+				} else {
+					logItem.chapters
+				}
+			} else {
+				logItem.chapters
+			}
+			val isNew = logItem.isNew && chapters.any { it.isNew }
+			FeedItem(
+				id = logItem.id,
+				override = overrides[logItem.manga.id],
+				chapters = chapters,
+				manga = logItem.manga,
+				isNew = isNew,
+			)
+		}
+	}
 
 	fun mapTags(tags: Collection<MangaTag>) = tags.map {
 		ChipsView.ChipModel(
@@ -155,7 +238,7 @@ class MangaListMapper @Inject constructor(
 	) = MangaCompactListModel(
 		manga = manga,
 		override = override,
-		subtitle = manga.tags.joinToString(", ") { it.title },
+		subtitle = manga.authors.joinToString(", "),
 		counter = getCounter(manga.id, options),
 	)
 
@@ -163,7 +246,6 @@ class MangaListMapper @Inject constructor(
 		manga: Manga,
 		@Options options: Int,
 		override: MangaOverride?,
-		isPinned: Boolean = false,
 	) = MangaDetailedListModel(
 		subtitle = manga.altTitles.firstOrNull(),
 		manga = manga,
@@ -173,14 +255,13 @@ class MangaListMapper @Inject constructor(
 		isFavorite = isFavorite(manga.id, options),
 		isSaved = isSaved(manga.id, options),
 		tags = mapTags(manga.tags),
-		isPinned = isPinned,
 	)
 
 	private suspend fun toGridModel(
 		manga: Manga,
 		@Options options: Int,
 		override: MangaOverride?,
-		isPinned: Boolean = false,
+		isTitleHidden: Boolean,
 	) = MangaGridModel(
 		manga = manga,
 		override = override,
@@ -188,7 +269,9 @@ class MangaListMapper @Inject constructor(
 		progress = getProgress(manga.id, options),
 		isFavorite = isFavorite(manga.id, options),
 		isSaved = isSaved(manga.id, options),
-		isPinned = isPinned,
+		isTitleHidden = isTitleHidden,
+		isTitleOverCover = settings.isTitleOverCover,
+		isGridSpacingIncreased = settings.isGridSpacingIncreased,
 	)
 
 	private suspend fun toListModelImpl(
@@ -196,15 +279,15 @@ class MangaListMapper @Inject constructor(
 		mode: ListMode,
 		@Options options: Int,
 		override: MangaOverride?,
-		isPinned: Boolean = false,
 	): MangaListModel = when (mode) {
 		ListMode.LIST -> toCompactListModel(manga, options, override)
-		ListMode.DETAILED_LIST -> toDetailedListModel(manga, options, override, isPinned)
-		ListMode.GRID -> toGridModel(manga, options, override, isPinned)
+		ListMode.DETAILED_LIST -> toDetailedListModel(manga, options, override)
+		ListMode.GRID -> toGridModel(manga, options, override, false)
+		ListMode.COVER_ONLY -> toGridModel(manga, options, override, true)
 	}
 
 	private suspend fun getCounter(mangaId: Long, @Options options: Int): Int {
-		return if (options.isBadgeEnabled(COUNTER) && settings.isTrackerEnabled) {
+		return if (settings.isTrackerEnabled) {
 			trackingRepository.getNewChaptersCount(mangaId)
 		} else {
 			0
@@ -229,25 +312,41 @@ class MangaListMapper @Inject constructor(
 
 	@ColorRes
 	private fun getTagTint(tag: MangaTag): Int {
-		return 0
+		return if (tag.title.lowercase() in dict) {
+			R.color.warning
+		} else {
+			0
+		}
 	}
 
+	private fun readTagsDict(context: Context): ScatterSet<String> =
+		context.resources.openRawResource(R.raw.tags_warnlist).use {
+			val set = MutableScatterSet<String>()
+			it.bufferedReader().forEachLine { x ->
+				val line = x.trim().lowercase()
+				if (line.isNotEmpty()) {
+					set.add(line)
+				}
+			}
+			set.trim()
+			set
+		}
 
 	private fun Int.isBadgeEnabled(@Options badge: Int) = this and badge == badge
 
 	@Options
 	@SuppressLint("WrongConstant")
 	private fun getOptions(@Flags flags: Int): Int {
-		var options = settings.getMangaListBadges() or PROGRESS or COUNTER
+		var options = settings.getMangaListBadges() or PROGRESS
 		options = options and flags.inv()
 		return options
 	}
 
-	@IntDef(DEFAULTS, NO_SAVED, NO_PROGRESS, NO_FAVORITE, NO_BADGES, flag = true)
+	@IntDef(DEFAULTS, NO_SAVED, NO_PROGRESS, NO_FAVORITE, flag = true)
 	@Retention(AnnotationRetention.SOURCE)
 	annotation class Flags
 
-	@IntDef(NONE, SAVED, FAVORITE, PROGRESS, COUNTER)
+	@IntDef(NONE, SAVED, FAVORITE, PROGRESS)
 	@Retention(AnnotationRetention.SOURCE)
 	private annotation class Options
 
@@ -257,14 +356,10 @@ class MangaListMapper @Inject constructor(
 		private const val SAVED = 1
 		private const val PROGRESS = 2
 		private const val FAVORITE = 4
-		private const val COUNTER = 8
 
 		const val DEFAULTS = NONE
 		const val NO_SAVED = SAVED
 		const val NO_PROGRESS = PROGRESS
 		const val NO_FAVORITE = FAVORITE
-
-		/** For a list of what is not in the library: no badge could apply, so none of them gets looked up. */
-		const val NO_BADGES = SAVED or PROGRESS or FAVORITE or COUNTER
 	}
 }

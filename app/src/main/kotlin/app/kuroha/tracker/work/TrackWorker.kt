@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import android.provider.Settings
 import androidx.annotation.CheckResult
 import androidx.core.app.NotificationChannelCompat
@@ -16,17 +15,18 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.await
+import androidx.work.workDataOf
 import dagger.Lazy
 import dagger.Reusable
 import dagger.assisted.Assisted
@@ -35,23 +35,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import app.kuroha.BuildConfig
 import app.kuroha.R
-import app.kuroha.core.db.MangaDatabase
 import app.kuroha.core.exceptions.CloudFlareException
 import app.kuroha.core.exceptions.resolve.CaptchaHandler
 import app.kuroha.core.model.ids
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.core.prefs.TrackerDownloadStrategy
 import app.kuroha.core.prefs.TriStateOption
 import app.kuroha.core.util.ext.awaitUniqueWorkInfoByName
 import app.kuroha.core.util.ext.checkNotificationPermission
@@ -60,21 +55,13 @@ import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.core.util.ext.trySetForeground
 import app.kuroha.download.ui.worker.DownloadTask
 import app.kuroha.download.ui.worker.DownloadWorker
-import app.kuroha.local.data.LocalMangaRepository
-import app.kuroha.local.data.LocalStorageManager
-import app.kuroha.history.data.HistoryRepository
-import org.koitharu.kotatsu.parsers.model.Manga
+import app.kuroha.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
-import org.koitharu.kotatsu.parsers.util.toIntUp
 import app.kuroha.settings.work.PeriodicWorkScheduler
 import app.kuroha.tracker.domain.CheckNewChaptersUseCase
 import app.kuroha.tracker.domain.GetTracksUseCase
-import app.kuroha.tracker.domain.StaleTracksUseCase
 import app.kuroha.tracker.domain.model.MangaTracking
 import app.kuroha.tracker.domain.model.MangaUpdates
-import app.kuroha.tracker.work.TrackerNotificationHelper.NotificationInfo
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Provider
@@ -91,30 +78,47 @@ class TrackWorker @AssistedInject constructor(
 	private val getTracksUseCase: GetTracksUseCase,
 	private val checkNewChaptersUseCase: CheckNewChaptersUseCase,
 	private val workManager: WorkManager,
-	private val localRepositoryLazy: Lazy<LocalMangaRepository>,
+	private val favouritesRepository: FavouritesRepository,
 	private val downloadSchedulerLazy: Lazy<DownloadWorker.Scheduler>,
-	private val historyRepositoryLazy: Lazy<HistoryRepository>,
-	private val storageManagerLazy: Lazy<LocalStorageManager>,
-	private val mangaDataRepositoryLazy: Lazy<MangaDataRepository>,
-	private val staleTracksUseCaseLazy: Lazy<StaleTracksUseCase>,
 ) : CoroutineWorker(context, workerParams) {
 
 	private val notificationManager by lazy { NotificationManagerCompat.from(applicationContext) }
+	private val contentIntent by lazy {
+		PendingIntentCompat.getActivity(
+			applicationContext,
+			0,
+			AppRouter.trackerSettingsIntent(applicationContext),
+			0,
+			false,
+		)
+	}
+	private val cancelIntent by lazy {
+		workManager.createCancelPendingIntent(id)
+	}
+	private val settingsActionIntent by lazy {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+			PendingIntentCompat.getActivity(
+				applicationContext,
+				SETTINGS_ACTION_CODE,
+				Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+					.putExtra(Settings.EXTRA_APP_PACKAGE, applicationContext.packageName)
+					.putExtra(Settings.EXTRA_CHANNEL_ID, WORKER_CHANNEL_ID),
+				0,
+				false,
+			)
+		} else {
+			null
+		}
+	}
 
 	override suspend fun doWork(): Result {
 		notificationHelper.updateChannels()
-		val isForeground = trySetForeground()
-		// Full run when manually triggered (TAG_ONESHOT), regardless of whether the
-		// foreground service promotion succeeded — Android may refuse the promotion
-		// on certain OEMs, but the user explicitly asked for an immediate full check.
-		val isFullRun = TAG_ONESHOT in tags
-		Log.i(LOG_TAG, "doWork: tags=$tags isForeground=$isForeground isFullRun=$isFullRun")
+		trySetForeground()
 		return try {
-			doWorkImpl(isFullRun = isFullRun)
+			doWorkImpl()
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Throwable) {
-			Log.w(LOG_TAG, "doWork failed", e)
 			e.printStackTraceDebug()
 			Result.failure()
 		} finally {
@@ -124,119 +128,105 @@ class TrackWorker @AssistedInject constructor(
 		}
 	}
 
-	private suspend fun doWorkImpl(isFullRun: Boolean): Result {
-		if (!settings.isTrackerEnabled) {
-			Log.i(LOG_TAG, "doWorkImpl: tracker disabled, skipping")
-			return Result.success()
+	private suspend fun doWorkImpl(): Result {
+		val categoryId = inputData.getLong(DATA_CATEGORY_ID, NO_CATEGORY_ID)
+		migrateLegacyDownloadStrategy()
+		val tracks = if (categoryId != NO_CATEGORY_ID) {
+			getTracksUseCase.forCategory(categoryId)
+		} else {
+			if (!settings.isTrackerEnabled) {
+				return Result.success()
+			}
+			// Like Mihon, every run checks every title, so the chosen interval is how often notifications can come.
+			// If a run is cut short, the next one starts with the titles checked longest ago.
+			getTracksUseCase(Int.MAX_VALUE)
 		}
-		val limit = if (isFullRun) Int.MAX_VALUE else BATCH_SIZE
-		val tracks = getTracksUseCase(limit)
-		Log.i(LOG_TAG, "doWorkImpl: isFullRun=$isFullRun limit=$limit -> fetched ${tracks.size} track(s) to check")
 		if (tracks.isEmpty()) {
 			return Result.success()
 		}
 
-		val notifications = checkUpdatesAsync(tracks)
-		Log.i(LOG_TAG, "doWorkImpl: checked ${tracks.size} track(s), ${notifications.size} produced notifications")
-		if (notifications.isNotEmpty() && applicationContext.checkNotificationPermission(null)) {
-			val groupNotification = notificationHelper.createGroupNotification(notifications)
-			notifications.forEach { notificationManager.notify(it.tag, it.id, it.notification) }
-			if (groupNotification != null) {
-				notificationManager.notify(TAG, TrackerNotificationHelper.GROUP_NOTIFICATION_ID, groupNotification)
-			}
-		}
-		notifyStaleTracks()
+		checkUpdatesAsync(tracks)
 		return Result.success()
 	}
 
-	/**
-	 * After the checks, so anything found just now counts. It looks at all tracks rather than this batch, since each
-	 * run only checks some of them. Its limit is a week, however often this runs. A problem here is not a failed check.
-	 */
-	private suspend fun notifyStaleTracks() {
-		// Before anything is remembered: with these off, nothing was told to anyone
-		if (!notificationHelper.areStaleTrackNotificationsEnabled()) {
-			return
-		}
-		runCatchingCancellable {
-			val useCase = staleTracksUseCaseLazy.get()
-			val now = System.currentTimeMillis()
-			val manga = useCase.findUnreported(now)
-			if (manga.isNotEmpty()) {
-				Log.i(LOG_TAG, "notifyStaleTracks: ${manga.size} stale: ${manga.joinToString(limit = 20) { it.title }}")
-				notificationManager.notify(
-					TrackerNotificationHelper.STALE_TAG,
-					TrackerNotificationHelper.STALE_NOTIFICATION_ID,
-					notificationHelper.createStaleTracksNotification(manga),
-				)
-				useCase.markNotified(manga, now)
-			}
-		}.onFailure { e ->
-			Log.w(LOG_TAG, "notifyStaleTracks failed", e)
-		}
-	}
-
 	@CheckResult
-	private suspend fun checkUpdatesAsync(tracks: List<MangaTracking>): List<NotificationInfo> {
+	private suspend fun checkUpdatesAsync(tracks: List<MangaTracking>) {
 		val semaphore = Semaphore(MAX_PARALLELISM)
-		return channelFlow {
-			for (track in tracks) {
-				launch {
-					semaphore.withPermit {
-						send(
-							runCatchingCancellable {
-								checkNewChaptersUseCase.invoke(track)
-							}.getOrElse { error ->
-								MangaUpdates.Failure(
-									manga = track.manga,
-									error = error,
+		var hasAlerted = false
+		var failedChecks = 0
+		var isCancelled = false
+
+		try {
+			channelFlow {
+				// Match Mihon's library updater: different sources may run concurrently, but titles
+				// from the same extension are checked sequentially. Several extensions keep mutable
+				// request state and sites commonly rate-limit concurrent requests from one source.
+				for (sourceTracks in tracks.groupBy { it.manga.source.name }.values) {
+					launch {
+						semaphore.withPermit {
+							for (track in sourceTracks) {
+								send(
+									runCatchingCancellable {
+										checkNewChaptersUseCase.invoke(track)
+									}.getOrElse { error ->
+										MangaUpdates.Failure(
+											manga = track.manga,
+											error = error,
+										)
+									},
 								)
-							},
+							}
+						}
+					}
+				}
+			}.onEachIndexed { index, it ->
+				setProgress(workDataOf(DATA_PROGRESS to index + 1, DATA_MAX to tracks.size))
+				if (applicationContext.checkNotificationPermission(WORKER_CHANNEL_ID)) {
+					notificationManager.notify(
+						WORKER_NOTIFICATION_ID,
+						createWorkerNotification(tracks.size, index + 1)
+					)
+				}
+
+				when (it) {
+					is MangaUpdates.Failure -> {
+						failedChecks++
+						val e = it.error
+						if (e is CloudFlareException) {
+							captchaHandler.handle(e, tryAutoResolve = false)
+						}
+					}
+
+					is MangaUpdates.Success -> {
+						processDownload(it)
+
+						// Shown right away, grouped with the others; only the check's first one rings
+						if (it.isValid && it.isNotEmpty() &&
+							notificationHelper.showNewChaptersNotification(it, alert = !hasAlerted)
+						) {
+							hasAlerted = true
+						}
+					}
+				}
+			}.collect()
+
+		} catch (e: CancellationException) {
+			isCancelled = true
+			e.printStackTraceDebug()
+		} finally {
+			withContext(NonCancellable) {
+				if (!isCancelled && failedChecks > 0 &&
+					applicationContext.checkNotificationPermission(TrackerNotificationHelper.CHANNEL_ID)) {
+					notificationHelper.createFailedChecksNotification(failedChecks)?.let { notification ->
+						notificationManager.notify(
+							TrackerNotificationHelper.TAG_FAILED_CHECKS,
+							TrackerNotificationHelper.FAILED_CHECKS_NOTIFICATION_ID,
+							notification,
 						)
 					}
 				}
 			}
-		}.onEachIndexed { index, it ->
-			if (applicationContext.checkNotificationPermission(WORKER_CHANNEL_ID)) {
-				notificationManager.notify(WORKER_NOTIFICATION_ID, createWorkerNotification(tracks.size, index + 1))
-			}
-			when (it) {
-				is MangaUpdates.Failure -> {
-					Log.w(
-						LOG_TAG,
-						"[${it.manga.id}] \"${it.manga.title}\" check failed: " +
-							"${it.error?.javaClass?.simpleName} ${it.error?.message}",
-					)
-					val e = it.error
-					if (e is CloudFlareException) {
-						// Don't block the update check on solving captchas; just notify the user
-						captchaHandler.handle(e, tryAutoResolve = false)
-					}
-				}
-
-				is MangaUpdates.Success -> {
-					Log.i(
-						LOG_TAG,
-						"[${it.manga.id}] \"${it.manga.title}\" checked: isValid=${it.isValid} " +
-							"newChapters=${it.newChapters.size}",
-					)
-					processDownload(it)
-					storeChapters(it)
-				}
-			}
-		}.mapNotNull {
-			when (it) {
-				is MangaUpdates.Failure -> null
-				is MangaUpdates.Success -> if (it.isValid && it.isNotEmpty()) {
-					notificationHelper.createNotification(
-						manga = it.manga,
-						newChapters = it.newChapters,
-					)
-				} else {
-					null
-				}
-			}
-		}.toList()
+		}
 	}
 
 	override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -271,22 +261,14 @@ class TrackWorker @AssistedInject constructor(
 		setOngoing(false)
 		setOnlyAlertOnce(true)
 		setSilent(true)
-		setContentIntent(
-			PendingIntentCompat.getActivity(
-				applicationContext,
-				0,
-				AppRouter.trackerSettingsIntent(applicationContext),
-				0,
-				false,
-			),
-		)
+		setContentIntent(contentIntent)
 		addAction(
 			appcompatR.drawable.abc_ic_clear_material,
 			applicationContext.getString(android.R.string.cancel),
-			workManager.createCancelPendingIntent(id),
+			cancelIntent,
 		)
 		setProgress(max, progress, max == 0)
-		setSmallIcon(android.R.drawable.stat_notify_sync)
+		setSmallIcon(R.drawable.general_notification)
 		setForegroundServiceBehavior(
 			if (TAG_ONESHOT in tags) {
 				NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
@@ -294,14 +276,7 @@ class TrackWorker @AssistedInject constructor(
 				NotificationCompat.FOREGROUND_SERVICE_DEFERRED
 			},
 		)
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-			val actionIntent = PendingIntentCompat.getActivity(
-				applicationContext, SETTINGS_ACTION_CODE,
-				Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-					.putExtra(Settings.EXTRA_APP_PACKAGE, applicationContext.packageName)
-					.putExtra(Settings.EXTRA_CHANNEL_ID, WORKER_CHANNEL_ID),
-				0, false,
-			)
+		settingsActionIntent?.let { actionIntent ->
 			addAction(
 				R.drawable.ic_settings,
 				applicationContext.getString(R.string.notifications_settings),
@@ -310,45 +285,18 @@ class TrackWorker @AssistedInject constructor(
 		}
 	}.build()
 
-	/**
-	 * The stored list otherwise only changes when a title is opened, and for a title that isn't it would stop short of
-	 * the real release dates. Once the source is down this is all that says how regularly it used to update, so it has
-	 * to be kept while the source still answers. Only when something is new, to not rewrite whole lists on every check.
-	 */
-	private suspend fun storeChapters(mangaUpdates: MangaUpdates.Success) {
-		if (!mangaUpdates.isValid || mangaUpdates.newChapters.isEmpty()) {
-			return
-		}
-		runCatchingCancellable {
-			mangaDataRepositoryLazy.get().updateChapters(mangaUpdates.manga)
-		}.onFailure { e ->
-			Log.w(LOG_TAG, "[${mangaUpdates.manga.id}] storing chapters failed", e)
-		}
-	}
-
 	private suspend fun processDownload(mangaUpdates: MangaUpdates.Success) {
 		if (!mangaUpdates.isValid || mangaUpdates.newChapters.isEmpty()) {
 			return
 		}
-		val shouldDownload = when (settings.trackerDownloadStrategy) {
-			TrackerDownloadStrategy.DISABLED -> false
-			TrackerDownloadStrategy.DOWNLOADED -> localRepositoryLazy.get()
-				.findSavedManga(mangaUpdates.manga) != null
-
-			TrackerDownloadStrategy.RECENTLY_READ -> isReadRecently(mangaUpdates.manga)
-		}
-		if (!shouldDownload || !hasFreeSpaceForDownload()) {
+		if (!favouritesRepository.isNewChaptersDownloadEnabled(mangaUpdates.manga.id)) {
 			return
 		}
-		// Only the newest few: a dormant series that backfills its archive would otherwise queue
-		// hundreds of chapters at once.
-		val chapters = mangaUpdates.newChapters
-			.takeLast(TrackerDownloadStrategy.MAX_CHAPTERS_PER_RUN)
 		val task = DownloadTask(
 			mangaId = mangaUpdates.manga.id,
 			isPaused = false,
 			isSilent = false,
-			chaptersIds = chapters.ids().toLongArray(),
+			chaptersIds = mangaUpdates.newChapters.ids().toLongArray(),
 			destination = null,
 			format = null,
 			allowMeteredNetwork = settings.allowDownloadOnMeteredNetwork != TriStateOption.DISABLED,
@@ -356,24 +304,16 @@ class TrackWorker @AssistedInject constructor(
 		downloadSchedulerLazy.get().schedule(setOf(mangaUpdates.manga to task))
 	}
 
-	private suspend fun isReadRecently(manga: Manga): Boolean {
-		val lastRead = historyRepositoryLazy.get().getOne(manga)?.updatedAt ?: return false
-		val threshold = Instant.now().minus(TrackerDownloadStrategy.RECENT_READ_WINDOW_DAYS, ChronoUnit.DAYS)
-		return lastRead.isAfter(threshold)
+	private suspend fun migrateLegacyDownloadStrategy() {
+		if (settings.consumeLegacyTrackerDownloadStrategy()) {
+			favouritesRepository.enableNewChaptersDownloadForTrackedCategories()
+		}
 	}
-
-	/**
-	 * Auto-download is unattended, so it must not be the thing that fills the device.
-	 */
-	private suspend fun hasFreeSpaceForDownload(): Boolean = runCatchingCancellable {
-		storageManagerLazy.get().computeAvailableSize() >= TrackerDownloadStrategy.MIN_FREE_SPACE_BYTES
-	}.getOrDefault(true)
 
 	@Reusable
 	class Scheduler @Inject constructor(
-		private val workManager: WorkManager,
+		private val workManagerProvider: Provider<WorkManager>,
 		private val settings: AppSettings,
-		private val dbProvider: Provider<MangaDatabase>,
 	) : PeriodicWorkScheduler {
 
 		override suspend fun schedule() {
@@ -382,49 +322,92 @@ class TrackWorker @AssistedInject constructor(
 				return unschedule()
 			}
 			val constraints = createConstraints()
-			val runCount = dbProvider.get().getTracksDao().getTracksCount()
-			val runsPerFullCheck = (runCount / BATCH_SIZE.toFloat()).toIntUp().coerceAtLeast(1)
-			val interval = (18 / runsPerFullCheck / frequency).roundToInt().coerceAtLeast(2)
+			val interval = (18f / frequency).roundToInt().coerceAtLeast(2)
 			val request = PeriodicWorkRequestBuilder<TrackWorker>(interval.toLong(), TimeUnit.HOURS)
 				.setConstraints(constraints)
 				.addTag(TAG)
 				.setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
 				.build()
-			workManager
+			workManagerProvider.get()
 				.enqueueUniquePeriodicWork(TAG, ExistingPeriodicWorkPolicy.UPDATE, request)
 				.await()
 		}
 
 		override suspend fun unschedule() {
-			workManager
+			workManagerProvider.get()
 				.cancelUniqueWork(TAG)
 				.await()
 		}
 
 		override suspend fun isScheduled(): Boolean {
-			return workManager
+			return workManagerProvider.get()
 				.awaitUniqueWorkInfoByName(TAG)
 				.any { !it.state.isFinished }
 		}
 
 		fun startNow() {
+			enqueueOneShot(workData = null)
+		}
+
+		fun startForCategory(categoryId: Long) {
+			enqueueOneShot(workData = workDataOf(DATA_CATEGORY_ID to categoryId))
+		}
+
+		suspend fun isOneShotRunning(): Boolean {
+			return workManagerProvider.get()
+				.awaitUniqueWorkInfoByName(TAG_ONESHOT)
+				.any { !it.state.isFinished }
+		}
+
+		private fun enqueueOneShot(workData: androidx.work.Data?) {
 			val constraints = Constraints.Builder()
 				.setRequiredNetworkType(NetworkType.CONNECTED)
 				.build()
 			val request = OneTimeWorkRequestBuilder<TrackWorker>()
 				.setConstraints(constraints)
 				.addTag(TAG_ONESHOT)
+				.apply {
+					if (workData != null) {
+						setInputData(workData)
+					}
+				}
 				.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
 				.build()
-			// One at a time: each is a check of every tracked title, and refreshing again means nothing while one is on
-			workManager.enqueueUniqueWork(TAG_ONESHOT, ExistingWorkPolicy.KEEP, request)
+			// Unique + KEEP so a double tap (or swipe-refresh + menu) cannot run two full checks at once
+			workManagerProvider.get().enqueueUniqueWork(TAG_ONESHOT, ExistingWorkPolicy.KEEP, request)
+		}
+
+		suspend fun stopNow() {
+			val workManager = workManagerProvider.get()
+			workManager.cancelAllWorkByTag(TAG_ONESHOT).await()
+			// The "stop" menu action is also shown while a background periodic pass is running.
+			// WorkManager cannot stop a single iteration, so cancel the periodic chain and
+			// re-schedule it to keep future automatic checks alive.
+			if (workManager.awaitUniqueWorkInfoByName(TAG).any { it.state == WorkInfo.State.RUNNING }) {
+				workManager.cancelUniqueWork(TAG).await()
+				schedule()
+			}
 		}
 
 		fun observeIsRunning(): Flow<Boolean> {
+			return observeWorkState().map { it.isRunning }
+		}
+
+		fun observeWorkState(): Flow<TrackerWorkState> {
 			val query = WorkQuery.Builder.fromTags(listOf(TAG, TAG_ONESHOT)).build()
-			return workManager.getWorkInfosFlow(query)
+			return workManagerProvider.get().getWorkInfosFlow(query)
 				.map { works ->
-					works.any { x -> x.state == WorkInfo.State.RUNNING }
+					val active = works.firstOrNull { x -> x.state == WorkInfo.State.RUNNING }
+						?: works.firstOrNull { x -> isTrackerWorkActive(x.state, x.tags) }
+					if (active == null) {
+						TrackerWorkState.IDLE
+					} else {
+						TrackerWorkState(
+							isRunning = true,
+							progress = active.progress.getInt(DATA_PROGRESS, 0),
+							max = active.progress.getInt(DATA_MAX, 0),
+						)
+					}
 				}
 		}
 
@@ -435,13 +418,32 @@ class TrackWorker @AssistedInject constructor(
 
 	private companion object {
 
-		const val LOG_TAG = "TrackWorker"
 		const val WORKER_CHANNEL_ID = "track_worker"
 		const val WORKER_NOTIFICATION_ID = 35
 		const val TAG = "tracking"
-		const val TAG_ONESHOT = "tracking_oneshot"
+		const val TAG_ONESHOT = TAG_ONESHOT_VALUE
 		const val MAX_PARALLELISM = 6
-		val BATCH_SIZE = if (BuildConfig.DEBUG) 20 else 46
 		const val SETTINGS_ACTION_CODE = 5
+		const val DATA_PROGRESS = "progress"
+		const val DATA_MAX = "max"
+		const val DATA_CATEGORY_ID = "category_id"
+		const val NO_CATEGORY_ID = -1L
 	}
 }
+
+data class TrackerWorkState(
+	val isRunning: Boolean,
+	val progress: Int,
+	val max: Int,
+) {
+	companion object {
+		val IDLE = TrackerWorkState(isRunning = false, progress = 0, max = 0)
+	}
+}
+
+internal fun isTrackerWorkActive(state: WorkInfo.State, tags: Set<String>): Boolean {
+	return state == WorkInfo.State.RUNNING ||
+		(TAG_ONESHOT_VALUE in tags && !state.isFinished)
+}
+
+private const val TAG_ONESHOT_VALUE = "tracking_oneshot"

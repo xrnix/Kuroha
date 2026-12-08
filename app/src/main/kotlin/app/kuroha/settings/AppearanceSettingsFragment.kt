@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
 import app.kuroha.core.os.AppIcon
 import app.kuroha.core.os.AppIconManager
-import app.kuroha.core.os.AppIconStyle
 import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.rememberHapticEffect
 import app.kuroha.main.ui.nav.DrawablePainter
@@ -77,8 +76,9 @@ import app.kuroha.settings.compose.ListSettingsItem
 import app.kuroha.settings.compose.MultiSelectSettingsItem
 import app.kuroha.settings.compose.NavigationSettingsItem
 import app.kuroha.settings.compose.PreviewChoiceSettingsItem
+import app.kuroha.settings.compose.ThemeModeChoice
+import app.kuroha.settings.compose.ThemeModePickerItem
 import app.kuroha.settings.compose.listModePreviewOptions
-import app.kuroha.settings.compose.themePreviewOptions
 import app.kuroha.settings.compose.SettingsGroup
 import app.kuroha.settings.compose.SettingsScaffold
 import app.kuroha.settings.compose.SliderSettingsItem
@@ -105,57 +105,32 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 	@Inject
 	lateinit var appShortcutManager: AppShortcutManager
 
-	// Mirror the legacy fragment behavior: theme / AMOLED toggles must trigger an activity
+	private var pendingProtectState: Boolean? = null
+	private var isHandlingThemeSwitch = false
+
+	// Mirror the legacy fragment behavior: color / AMOLED toggles must trigger an activity
 	// recreation so the new color scheme takes effect immediately.
 	private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
 		when (key) {
-			AppSettings.KEY_THEME -> {
-				// Let the picked tile's outline move first, so the switch starts from the new selection.
-				view?.postDelayed({
-					activity?.let { ThemeSwitchCoverActivity.switchNightMode(it, settings.theme) }
-				}, 300)
-			}
-			AppSettings.KEY_APP_ICON,
-			AppSettings.KEY_APP_ICON_STYLE -> {
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-					activity?.splashScreen?.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
-				}
-				activity?.takeUnless {
-					// e.g. Default in dark mode -> Static: the same launcher entry, so nothing to close for
-					AppIconManager.isApplied(it, settings)
-				}?.let { activity ->
-					// Android closes a task opened from the icon being switched off anyway, so close it ourselves
-					// first instead of letting it fall apart screen by screen.
-					val context = activity.applicationContext
-					activity.finishAffinity()
-					activity.finishAndRemoveTask()
-					processLifecycleScope.launch(Dispatchers.Default) {
-						AppIconManager.apply(context, settings)
-					}
+			AppSettings.KEY_APP_ICON -> activity?.takeUnless {
+				// e.g. Default in dark mode -> Static: the same launcher entry, so nothing to close for
+				AppIconManager.isApplied(it, settings)
+			}?.let { activity ->
+				// Android closes a task opened from the icon being switched off anyway, so close it ourselves
+				// first instead of letting it fall apart screen by screen.
+				val context = activity.applicationContext
+				activity.finishAffinity()
+				activity.finishAndRemoveTask()
+				processLifecycleScope.launch(Dispatchers.Default) {
+					AppIconManager.apply(context, settings)
 				}
 			}
-			AppSettings.KEY_COLOR_THEME,
 			AppSettings.KEY_THEME_AMOLED -> {
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-					activity?.splashScreen?.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
-				}
-				val switchedIcon = if (settings.appIcon == AppIcon.THEMED) {
-					activity?.takeUnless { AppIconManager.isApplied(it, settings) }?.let { activity ->
-						val context = activity.applicationContext
-						activity.finishAffinity()
-						activity.finishAndRemoveTask()
-						processLifecycleScope.launch(Dispatchers.Default) {
-							AppIconManager.apply(context, settings)
-						}
-						true
-					} ?: false
-				} else {
-					false
-				}
-				if (!switchedIcon) {
+				if (!isHandlingThemeSwitch) {
 					activityRecreationHandle.recreateAll()
 				}
 			}
+			AppSettings.KEY_COLOR_THEME,
 			AppSettings.KEY_UI_SCALE -> {
 				activityRecreationHandle.recreateAll()
 			}
@@ -163,6 +138,42 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 				AppCompatDelegate.setApplicationLocales(settings.appLocales)
 			}
 		}
+	}
+
+	private fun onThemeChoiceSelected(choice: ThemeModeChoice) {
+		val targetMode = when (choice) {
+			ThemeModeChoice.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+			ThemeModeChoice.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+			ThemeModeChoice.DARK, ThemeModeChoice.BLACK -> AppCompatDelegate.MODE_NIGHT_YES
+		}
+		val targetAmoled = choice == ThemeModeChoice.BLACK
+		val modeChanged = settings.theme != targetMode
+		val amoledChanged = settings.isAmoledTheme != targetAmoled
+		if (!modeChanged && !amoledChanged) return
+		val applyPrefs = {
+			isHandlingThemeSwitch = true
+			try {
+				if (amoledChanged) settings.setAmoledTheme(targetAmoled)
+				if (modeChanged) settings.setTheme(targetMode)
+			} finally {
+				isHandlingThemeSwitch = false
+			}
+		}
+		val host = activity
+		if (host == null) {
+			applyPrefs()
+			if (amoledChanged) activityRecreationHandle.recreateAll()
+			return
+		}
+		ThemeSwitchCoverActivity.switchTheme(
+			activity = host,
+			mode = targetMode,
+			needsRecreate = amoledChanged,
+			onBeforeApply = applyPrefs,
+			onRecreate = {
+				activityRecreationHandle.recreateAll(immediateTarget = host, fadeIn = false)
+			},
+		)
 	}
 
 	override fun onCreateView(
@@ -175,6 +186,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 			KurohaTheme {
 				AppearanceScreen(
 					dynamicShortcutsAvailable = appShortcutManager.isDynamicShortcutsAvailable(),
+					onThemeChoiceSelected = ::onThemeChoiceSelected,
 					onOpenLocaleSettings = ::openSystemLocaleSettings,
 					onOpenDetailsAppearance = {
 						(activity as? SettingsActivity)?.openFragment(
@@ -190,6 +202,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 							isFromRoot = false,
 						)
 					},
+					onProtectToggle = ::onProtectToggle,
 				)
 			}
 		}
@@ -202,8 +215,12 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 
 	override fun onDestroyView() {
 		settings.unsubscribe(prefListener)
+		if (pendingProtectState != null) {
+			pendingProtectState = null
+		}
 		super.onDestroyView()
 	}
+
 
 	private fun openSystemLocaleSettings() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -214,75 +231,101 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 			startActivity(intent)
 		}
 	}
+
+	private fun isAuthenticationSupported(): Boolean {
+		val manager = context?.let { BiometricManager.from(it) } ?: return false
+		return manager.canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) == BIOMETRIC_SUCCESS
+	}
+
+	/**
+	 * Entry point for the "Require unlock" switch. Turning it off clears any PIN and disables the
+	 * lock; turning it on opens the M3E method chooser (device auth vs. custom PIN).
+	 */
+	private fun onProtectToggle(enable: Boolean) {
+		if (!enable) {
+			settings.isAppProtectionEnabled = false
+			settings.clearAppPassword()
+			return
+		}
+		showProtectMethodDialog(
+			activity = requireActivity(),
+			deviceAuthSupported = isAuthenticationSupported(),
+			onSelectDevice = { startProtectionAuthentication(true) },
+			onPinConfirmed = { pin ->
+				settings.setAppPassword(pin)
+				settings.isAppProtectionEnabled = true
+			},
+		)
+	}
+
+	private fun startProtectionAuthentication(requestedState: Boolean): Boolean {
+		if (!isAuthenticationSupported() || !isAdded) return false
+		val executor = context?.let { ContextCompat.getMainExecutor(it) } ?: return false
+		pendingProtectState = requestedState
+		val prompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
+			override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+				val state = pendingProtectState ?: return
+				// Device/biometric mode — make sure no stale PIN keeps this in PIN mode.
+				settings.clearAppPassword()
+				settings.isAppProtectionEnabled = state
+				pendingProtectState = null
+			}
+
+			override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+				// keep current state on failure — read-back triggers Compose re-render via
+				// the SharedPreferences listener.
+				pendingProtectState = null
+			}
+		})
+		val promptInfo = BiometricPrompt.PromptInfo.Builder()
+			.setTitle(getString(R.string.app_name))
+			.setSubtitle(getString(R.string.require_unlock))
+			.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+			.setConfirmationRequired(false)
+			.build()
+		prompt.authenticate(promptInfo)
+		return true
+	}
 }
 
 @Composable
 private fun AppearanceScreen(
 	dynamicShortcutsAvailable: Boolean,
+	onThemeChoiceSelected: (ThemeModeChoice) -> Unit,
 	onOpenLocaleSettings: () -> Unit,
 	onOpenDetailsAppearance: () -> Unit,
 	onOpenNavConfig: () -> Unit,
+	onProtectToggle: (Boolean) -> Unit,
 ) {
 	val ctx = LocalContext.current
 
-	// Enum-backed array sources
-	val themeEntries = remember { ctx.resources.getStringArray(R.array.themes).toList() }
-	val themeValues = remember { ctx.resources.getStringArray(R.array.values_theme).toList() }
-
-	// Same names as the display options sheet on the lists themselves.
-	val listModeEntries = remember {
-		listOf(R.string.compact, R.string.details, R.string.grid).map(ctx::getString)
+	// Enum-backed array sources (top section only; below-the-fold sections load lazily in their items)
+	val followSystemLabel = stringResource(R.string.follow_system)
+	val cachedLocales = remember { getCachedAppLocales(ctx) }
+	val localeEntries = remember(followSystemLabel, cachedLocales) {
+		listOf(followSystemLabel) + cachedLocales.map { it.first }
 	}
-	val listModeValues = remember { ListMode.entries.names().toList() }
-	val badgeEntries = remember { ctx.resources.getStringArray(R.array.list_badges).toList() }
-	val badgeValues = remember { ctx.resources.getStringArray(R.array.values_list_badges).toList() }
-	val detailsTabEntries = remember { ctx.resources.getStringArray(R.array.details_tabs).toList() }
-	val detailsTabValues = remember { ctx.resources.getStringArray(R.array.details_tabs_values).toList() }
-	val readingIndicatorEntries = remember { ctx.resources.getStringArray(R.array.reading_indicator_modes).toList() }
-	val readingIndicatorValues = remember { ctx.resources.getStringArray(R.array.values_reading_indicator_modes).toList() }
-	val searchSuggestionEntries = remember {
-		SearchSuggestionType.entries.map { ctx.getString(it.titleResId) }
-	}
-	val searchSuggestionValues = remember { SearchSuggestionType.entries.names().toList() }
-	val locales = remember {
-		ctx.getLocalesConfig().toList().sortedWithSafe(LocaleComparator())
-	}
-	val localeEntries = remember(locales) {
-		listOf(ctx.getString(R.string.follow_system)) + locales.map { it.getDisplayName(it).toTitleCase(it) }
-	}
-	val localeValues = remember(locales) {
-		listOf("") + locales.map { it.toLanguageTag() }
+	val localeValues = remember(cachedLocales) {
+		listOf("") + cachedLocales.map { it.second }
 	}
 
 	// Bound preferences
 	var colorScheme by rememberStringPref(AppSettings.KEY_COLOR_THEME, ColorScheme.default.name)
-	var theme by rememberStringPref(AppSettings.KEY_THEME, "-1")
-	var amoled by rememberBooleanPref(AppSettings.KEY_THEME_AMOLED, false)
-	var appIcon by rememberStringPref(AppSettings.KEY_APP_ICON, AppIcon.THEMED.name)
-	var appIconStyle by rememberStringPref(AppSettings.KEY_APP_ICON_STYLE, AppIconStyle.CALLIGRAPHIC.name)
+	val theme by rememberStringPref(AppSettings.KEY_THEME, "-1")
+	val amoled by rememberBooleanPref(AppSettings.KEY_THEME_AMOLED, false)
+	var appIcon by rememberStringPref(AppSettings.KEY_APP_ICON, AppIcon.STATIC.name)
 	var uiScale by rememberIntPref(AppSettings.KEY_UI_SCALE, 100)
 	var hapticFeedback by rememberBooleanPref(AppSettings.KEY_HAPTIC_FEEDBACK, true)
 	var hideStatusBar by rememberBooleanPref(AppSettings.KEY_HIDE_STATUS_BAR, false)
 	var locale by rememberStringPref(AppSettings.KEY_APP_LOCALE, "")
 	var listMode by rememberStringPref(AppSettings.KEY_LIST_MODE, ListMode.GRID.name)
-	var favoritesListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_FAVORITES, listMode)
-	var historyListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_HISTORY, listMode)
-	var suggestionsListMode by rememberStringPref(AppSettings.KEY_LIST_MODE_SUGGESTIONS, listMode)
 	var gridSize by rememberIntPref(AppSettings.KEY_GRID_SIZE, 100)
-	val gridWidth = remember { GridColumns.referenceWidth(ctx.resources) }
-	val maxGridColumns = remember { GridColumns.maxColumns(ctx.resources, gridWidth) }
 	var quickFilter by rememberBooleanPref(AppSettings.KEY_QUICK_FILTER, true)
 	var listCheckpoint by rememberBooleanPref(AppSettings.KEY_LIST_CHECKPOINT, true)
 	var readingIndicator by rememberReadingIndicatorPref(AppSettings.KEY_PROGRESS_INDICATORS)
-	val badgeDefaults = remember { ctx.resources.getStringArray(R.array.values_list_badges_default).toSet() }
-	var mangaListBadges by rememberStringSetPref(AppSettings.KEY_MANGA_LIST_BADGES, badgeDefaults)
-
 	var descriptionCollapse by rememberBooleanPref(AppSettings.KEY_COLLAPSE_DESCRIPTION, true)
 	var pagesTab by rememberBooleanPref(AppSettings.KEY_PAGES_TAB, true)
 	var detailsTab by rememberStringPref(AppSettings.KEY_DETAILS_TAB, "-1")
-
-	// Same default as AppSettings.searchSuggestionTypes: every type on until picked otherwise.
-	var searchSuggestions by rememberStringSetPref(AppSettings.KEY_SEARCH_SUGGESTION_TYPES, searchSuggestionValues.toSet())
 	var mainFab by rememberBooleanPref(AppSettings.KEY_MAIN_FAB, true)
 	var navLabels by rememberBooleanPref(AppSettings.KEY_NAV_LABELS, true)
 	var navPinned by rememberBooleanPref(AppSettings.KEY_NAV_PINNED, true)
@@ -290,6 +333,16 @@ private fun AppearanceScreen(
 	var barBlur by rememberBooleanPref(AppSettings.KEY_BAR_BLUR, true)
 	var exitConfirm by rememberBooleanPref(AppSettings.KEY_EXIT_CONFIRM, false)
 	var dynamicShortcuts by rememberBooleanPref(AppSettings.KEY_SHORTCUTS, true)
+
+	var protectApp by rememberBooleanPref(AppSettings.KEY_PROTECT_APP, false)
+	var protectAppTimeout by rememberStringPref(
+		AppSettings.KEY_PROTECT_APP_TIMEOUT,
+		AppProtectionTimeout.INSTANT.name,
+	)
+	var screenshotsPolicy by rememberStringPref(
+		AppSettings.KEY_SCREENSHOTS_POLICY,
+		ScreenshotsPolicy.BLOCK_INCOGNITO.name,
+	)
 
 	SettingsScaffold {
 		// The color scheme picker is its own inline widget (horizontal cards), rendered
@@ -304,31 +357,22 @@ private fun AppearanceScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			val selectedThemeChoice = when (theme.toIntOrNull()) {
+				AppCompatDelegate.MODE_NIGHT_NO -> ThemeModeChoice.LIGHT
+				AppCompatDelegate.MODE_NIGHT_YES -> if (amoled) ThemeModeChoice.BLACK else ThemeModeChoice.DARK
+				else -> ThemeModeChoice.SYSTEM
+			}
+			val isSystemDark = isSystemInDarkTheme()
+			val isDarkActive = when (selectedThemeChoice) {
+				ThemeModeChoice.DARK, ThemeModeChoice.BLACK -> true
+				ThemeModeChoice.LIGHT -> false
+				ThemeModeChoice.SYSTEM -> isSystemDark
+			}
 			SettingsGroup(title = "Theme") {
 				item { pos ->
-					PreviewChoiceSettingsItem(
-						title = stringResource(R.string.theme),
-						options = themePreviewOptions(themeEntries, amoled),
-						selectedIndex = themeValues.indexOf(theme),
-						onSelected = { theme = themeValues[it] }, // prefListener applies it
-						icon = R.drawable.ic_appearance,
-						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					val isSystemDark = isSystemInDarkTheme()
-					val isDarkActive = when (theme.toIntOrNull()) {
-						AppCompatDelegate.MODE_NIGHT_YES -> true
-						AppCompatDelegate.MODE_NIGHT_NO -> false
-						else -> isSystemDark
-					}
-					SwitchSettingsItem(
-						title = stringResource(R.string.black_dark_theme),
-						subtitle = stringResource(R.string.black_dark_theme_summary),
-						checked = amoled,
-						onCheckedChange = { amoled = it },
-						icon = R.drawable.ic_eye_off,
-						enabled = isDarkActive,
+					ThemeModePickerItem(
+						selected = selectedThemeChoice,
+						onSelected = onThemeChoiceSelected,
 						shape = pos.shape,
 					)
 				}
@@ -351,14 +395,11 @@ private fun AppearanceScreen(
 						icon = R.drawable.ic_app_icon,
 						shape = pos.shape,
 						below = {
-							val parsedStyle = AppIconStyle.entries.find { it.name == appIconStyle } ?: AppIconStyle.CALLIGRAPHIC
 							AppIconPicker(
 								selected = appIcon,
-								selectedStyle = parsedStyle,
 								scheme = ColorScheme.entries.find { it.name == colorScheme } ?: ColorScheme.default,
-								isDark = isSystemInDarkTheme(),
+								isDark = isDarkActive,
 								isOled = amoled,
-								onSelectStyle = { appIconStyle = it },
 								onSelect = { appIcon = it },
 							)
 						},
@@ -379,11 +420,19 @@ private fun AppearanceScreen(
 				item { pos ->
 					SliderSettingsItem(
 						title = stringResource(R.string.ui_scale),
-						value = uiScale.coerceIn(75, 125),
-						valueFrom = 75,
-						valueTo = 125,
-						stepSize = 0,
-						unitSuffix = "%",
+						value = uiScale,
+						valueFrom = 80,
+						valueTo = 120,
+						stepSize = 10,
+						valueLabel = { v ->
+							when {
+								v <= 80 -> ctx.getString(R.string.ui_scale_smallest)
+								v < 100 -> ctx.getString(R.string.ui_scale_smaller)
+								v == 100 -> ctx.getString(R.string.ui_scale_default)
+								v < 120 -> ctx.getString(R.string.ui_scale_larger)
+								else -> ctx.getString(R.string.ui_scale_largest)
+							}
+						},
 						onValueChange = { uiScale = it },
 						icon = R.drawable.ic_zoom_in,
 						shape = pos.shape,
@@ -415,19 +464,30 @@ private fun AppearanceScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			// Same names as the display options sheet on the lists themselves.
+			val listModeEntries = remember {
+				listOf(R.string.compact, R.string.details, R.string.grid, R.string.cover_only).map(ctx::getString)
+			}
+			val listModeValues = remember { ListMode.entries.names().toList() }
+			val gridWidth = remember { GridColumns.referenceWidth(ctx.resources) }
+			val maxGridColumns = remember { GridColumns.maxColumns(ctx.resources, gridWidth) }
+			val readingIndicatorEntries = remember {
+				ctx.resources.getStringArray(R.array.reading_indicator_modes).toList()
+			}
+			val readingIndicatorValues = remember {
+				ctx.resources.getStringArray(R.array.values_reading_indicator_modes).toList()
+			}
+			val badgeEntries = remember { ctx.resources.getStringArray(R.array.list_badges).toList() }
+			val badgeValues = remember { ctx.resources.getStringArray(R.array.values_list_badges).toList() }
+			val badgeDefaults = remember { ctx.resources.getStringArray(R.array.values_list_badges_default).toSet() }
+			var mangaListBadges by rememberStringSetPref(AppSettings.KEY_MANGA_LIST_BADGES, badgeDefaults)
 			SettingsGroup(title = stringResource(R.string.manga_list)) {
 				item { pos ->
 					PreviewChoiceSettingsItem(
 						title = stringResource(R.string.list_mode),
 						options = listModePreviewOptions(listModeEntries),
-						selectedIndex = listModeValues.indexOf(listMode).coerceAtLeast(0),
-						onSelected = { idx ->
-							val modeName = listModeValues[idx]
-							listMode = modeName
-							favoritesListMode = modeName
-							historyListMode = modeName
-							suggestionsListMode = modeName
-						},
+						selectedIndex = listModeValues.indexOf(listMode),
+						onSelected = { listMode = listModeValues[it] },
 						icon = R.drawable.ic_list,
 						shape = pos.shape,
 					)
@@ -506,6 +566,8 @@ private fun AppearanceScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			val detailsTabEntries = remember { ctx.resources.getStringArray(R.array.details_tabs).toList() }
+			val detailsTabValues = remember { ctx.resources.getStringArray(R.array.details_tabs_values).toList() }
 			SettingsGroup(title = stringResource(R.string.details)) {
 				item { pos ->
 					SwitchSettingsItem(
@@ -555,6 +617,15 @@ private fun AppearanceScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			val searchSuggestionEntries = remember {
+				SearchSuggestionType.entries.map { ctx.getString(it.titleResId) }
+			}
+			val searchSuggestionValues = remember { SearchSuggestionType.entries.names().toList() }
+			// Same default as AppSettings.searchSuggestionTypes: every type on until picked otherwise.
+			var searchSuggestions by rememberStringSetPref(
+				AppSettings.KEY_SEARCH_SUGGESTION_TYPES,
+				searchSuggestionValues.toSet(),
+			)
 			SettingsGroup(title = stringResource(R.string.main_screen)) {
 				item { pos ->
 					MultiSelectSettingsItem(
@@ -656,6 +727,62 @@ private fun AppearanceScreen(
 				}
 			}
 		}
+		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
+		item {
+			// PIN works without a device screen lock, so the option is always available; the method
+			// chooser greys out the device-auth choice when biometric/credential auth is unsupported.
+			val protectAppSummary = stringResource(R.string.require_unlock_summary)
+			val protectTimeoutEntries = remember {
+				AppProtectionTimeout.entries.map { ctx.getString(it.titleResId) }
+			}
+			val protectTimeoutValues = remember { AppProtectionTimeout.entries.names().toList() }
+			val screenshotsPolicyEntries = remember {
+				ctx.resources.getStringArray(R.array.screenshots_policy).toList()
+			}
+			val screenshotsPolicyValues = remember { ScreenshotsPolicy.entries.names().toList() }
+			SettingsGroup(title = stringResource(R.string.privacy)) {
+				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.require_unlock),
+						subtitle = protectAppSummary,
+						checked = protectApp,
+						onCheckedChange = { requested ->
+							// The actual pref write happens in the fragment's callback after the
+							// user picks a lock method (or confirms a PIN).
+							onProtectToggle(requested)
+						},
+						icon = R.drawable.ic_lock,
+
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					ListSettingsItem(
+						title = stringResource(R.string.require_unlock_after),
+						entries = protectTimeoutEntries,
+						entryValues = protectTimeoutValues,
+						selectedValue = protectAppTimeout,
+						onValueChange = { protectAppTimeout = it },
+						icon = R.drawable.ic_timer,
+
+						shape = pos.shape,
+						enabled = protectApp,
+					)
+				}
+				item { pos ->
+					ListSettingsItem(
+						title = stringResource(R.string.screenshots_policy),
+						entries = screenshotsPolicyEntries,
+						entryValues = screenshotsPolicyValues,
+						selectedValue = screenshotsPolicy,
+						onValueChange = { screenshotsPolicy = it },
+						icon = R.drawable.ic_eye,
+						
+						shape = pos.shape,
+					)
+				}
+			}
+		}
 		item { Spacer(Modifier.height(24.dp).fillMaxWidth()) }
 	}
 }
@@ -664,97 +791,74 @@ private fun AppearanceScreen(
 @Composable
 private fun AppIconPicker(
 	selected: String,
-	selectedStyle: AppIconStyle,
 	scheme: ColorScheme,
 	isDark: Boolean,
 	isOled: Boolean,
-	onSelectStyle: (String) -> Unit,
 	onSelect: (String) -> Unit,
 ) {
 	val haptic = rememberHapticEffect()
 	val context = LocalContext.current
-	val styleLabels = listOf(R.string.app_icon_style_calligraphic, R.string.app_icon_style_chiseled)
-	val labels = listOf(R.string.app_icon_default, R.string.app_icon_themed, R.string.app_icon_mono, R.string.app_icon_static)
-	Column(
+	Row(
 		modifier = Modifier.fillMaxWidth(),
-		verticalArrangement = Arrangement.spacedBy(10.dp),
+		horizontalArrangement = Arrangement.spacedBy(8.dp),
 	) {
-		Text(
-			text = stringResource(R.string.app_icon_base),
-			style = MaterialTheme.typography.labelMedium,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
-		Row(
-			modifier = Modifier.fillMaxWidth(),
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
-		) {
-			AppIconStyle.entries.forEach { style ->
-				val res = AppIconManager.iconRes(AppIcon.DEFAULT, style, scheme, isDark, isOled)
-				val painter = remember(context, res) {
-					val adaptive = ContextCompat.getDrawable(context, res) as AdaptiveIconDrawable
-					DrawablePainter(LayerDrawable(arrayOf(adaptive.background, adaptive.foreground)))
-				}
-				PreviewTile(
-					label = stringResource(styleLabels[style.ordinal]),
-					selected = style == selectedStyle,
-					enabled = true,
-					onClick = {
-						haptic(HapticEffect.CONFIRM)
-						onSelectStyle(style.name)
-					},
-					aspectRatio = 1f,
-					modifier = Modifier
-						.weight(1f, fill = false)
-						.widthIn(max = 64.dp),
-				) {
-					Image(
-						painter = painter,
-						contentDescription = null,
-						modifier = Modifier.matchParentSize(),
-					)
+		AppIcon.entries.forEach { icon ->
+			val labelRes = when (icon) {
+				AppIcon.STATIC -> R.string.app_icon_static
+				AppIcon.DEFAULT -> R.string.app_icon_default
+				AppIcon.THEMED -> R.string.app_icon_themed
+				AppIcon.MONO -> R.string.app_icon_mono
+			}
+			val res = AppIconManager.iconRes(icon, scheme, isDark, isOled)
+			// Both layers edge to edge, so the tile's own rounded shape is the icon's shape.
+			val painter = remember(context, res, scheme) {
+				if (icon == AppIcon.THEMED && (scheme == ColorScheme.DEFAULT || scheme == ColorScheme.EXPRESSIVE)) {
+					loadAppIconPainter(context, res)
+				} else {
+					appIconPainterCache.getOrPut(res) { loadAppIconPainter(context.applicationContext, res) }
 				}
 			}
-		}
-		Text(
-			text = stringResource(R.string.app_icon_variant),
-			style = MaterialTheme.typography.labelMedium,
-			color = MaterialTheme.colorScheme.onSurfaceVariant,
-		)
-		Row(
-			modifier = Modifier.fillMaxWidth(),
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
-		) {
-			AppIcon.entries.forEach { icon ->
-				if (icon == AppIcon.STATIC) {
-					// Static turns the theming off, so it sits apart from the themed choices.
-					VerticalDivider(modifier = Modifier.padding(top = 8.dp).height(48.dp))
-				}
-				val res = AppIconManager.iconRes(icon, selectedStyle, scheme, isDark, isOled)
-				// Both layers edge to edge, so the tile's own rounded shape is the icon's shape.
-				val painter = remember(context, res) {
-					val adaptive = ContextCompat.getDrawable(context, res) as AdaptiveIconDrawable
-					DrawablePainter(LayerDrawable(arrayOf(adaptive.background, adaptive.foreground)))
-				}
-				PreviewTile(
-					label = stringResource(labels[icon.ordinal]),
-					selected = icon.name == selected,
-					enabled = true,
-					onClick = {
-						haptic(HapticEffect.CONFIRM)
-						onSelect(icon.name)
-					},
-					aspectRatio = 1f,
-					modifier = Modifier
-						.weight(1f, fill = false)
-						.widthIn(max = 64.dp),
-				) {
-					Image(
-						painter = painter,
-						contentDescription = null,
-						modifier = Modifier.matchParentSize(),
-					)
-				}
+			PreviewTile(
+				label = stringResource(labelRes),
+				selected = icon.name == selected,
+				enabled = true,
+				onClick = {
+					haptic(HapticEffect.CONFIRM)
+					onSelect(icon.name)
+				},
+				aspectRatio = 1f,
+				modifier = Modifier
+					.weight(1f, fill = false)
+					.widthIn(max = 64.dp),
+			) {
+				Image(
+					painter = painter,
+					contentDescription = null,
+					modifier = Modifier.matchParentSize(),
+				)
+			}
+			if (icon == AppIcon.STATIC) {
+				// Static keeps the icon fixed, so it sits apart on the left from the dynamic choices.
+				VerticalDivider(modifier = Modifier.padding(top = 8.dp).height(48.dp))
 			}
 		}
 	}
+}
+
+private var cachedAppLocales: List<Pair<String, String>>? = null
+
+private fun getCachedAppLocales(context: android.content.Context): List<Pair<String, String>> {
+	cachedAppLocales?.let { return it }
+	val loaded = context.getLocalesConfig().toList().sortedWithSafe(LocaleComparator()).map {
+		it.getDisplayName(it).toTitleCase(it) to it.toLanguageTag()
+	}
+	cachedAppLocales = loaded
+	return loaded
+}
+
+private val appIconPainterCache = HashMap<Int, DrawablePainter>()
+
+private fun loadAppIconPainter(context: android.content.Context, resId: Int): DrawablePainter {
+	val adaptive = ContextCompat.getDrawable(context, resId) as AdaptiveIconDrawable
+	return DrawablePainter(LayerDrawable(arrayOf(adaptive.background, adaptive.foreground)))
 }

@@ -376,7 +376,7 @@ class DiscoverViewModel @Inject constructor(
 		}
 		val missing = filter { models[it.id]?.manga !== it }
 		if (missing.isNotEmpty()) {
-			mapper.toListModelList(missing, ListMode.GRID, MangaListMapper.NO_BADGES).forEach { models[it.manga.id] = it }
+			mapper.toListModelList(missing, ListMode.GRID, 0).forEach { models[it.manga.id] = it }
 		}
 		return mapNotNull { models[it.id] }
 	}

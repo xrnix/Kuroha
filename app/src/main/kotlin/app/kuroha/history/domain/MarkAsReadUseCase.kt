@@ -23,7 +23,7 @@ class MarkAsReadUseCase @Inject constructor(
 			manga
 		}
 		val lastChapter = checkNotNull(details.chapters).last()
-		val pages = repo.getPages(lastChapter)
+		val pages = repo.getPages(details, lastChapter)
 		historyRepository.addOrUpdate(
 			manga = details,
 			chapterId = lastChapter.id,
@@ -47,4 +47,15 @@ class MarkAsReadUseCase @Inject constructor(
 			}
 		}
 	}
+
+	suspend operator fun invoke(items: Collection<Manga>, isRead: Boolean) {
+		if (isRead) {
+			supervisorScope {
+				items.map { launch { invoke(it) } }.joinAll()
+			}
+		} else {
+			historyRepository.delete(items.map { it.id })
+		}
+	}
+
 }

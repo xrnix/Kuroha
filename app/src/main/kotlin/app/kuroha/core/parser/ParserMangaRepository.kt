@@ -69,7 +69,8 @@ class ParserMangaRepository(
 	}
 
 	override suspend fun getPagesImpl(
-		chapter: MangaChapter
+		manga: Manga,
+		chapter: MangaChapter,
 	): List<MangaPage> = withMirrors {
 		parser.getPages(chapter)
 	}

@@ -50,6 +50,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class SourceLanguage(
+	val code: String,
+	val displayName: String,
+	val sourceCount: Int,
+	val isEnabled: Boolean,
+)
+
 data class ResolvedSource(
 	val source: MangaSource,
 	val languageSubtitle: String?,
@@ -69,6 +76,61 @@ class MangaSourcesRepository @Inject constructor(
 	private val sourceRanker: SourceRanker? = null,
 ) {
 
+	fun setSourcesHidden(sources: Collection<MangaSource>, hidden: Boolean): ReversibleHandle {
+		val packages = sources.mapNotNullTo(HashSet()) { (it.unwrap() as? MihonMangaSource)?.pkgName }
+		val before = settings.mihonHiddenPackages
+		settings.mihonHiddenPackages = if (hidden) before + packages else before - packages
+		return ReversibleHandle {
+			settings.mihonHiddenPackages = before
+		}
+	}
+
+
+	fun getSourceLanguages(): List<SourceLanguage> {
+		val counts = HashMap<String, Int>()
+		getActiveMihonSources().forEach { counts[it.language] = (counts[it.language] ?: 0) + 1 }
+		val hiddenLangs = settings.hiddenSourceLanguages
+		return counts.map { (code, count) ->
+			SourceLanguage(
+				code = code,
+				displayName = app.kuroha.extensions.runtime.getExternalExtensionLanguageAutonym(code),
+				sourceCount = count,
+				isEnabled = code !in hiddenLangs,
+			)
+		}.sortedBy { it.displayName.lowercase() }
+	}
+
+	fun setHiddenLanguages(codes: Set<String>) {
+		settings.hiddenSourceLanguages = codes
+	}
+
+	private fun hasMultiLanguageSources(): Boolean {
+		val manager = mihonExtensionManager ?: return false
+		return manager.getMihonMangaSources()
+			.groupBy { it.pkgName to it.catalogueSource.name }
+			.any { (_, group) -> group.mapTo(HashSet()) { it.language }.size > 1 }
+	}
+
+	fun observeHasMultiLanguageSources(): Flow<Boolean> {
+		val manager = mihonExtensionManager ?: return flowOf(false)
+		manager.initialize()
+		return combine(
+			manager.installedExtensions,
+			manager.isLoading,
+		) { _: Any?, _: Any? ->
+			hasMultiLanguageSources()
+		}.distinctUntilChanged()
+	}
+
+	fun observeMihonLoadingState(): Flow<Boolean> {
+		val manager = mihonExtensionManager ?: return flowOf(false)
+		return manager.isLoading
+	}
+
+	suspend fun ensureMihonSourcesLoaded() {
+		mihonExtensionManager?.ensureReady()
+	}
+
 	private val mihonExtensionManager: MihonExtensionManager?
 		get() = runCatching { mihonExtensionManagerProvider.get() }.getOrNull()
 
@@ -80,7 +142,7 @@ class MangaSourcesRepository @Inject constructor(
 		context = context,
 		db = db,
 		settings = settings,
-		mihonExtensionManagerProvider = javax.inject.Provider { MihonExtensionManager.getInstance() },
+		mihonExtensionManagerProvider = javax.inject.Provider { error("MihonExtensionManager unavailable") },
 		sourceRanker = null,
 	)
 

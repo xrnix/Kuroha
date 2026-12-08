@@ -57,9 +57,10 @@ class MangaPrefetchService : CoroutineIntentService() {
 		runCatchingCancellable { source.getDetails(manga) }
 	}
 
-	private suspend fun prefetchPages(chapter: MangaChapter) {
+	private suspend fun prefetchPages(chapter: MangaChapter, manga: Manga? = null) {
+		val m = manga ?: return
 		val source = mangaRepositoryFactory.create(chapter.source)
-		runCatchingCancellable { source.getPages(chapter) }
+		runCatchingCancellable { source.getPages(m, chapter) }
 	}
 
 	private suspend fun prefetchLast() {
@@ -77,7 +78,7 @@ class MangaPrefetchService : CoroutineIntentService() {
 		} else {
 			chapters.findById(history.chapterId) ?: chapters.firstOrNull()
 		} ?: return
-		runCatchingCancellable { repo.getPages(chapter) }
+		runCatchingCancellable { repo.getPages(last, chapter) }
 	}
 
 	companion object {

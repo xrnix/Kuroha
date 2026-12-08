@@ -1,12 +1,19 @@
 package app.kuroha.settings.compose
 
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.TypedArray
 import androidx.appcompat.R as appcompatR
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +35,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +49,6 @@ import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.rememberHapticEffect
 import com.google.android.material.R as materialR
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 
@@ -60,10 +69,12 @@ fun ColorSchemePickerRow(
 	enabled: Boolean = true,
 ) {
 	val context = LocalContext.current
+	val isDark = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+		Configuration.UI_MODE_NIGHT_YES
 	val haptic = rememberHapticEffect()
 	val schemes = remember { ColorScheme.getAvailableList() }
-	val previews = remember(schemes) {
-		schemes.map { it to resolveSchemeColors(context, it.styleResId) }
+	val previews = remember(schemes, isDark) {
+		schemes.map { it to resolveSchemeColorsCached(context, it, isDark) }
 	}
 	val listState = rememberLazyListState()
 
@@ -112,6 +123,13 @@ private fun ColorSchemeCard(
 	onClick: () -> Unit,
 ) {
 	val cardShape = RoundedCornerShape(16.dp)
+	val interactionSource = remember { MutableInteractionSource() }
+	val isPressed by interactionSource.collectIsPressedAsState()
+	val scale by animateFloatAsState(
+		targetValue = if (isPressed) 0.96f else 1f,
+		animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+		label = "colorSchemeScale",
+	)
 	val borderColor by animateColorAsState(
 		targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
 		label = "cardBorderColor",
@@ -121,11 +139,23 @@ private fun ColorSchemeCard(
 	Column(
 		modifier = Modifier
 			.width(96.dp)
-			.clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick),
+			.clickable(
+				interactionSource = interactionSource,
+				indication = null,
+				enabled = enabled,
+				onClick = onClick,
+			),
 		horizontalAlignment = Alignment.CenterHorizontally,
 	) {
 		Surface(
-			modifier = Modifier.size(width = 88.dp, height = 110.dp),
+			modifier = Modifier
+				.size(width = 88.dp, height = 110.dp)
+				.graphicsLayer {
+					scaleX = scale
+					scaleY = scale
+				}
+				.clip(cardShape)
+				.indication(interactionSource, LocalIndication.current),
 			shape = cardShape,
 			color = colors.surface,
 			border = border,
@@ -181,6 +211,22 @@ private data class SchemePreviewColors(
 	val surface: Color,
 	val onSurface: Color,
 )
+
+private val schemePreviewCache = HashMap<Long, SchemePreviewColors>()
+
+private fun resolveSchemeColorsCached(
+	context: Context,
+	scheme: ColorScheme,
+	isDark: Boolean,
+): SchemePreviewColors {
+	if (scheme == ColorScheme.DEFAULT || scheme == ColorScheme.EXPRESSIVE) {
+		return resolveSchemeColors(context, scheme.styleResId)
+	}
+	val key = (scheme.styleResId.toLong() shl 1) or if (isDark) 1L else 0L
+	return schemePreviewCache.getOrPut(key) {
+		resolveSchemeColors(context, scheme.styleResId)
+	}
+}
 
 /** Resolve a ColorScheme's primary/secondary/surface colors by inflating its theme overlay. */
 @android.annotation.SuppressLint("ResourceType")

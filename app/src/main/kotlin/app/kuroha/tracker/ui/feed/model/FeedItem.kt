@@ -2,18 +2,26 @@ package app.kuroha.tracker.ui.feed.model
 
 import app.kuroha.core.model.withOverride
 import app.kuroha.core.ui.model.MangaOverride
-import app.kuroha.list.ui.ListModelDiffCallback
 import app.kuroha.list.ui.model.ListModel
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.util.ifNullOrEmpty
+import app.kuroha.tracker.domain.model.TrackingLogItem
 
 data class FeedItem(
 	val id: Long,
 	private val override: MangaOverride?,
 	val manga: Manga,
-	val count: Int,
+	val chapters: List<TrackingLogItem.Chapter>,
 	val isNew: Boolean,
+	val groupPosition: GroupPosition = GroupPosition.SINGLE,
+	val isExpanded: Boolean = false,
 ) : ListModel {
+
+	// Position within a date group, used to shape the segmented list background.
+	enum class GroupPosition { SINGLE, FIRST, MIDDLE, LAST }
+
+	val count: Int
+		get() = chapters.size
 
 	val imageUrl: String?
 		get() = override?.coverUrl.ifNullOrEmpty { manga.coverUrl }
@@ -25,11 +33,5 @@ data class FeedItem(
 
 	override fun areItemsTheSame(other: ListModel): Boolean {
 		return other is FeedItem && other.id == id
-	}
-
-	override fun getChangePayload(previousState: ListModel): Any? = when {
-		previousState !is FeedItem -> null
-		isNew != previousState.isNew -> ListModelDiffCallback.PAYLOAD_ANYTHING_CHANGED
-		else -> super.getChangePayload(previousState)
 	}
 }

@@ -291,11 +291,6 @@ class MihonMangaRepository(
 		).copy(id = manga.id)
 	}
 
-	override suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> = getPagesImpl(manga, chapter)
-
-	override suspend fun getPagesImpl(chapter: MangaChapter): List<MangaPage> =
-		getPagesImpl(Manga(id = 0L, title = "", altTitle = null, url = "", publicUrl = "", rating = 0f, isNsfw = false, coverUrl = "", largeCoverUrl = null, description = null, tags = emptySet(), state = null, author = null, source = source), chapter)
-
 	override suspend fun getPagesImpl(manga: Manga, chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
 		// A novel chapter is one "page" of prose, fetched later by getChapterHtml. Same shape as the
 		// LNReader repository so the text reader treats both kinds of novel identically, and no
@@ -626,7 +621,7 @@ class MihonMangaRepository(
 }
 
 /**
- * Mihon sources return newest-first; DropSauce/Kotatsu consumers use oldest-first.
+ * Mihon sources return newest-first; Kuroha/Kotatsu consumers use oldest-first.
  *
  * Keep this as a reversal rather than a chapter-number sort: source order is authoritative and
  * scanlator variants commonly share the same recognized chapter number.

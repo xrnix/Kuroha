@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.kuroha.R
+import app.kuroha.settings.compose.asHero
 
 private const val MIN_PIN_LENGTH = 4
 private const val MAX_PIN_LENGTH = 24
@@ -111,7 +112,7 @@ fun ProtectScreen(
 			Spacer(Modifier.height(24.dp))
 			Text(
 				text = stringResource(R.string.app_name),
-				style = MaterialTheme.typography.headlineMedium,
+				style = MaterialTheme.typography.headlineMedium.asHero(),
 				color = MaterialTheme.colorScheme.onSurface,
 				textAlign = TextAlign.Center,
 			)

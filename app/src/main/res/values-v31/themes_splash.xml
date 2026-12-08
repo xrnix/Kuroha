@@ -15,10 +15,10 @@
 
 	<style name="Theme.Kotatsu.Splash.Expressive" />
 	<style name="Theme.Kotatsu.Splash.Kuroha">
-		<item name="windowSplashScreenBackground">@color/kuroha_surfaceContainer</item>
-		<item name="android:windowSplashScreenBackground">@color/kuroha_surfaceContainer</item>
-		<item name="splashShapeColor">@color/kuroha_primary</item>
-		<item name="splashLogoColor">@color/kuroha_onPrimary</item>
+		<item name="windowSplashScreenBackground">@color/kotatsu_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/kotatsu_surfaceContainer</item>
+		<item name="splashShapeColor">@color/kotatsu_primary</item>
+		<item name="splashLogoColor">@color/kotatsu_onPrimary</item>
 	</style>
 	<style name="Theme.Kotatsu.Splash.Kanade">
 		<item name="windowSplashScreenBackground">@color/kanade_surfaceContainer</item>

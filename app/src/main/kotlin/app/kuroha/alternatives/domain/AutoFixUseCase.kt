@@ -31,17 +31,18 @@ class AutoFixUseCase @Inject constructor(
 	private val mangaDataRepository: MangaDataRepository,
 ) {
 
+	/**
+	 * @param targets source names in priority order. Null is the library "Fix" action: only a broken
+	 * entry is replaced, by the healthy match with the most chapters among every enabled source.
+	 * Otherwise the entry is always replaced, by the working match in [targets] with the most chapters.
+	 */
 	suspend operator fun invoke(mangaId: Long, targets: List<String>? = null): Pair<Manga, Manga?> {
 		val seed = loadSeed(mangaId)
 		val replacement = if (targets == null) {
 			if (seed.isHealthy()) {
 				return seed to null // no fix required
 			}
-			val sourceScope = alternativesUseCase.getSourceScopeOptions(
-				ref = seed.source,
-				sameLanguageOnly = true,
-			).defaultScope
-			alternativesUseCase(seed, sourceScope = sourceScope)
+			alternativesUseCase(seed, AlternativeSourceScope.Enabled)
 				.filter { it.isHealthy() }
 				.runningFold<Manga, Manga?>(null) { best, candidate ->
 					if (best == null || best < candidate) {
@@ -61,6 +62,7 @@ class AutoFixUseCase @Inject constructor(
 		mangaDataRepository.findMangaById(mangaId, withChapters = true),
 	) { "Manga $mangaId not found" }.getDetailsSafe()
 
+	/** Every match found in [targets], in [targets] order. Sources still searching after 40s are dropped. */
 	suspend fun findCandidates(seed: Manga, targets: List<String>): List<Manga> {
 		val found = ArrayList<Manga>()
 		withTimeoutOrNull(TimeUnit.SECONDS.toMillis(40)) {
@@ -69,13 +71,18 @@ class AutoFixUseCase @Inject constructor(
 		return found.sortedBy { targets.indexOf(it.source.name) }
 	}
 
-	suspend fun pickWorking(candidates: List<Manga>): Manga? = candidates.firstOrNull { it.isHealthy() }
+	/** The candidate with the most chapters whose first chapter actually serves pages; ties go by [candidates] order. */
+	suspend fun pickWorking(candidates: List<Manga>): Manga? =
+		candidates.sortedByDescending { it.chaptersCount() }.firstOrNull { it.isHealthy() }
 
 	private suspend fun Manga.isHealthy(): Boolean = runCatchingCancellable {
 		val repo = mangaRepositoryFactory.create(source)
 		val details = if (this.chapters != null) this else repo.getDetails(this)
 		val firstChapter = details.chapters?.firstOrNull() ?: return@runCatchingCancellable false
 		val pageUrl = repo.getPageUrl(repo.getPages(details, firstChapter).first())
+		// Most sources expose a fetchable http(s) page url. Some extensions (e.g. MangaDex) return a
+		// relative imageUrl whose host is resolved internally by getImage(), so a non-blank url from
+		// an external source still indicates a healthy, page-serving source.
 		pageUrl.toHttpUrlOrNull() != null || (source.isExternalSource() && pageUrl.isNotEmpty())
 	}.getOrDefault(false)
 

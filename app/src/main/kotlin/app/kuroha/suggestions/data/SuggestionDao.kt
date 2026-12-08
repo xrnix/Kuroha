@@ -34,25 +34,16 @@ abstract class SuggestionDao : MangaQueryBuilder.ConditionCallback {
 	)
 
 	@Transaction
-	@Query("SELECT manga.* FROM suggestions LEFT JOIN manga ON manga.manga_id = suggestions.manga_id ORDER BY relevance DESC LIMIT :limit")
+	@Query("SELECT manga.* FROM suggestions INNER JOIN manga ON manga.manga_id = suggestions.manga_id ORDER BY relevance DESC LIMIT :limit")
 	abstract suspend fun getTopManga(limit: Int): List<MangaWithTags>
 
-	@Transaction
-	open suspend fun getRandom(limit: Int): List<MangaWithTags> {
-		val ids = getRandomIds(limit)
-		return getByIds(ids)
-	}
-
-	@Query("SELECT COUNT(*) FROM suggestions")
-	abstract suspend fun count(): Int
-
-	@Query("SELECT manga.title FROM suggestions LEFT JOIN manga ON suggestions.manga_id = manga.manga_id WHERE manga.title LIKE :query")
+	@Query("SELECT manga.title FROM suggestions INNER JOIN manga ON suggestions.manga_id = manga.manga_id WHERE manga.title LIKE :query")
 	abstract suspend fun getTitles(query: String): List<String>
 
-	@Query("SELECT tags.* FROM suggestions LEFT JOIN tags ON (tag_id IN (SELECT tag_id FROM manga_tags WHERE manga_tags.manga_id = suggestions.manga_id)) GROUP BY tag_id ORDER BY COUNT(tags.tag_id) DESC LIMIT :limit")
+	@Query("SELECT tags.* FROM suggestions INNER JOIN manga_tags ON manga_tags.manga_id = suggestions.manga_id INNER JOIN tags ON tags.tag_id = manga_tags.tag_id GROUP BY tags.tag_id ORDER BY COUNT(tags.tag_id) DESC LIMIT :limit")
 	abstract suspend fun getTopTags(limit: Int): List<TagEntity>
 
-	@Query("SELECT manga.source AS count FROM suggestions LEFT JOIN manga ON manga.manga_id = suggestions.manga_id GROUP BY manga.source ORDER BY COUNT(manga.source) DESC LIMIT :limit")
+	@Query("SELECT manga.source AS count FROM suggestions INNER JOIN manga ON manga.manga_id = suggestions.manga_id GROUP BY manga.source ORDER BY COUNT(manga.source) DESC LIMIT :limit")
 	abstract suspend fun getTopSources(limit: Int): List<String>
 
 	@Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -64,18 +55,18 @@ abstract class SuggestionDao : MangaQueryBuilder.ConditionCallback {
 	@Query("DELETE FROM suggestions")
 	abstract suspend fun deleteAll()
 
+	@Query("SELECT * FROM suggestions WHERE manga_id = :mangaId")
+	abstract suspend fun find(mangaId: Long): SuggestionEntity?
+
+	@Query("DELETE FROM suggestions WHERE manga_id = :mangaId")
+	abstract suspend fun delete(mangaId: Long)
+
 	@Transaction
 	open suspend fun upsert(entity: SuggestionEntity) {
 		if (update(entity) == 0) {
 			insert(entity)
 		}
 	}
-
-	@Query("SELECT * FROM manga WHERE manga_id IN (:ids)")
-	protected abstract suspend fun getByIds(ids: LongArray): List<MangaWithTags>
-
-	@Query("SELECT manga_id FROM suggestions ORDER BY RANDOM() LIMIT :limit")
-	protected abstract suspend fun getRandomIds(limit: Int): LongArray
 
 	@Transaction
 	@RawQuery(observedEntities = [SuggestionEntity::class])
@@ -89,6 +80,16 @@ abstract class SuggestionDao : MangaQueryBuilder.ConditionCallback {
 				option.mangaSource.name,
 			)
 		}"
+
+		is ListFilterOption.ExcludeSources -> if (option.sourceNames.isEmpty()) {
+			"1"
+		} else {
+			"(SELECT source FROM manga WHERE manga.manga_id = suggestions.manga_id) NOT IN (${option.sourceNames.joinToString(",") { sqlEscapeString(it) }})"
+		}
+
+		is ListFilterOption.State -> option.state?.let {
+			"(SELECT state FROM manga WHERE manga.manga_id = suggestions.manga_id) = ${sqlEscapeString(it.name)}"
+		}
 
 		else -> null
 	}

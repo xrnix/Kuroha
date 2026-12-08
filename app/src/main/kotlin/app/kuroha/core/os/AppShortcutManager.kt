@@ -3,7 +3,7 @@ package app.kuroha.core.os
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ShortcutManager
-import android.os.Build
+import android.os.PersistableBundle
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -17,13 +17,13 @@ import coil3.size.Scale
 import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.kuroha.R
 import app.kuroha.core.LocalizedAppContext
 import app.kuroha.core.db.TABLE_HISTORY
 import app.kuroha.core.model.getTitle
-import app.kuroha.core.model.isNsfw
 import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.nav.ReaderIntent
 import app.kuroha.core.parser.MangaDataRepository
@@ -34,80 +34,72 @@ import app.kuroha.core.util.ext.getDrawableOrThrow
 import app.kuroha.core.util.ext.mangaSourceExtra
 import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.core.util.ext.processLifecycleScope
+import app.kuroha.core.util.ext.stableMangaCoverKey
 import app.kuroha.history.data.HistoryRepository
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.util.ifNullOrEmpty
 import org.koitharu.kotatsu.parsers.util.mapNotNullToSet
+import org.koitharu.kotatsu.parsers.util.nullIfEmpty
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
+
+private const val EXTRA_ICON_COVER = "icon_cover"
 
 @Singleton
 class AppShortcutManager @Inject constructor(
 	@LocalizedAppContext private val context: Context,
-	private val coil: ImageLoader,
+	private val coilProvider: Provider<ImageLoader>,
 	private val historyRepository: HistoryRepository,
 	private val mangaRepository: MangaDataRepository,
 	private val settings: AppSettings,
 ) : InvalidationTracker.Observer(TABLE_HISTORY), SharedPreferences.OnSharedPreferenceChangeListener {
 
-	private companion object {
-
-		/**
-		 * How much extra history to read when adult titles are being filtered out.
-		 */
-		const val HISTORY_OVERFETCH = 4
-	}
-
 	private val iconSize by lazy {
 		Size(ShortcutManagerCompat.getIconMaxWidth(context), ShortcutManagerCompat.getIconMaxHeight(context))
 	}
+	private val jobLock = Any()
 	private var shortcutsUpdateJob: Job? = null
-
-	/**
-	 * Whether the launcher takes pinned shortcuts. Asking is a call to the system's shortcut service, which is
-	 * slow to answer while it is busy, as it is right after the shortcuts here are updated on leaving the reader.
-	 * Asked from the main thread each time a menu opened, that froze the screen, so it is asked once, off it.
-	 * Most launchers do, which is what is assumed until the answer is in.
-	 */
-	@Volatile
-	var isPinShortcutSupported: Boolean = true
-		private set
 
 	init {
 		settings.subscribe(this)
-		processLifecycleScope.launch(Dispatchers.Default) {
-			isPinShortcutSupported = runCatchingCancellable {
-				ShortcutManagerCompat.isRequestPinShortcutSupported(context)
-			}.getOrDefault(false)
-		}
 	}
 
 	override fun onInvalidated(tables: Set<String>) {
 		if (!settings.isDynamicShortcutsEnabled) {
 			return
 		}
-		val prevJob = shortcutsUpdateJob
-		shortcutsUpdateJob = processLifecycleScope.launch(Dispatchers.Default) {
-			prevJob?.join()
-			updateShortcutsImpl()
-		}
+		scheduleUpdate()
 	}
 
 	override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-		when (key) {
-			AppSettings.KEY_SHORTCUTS -> if (settings.isDynamicShortcutsEnabled) {
-				onInvalidated(emptySet())
+		if (key == AppSettings.KEY_SHORTCUTS) {
+			if (settings.isDynamicShortcutsEnabled) {
+				scheduleUpdate()
 			} else {
-				clearShortcuts()
+				synchronized(jobLock) {
+					val prevJob = shortcutsUpdateJob
+					shortcutsUpdateJob = processLifecycleScope.launch(Dispatchers.Default) {
+						prevJob?.cancelAndJoin()
+						if (!settings.isDynamicShortcutsEnabled) {
+							clearShortcuts()
+						}
+					}
+				}
 			}
+		}
+	}
 
-			// Rebuild straight away, so turning the filter on removes what is already on the home screen
-			// instead of waiting for the next history change.
-			AppSettings.KEY_SHORTCUTS_NO_NSFW,
-			AppSettings.KEY_DISABLE_NSFW -> if (settings.isDynamicShortcutsEnabled) {
-				onInvalidated(emptySet())
+	private fun scheduleUpdate() {
+		synchronized(jobLock) {
+			val prevJob = shortcutsUpdateJob
+			shortcutsUpdateJob = processLifecycleScope.launch(Dispatchers.Default) {
+				prevJob?.join()
+				if (settings.isDynamicShortcutsEnabled) {
+					updateShortcutsImpl()
+				}
 			}
 		}
 	}
@@ -136,7 +128,7 @@ class AppShortcutManager @Inject constructor(
 
 	@VisibleForTesting
 	suspend fun await(): Boolean {
-		return shortcutsUpdateJob?.join() != null
+		return synchronized(jobLock) { shortcutsUpdateJob }?.join() != null
 	}
 
 	fun notifyMangaOpened(mangaId: Long) {
@@ -144,21 +136,45 @@ class AppShortcutManager @Inject constructor(
 	}
 
 	fun isDynamicShortcutsAvailable(): Boolean {
-		return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 &&
-			context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity > 0
+		return context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity > 0
 	}
 
+	/**
+	 * Android keeps every icon it is sent as a file until the next reboot (Android 14+), and the reader
+	 * rewrites the history every few seconds, so icons are only sent for new shortcuts or changed covers.
+	 */
 	private suspend fun updateShortcutsImpl() = runCatchingCancellable {
 		val maxShortcuts = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(5)
-		val skipNsfw = settings.isShortcutsNsfwDisabled || settings.isNsfwContentDisabled
-		// Over-fetch when filtering, so a run of adult titles at the top of the history does not leave
-		// the launcher with only one or two shortcuts.
-		val limit = if (skipNsfw) maxShortcuts * HISTORY_OVERFETCH else maxShortcuts
-		val shortcuts = historyRepository.getList(0, limit)
-			.filter { x -> x.title.isNotEmpty() && (!skipNsfw || !x.isNsfw()) }
-			.take(maxShortcuts)
-			.map { buildShortcutInfo(it) }
-		ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+		val mangaList = historyRepository.getList(0, maxShortcuts)
+			.filter { x -> x.title.isNotEmpty() }
+		val published = ShortcutManagerCompat.getDynamicShortcuts(context).sortedBy { it.rank }
+		val iconCovers = published.associate { it.id to it.extras?.getString(EXTRA_ICON_COVER) }
+		val needsIcon = mangaList.filter {
+			val id = it.id.toString()
+			!iconCovers.containsKey(id) || iconCovers[id] != it.coverUrl?.nullIfEmpty()
+		}
+		if (needsIcon.isEmpty() &&
+			published.map { it.id to it.shortLabel.toString() } == mangaList.map { it.id.toString() to it.shortcutTitle() }
+		) {
+			return@runCatchingCancellable
+		}
+		val ids = mangaList.mapTo(HashSet()) { it.id.toString() }
+		val stale = iconCovers.keys.filterNot { it in ids }
+		if (stale.isNotEmpty()) {
+			ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
+		}
+		val added = needsIcon.map { buildShortcutInfo(it) }
+		if (added.isNotEmpty()) {
+			ShortcutManagerCompat.addDynamicShortcuts(context, added)
+		}
+		val covers = iconCovers + added.associate { it.id to it.extras?.getString(EXTRA_ICON_COVER) }
+		// Every shortcut gets its rank, so the order follows the history whatever was added or removed
+		ShortcutManagerCompat.updateShortcuts(
+			context,
+			mangaList.mapIndexed { rank, manga ->
+				mangaShortcutBuilder(manga, covers[manga.id.toString()]).setRank(rank).build()
+			},
+		)
 	}.onFailure {
 		it.printStackTraceDebug()
 	}
@@ -170,43 +186,72 @@ class AppShortcutManager @Inject constructor(
 		}
 	}
 
-	private suspend fun buildShortcutInfo(manga: Manga): ShortcutInfoCompat = withContext(Dispatchers.Default) {
-		val icon = runCatchingCancellable {
-			coil.execute(
-				ImageRequest.Builder(context)
-					.data(manga.coverUrl)
-					.size(iconSize)
-					.mangaSourceExtra(manga.source)
-					.scale(Scale.FILL)
-					.transformations(ThumbnailTransformation())
-					.build(),
-			).getDrawableOrThrow().toBitmap()
-		}.fold(
-			onSuccess = { IconCompat.createWithAdaptiveBitmap(it) },
-			onFailure = { IconCompat.createWithResource(context, R.drawable.ic_shortcut_default) },
-		)
-		mangaRepository.storeManga(manga, replaceExisting = true)
-		val title = manga.title.ifEmpty {
-			manga.altTitles.firstOrNull()
-		}.ifNullOrEmpty {
-			context.getString(R.string.unknown)
+	/** Sends the new picture after a pull-to-refresh replaced the cover behind the same link. */
+	suspend fun onCoverRefreshed(manga: Manga) {
+		val id = manga.id.toString()
+		val shortcut = ShortcutManagerCompat.getShortcuts(
+			context,
+			ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_PINNED,
+		).find { it.id == id } ?: return
+		ShortcutManagerCompat.updateShortcuts(context, listOf(buildShortcutInfo(manga, shortcut.rank)))
+	}
+
+	private suspend fun buildShortcutInfo(manga: Manga, rank: Int = 0): ShortcutInfoCompat = withContext(Dispatchers.Default) {
+		val coverUrl = manga.coverUrl?.nullIfEmpty()
+		val cover = if (coverUrl != null) {
+			runCatchingCancellable {
+				coilProvider.get().execute(
+					ImageRequest.Builder(context)
+						.data(coverUrl)
+						.size(iconSize)
+						.mangaSourceExtra(manga.source)
+						.stableMangaCoverKey(manga, coverUrl)
+						.scale(Scale.FILL)
+						.transformations(ThumbnailTransformation())
+						.build(),
+				).getDrawableOrThrow().toBitmap()
+			}.getOrNull()
+		} else {
+			null
 		}
-		ShortcutInfoCompat.Builder(context, manga.id.toString())
+		mangaRepository.storeManga(manga, replaceExisting = true)
+		// A placeholder icon records no cover, so the next update tries the cover again
+		mangaShortcutBuilder(manga, if (cover != null) coverUrl else null)
+			.setRank(rank)
+			.setIcon(
+				if (cover != null) {
+					IconCompat.createWithAdaptiveBitmap(cover)
+				} else {
+					IconCompat.createWithResource(context, R.drawable.ic_shortcut_default)
+				},
+			).build()
+	}
+
+	/** [iconCover] is the cover the shortcut's icon was made from. */
+	private fun mangaShortcutBuilder(manga: Manga, iconCover: String?): ShortcutInfoCompat.Builder {
+		val title = manga.shortcutTitle()
+		return ShortcutInfoCompat.Builder(context, manga.id.toString())
 			.setShortLabel(title)
 			.setLongLabel(title)
-			.setIcon(icon)
 			.setLongLived(true)
+			.setExtras(PersistableBundle(1).apply { putString(EXTRA_ICON_COVER, iconCover) })
 			.setIntent(
 				ReaderIntent.Builder(context)
 					.mangaId(manga.id)
 					.build()
 					.intent,
-			).build()
+			)
+	}
+
+	private fun Manga.shortcutTitle(): String = title.ifEmpty {
+		altTitles.firstOrNull()
+	}.ifNullOrEmpty {
+		context.getString(R.string.unknown)
 	}
 
 	private suspend fun buildShortcutInfo(source: MangaSource): ShortcutInfoCompat = withContext(Dispatchers.Default) {
 		val icon = runCatchingCancellable {
-			coil.execute(
+			coilProvider.get().execute(
 				ImageRequest.Builder(context)
 					.data(source.faviconUri())
 					.mangaSourceExtra(source)
@@ -227,4 +272,6 @@ class AppShortcutManager @Inject constructor(
 			.setIntent(AppRouter.listIntent(context, source, null, null))
 			.build()
 	}
+	fun isPinShortcutSupported(): Boolean = androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(context)
+
 }

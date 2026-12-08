@@ -17,8 +17,12 @@ import kotlinx.coroutines.sync.withLock
 import app.kuroha.extensions.runtime.ExternalExtensionManagerFacade
 import app.kuroha.mihon.model.MihonLoadResult
 import app.kuroha.mihon.model.MihonMangaSource
+import app.kuroha.core.db.MangaDatabase
+import app.kuroha.core.model.ContentWarning
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.observeAsFlow
+import app.kuroha.core.util.ext.printStackTraceDebug
+import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,13 +31,12 @@ class MihonExtensionManager @Inject constructor(
 	@ApplicationContext private val context: Context,
 	private val loader: MihonExtensionLoader,
 	private val settings: AppSettings,
+	private val db: MangaDatabase,
 ) {
 
 	companion object {
 		@Volatile
 		private var activeInstance: MihonExtensionManager? = null
-
-		fun getInstance(): MihonExtensionManager? = activeInstance
 
 		fun getById(sourceId: Long): MihonMangaSource? = activeInstance?.getMihonMangaSourceById(sourceId)
 
@@ -45,12 +48,14 @@ class MihonExtensionManager @Inject constructor(
 		 */
 		fun isNovelSourceId(sourceId: Long): Boolean {
 			val instance = activeInstance ?: return false
-			return instance.getMihonMangaSourceById(sourceId)?.isNovel == true
+			instance.getMihonMangaSourceById(sourceId)?.let { return it.isNovel }
+			return sourceId in instance.knownNovelSourceIds
 		}
 	}
 
+	/** Snapshot of [AppSettings.novelSourceIds], refreshed after every extension scan. */
 	@Volatile
-	private var knownNovelSourceIds: Set<Long> = emptySet()
+	private var knownNovelSourceIds: Set<Long> = settings.novelSourceIds
 
 	private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 	private val refreshMutex = Mutex()
@@ -94,6 +99,18 @@ class MihonExtensionManager @Inject constructor(
 
 	init {
 		activeInstance = this
+		// Titles saved before their extension was known as 18+ (or before it was installed) get marked
+		// here, so the SFW filter hides them. They stay marked after the extension is uninstalled.
+		scope.launch {
+			installedExtensions.collect {
+				val wrapped = facade.getWrappedSources()
+				val names = wrapped.filter { it.contentWarning == ContentWarning.NSFW }.map { it.name }
+				if (names.isNotEmpty()) {
+					runCatchingCancellable { names.chunked(500).forEach { db.getMangaDao().markNsfw(it) } }.onFailure { it.printStackTraceDebug() }
+				}
+				rememberMixedSources(wrapped)
+			}
+		}
 		scope.launch {
 			settings.observeAsFlow(AppSettings.KEY_PRIVATE_INSTALLER) { isPrivateInstallEnabled }
 				.drop(1)
@@ -115,7 +132,25 @@ class MihonExtensionManager @Inject constructor(
 	}
 
 	private fun rememberNovelSources() {
-		knownNovelSourceIds = facade.getWrappedSources().filter { it.isNovel }.mapTo(HashSet()) { it.sourceId }
+		// Uninstalled extensions keep their entry, so their titles still count as novels (e.g. when migrating)
+		val loaded = facade.getWrappedSources()
+		val ids = knownNovelSourceIds - loaded.mapTo(HashSet()) { it.sourceId } +
+			loaded.filter { it.isNovel }.map { it.sourceId }
+		knownNovelSourceIds = ids
+		if (settings.novelSourceIds != ids) {
+			settings.novelSourceIds = ids
+		}
+	}
+
+	private fun rememberMixedSources(loaded: List<MihonMangaSource>) {
+		// Keep uninstalled Mixed extensions remembered so "SFW only" still hides their titles,
+		// while dropping any installed extension whose rating changed away from Mixed.
+		val loadedNames = loaded.mapTo(HashSet(loaded.size)) { it.name }
+		val liveMixed = loaded.filter { it.contentWarning == ContentWarning.MIXED }.map { it.name }
+		val updated = settings.mixedSourceNames - loadedNames + liveMixed
+		if (settings.mixedSourceNames != updated) {
+			settings.mixedSourceNames = updated
+		}
 	}
 
 	suspend fun ensureReady(forceRefresh: Boolean = false) {

@@ -1,7 +1,13 @@
 package app.kuroha.scrobbling.common.data
 
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.HttpStatusException
+import org.koitharu.kotatsu.parsers.util.await
+import java.net.HttpURLConnection
 import app.kuroha.scrobbling.common.domain.model.ScrobblerManga
 import app.kuroha.scrobbling.common.domain.model.ScrobblerMangaInfo
+import app.kuroha.scrobbling.common.domain.model.ScrobblerMangaType
 import app.kuroha.scrobbling.common.domain.model.ScrobblerUser
 
 interface ScrobblerRepository {
@@ -20,13 +26,48 @@ interface ScrobblerRepository {
 
 	suspend fun unregister(mangaId: Long)
 
-	suspend fun findManga(query: String, offset: Int): List<ScrobblerManga>
+	/** Deletes [entity]'s entry from the user's list on the website. Leaves the local link alone. */
+	suspend fun deleteRate(entity: ScrobblingEntity)
+
+	suspend fun findManga(query: String, offset: Int, type: ScrobblerMangaType): List<ScrobblerManga>
 
 	suspend fun getMangaInfo(id: Long): ScrobblerMangaInfo
 
-	suspend fun createRate(mangaId: Long, scrobblerMangaId: Long)
+	/**
+	 * Registers the manga on the service, or adopts the entry already there.
+	 *
+	 * @return `true` when the service already had an entry, whose status, rating and progress were
+	 * stored as-is. Callers must not overwrite them; `false` means the entry was just created and its
+	 * fields are placeholders that still need filling in.
+	 */
+	suspend fun createRate(mangaId: Long, scrobblerMangaId: Long): Boolean
+
+	suspend fun refreshRate(entity: ScrobblingEntity): ScrobblingEntity
 
 	suspend fun updateRate(rateId: Int, mangaId: Long, chapter: Int)
 
-	suspend fun updateRate(rateId: Int, mangaId: Long, rating: Float, status: String?, comment: String?)
+	/**
+	 * @param setStartDate writes today as the reading start date. Left alone otherwise, so a date the
+	 * user set on the website is never disturbed by an unrelated rating or note edit.
+	 */
+	suspend fun updateRate(
+		rateId: Int,
+		mangaId: Long,
+		rating: Float,
+		status: String?,
+		comment: String?,
+		setStartDate: Boolean,
+	)
+}
+
+/**
+ * Sends a DELETE. Services answer 200 or 204, and 404 means the entry is already gone — the outcome
+ * the caller wanted, so only other failures throw.
+ */
+internal suspend fun OkHttpClient.deleteRemote(url: String) {
+	newCall(Request.Builder().url(url).delete().build()).await().use { response ->
+		if (!response.isSuccessful && response.code != HttpURLConnection.HTTP_NOT_FOUND) {
+			throw HttpStatusException(response.message, response.code, url)
+		}
+	}
 }

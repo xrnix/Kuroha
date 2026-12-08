@@ -3,6 +3,7 @@ package app.kuroha.stats.data
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import app.kuroha.history.data.HistoryEntity
 
 @Entity(
@@ -16,11 +17,14 @@ import app.kuroha.history.data.HistoryEntity
 			onDelete = ForeignKey.CASCADE,
 		),
 	],
+	indices = [
+		Index(value = ["started_at"]),
+	],
 )
 data class StatsEntity(
 	@ColumnInfo(name = "manga_id") val mangaId: Long,
 	@ColumnInfo(name = "started_at") val startedAt: Long,
 	@ColumnInfo(name = "duration") val duration: Long,
 	@ColumnInfo(name = "pages") val pages: Int,
-	@ColumnInfo(name = "chapters", defaultValue = "0") val chapters: Int = 0,
+	@ColumnInfo(name = "chapters") val chapters: Int = 0,
 )

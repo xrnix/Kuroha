@@ -1,14 +1,12 @@
 package app.kuroha.core.nav
 
-import android.accounts.Account
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.View
 import androidx.annotation.CheckResult
 import androidx.annotation.UiContext
@@ -25,35 +23,33 @@ import dagger.hilt.android.EntryPointAccessors
 import app.kuroha.BuildConfig
 import app.kuroha.R
 import app.kuroha.alternatives.ui.AlternativesActivity
-import app.kuroha.alternatives.ui.SourceReplacementActivity
-import app.kuroha.backups.ui.backup.BackupDialogFragment
-import app.kuroha.backups.ui.restore.RestoreDialogFragment
 import app.kuroha.bookmarks.ui.AllBookmarksActivity
 import app.kuroha.browser.BrowserActivity
 import app.kuroha.browser.cloudflare.CloudFlareActivity
-import app.kuroha.browser.cloudflare.CloudFlareHiddenActivity
 import app.kuroha.core.exceptions.CloudFlareProtectedException
 import app.kuroha.core.image.CoilMemoryCacheKey
+import app.kuroha.core.logs.breadcrumb
 import app.kuroha.core.model.FavouriteCategory
 import app.kuroha.core.model.MangaSourceInfo
-import app.kuroha.core.model.appUrl
+import app.kuroha.core.model.MissingMangaSource
 import app.kuroha.core.model.getTitle
 import app.kuroha.core.model.isBroken
 import app.kuroha.core.model.isLocal
+import app.kuroha.core.model.unwrap
+import app.kuroha.core.util.ShareHelper
 import app.kuroha.core.model.parcelable.ParcelableManga
 import app.kuroha.core.model.parcelable.ParcelableMangaListFilter
 import app.kuroha.core.model.parcelable.ParcelableMangaPage
 import app.kuroha.core.network.CommonHeaders
-import app.kuroha.core.parser.external.ExternalMangaSource
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ReaderMode
 import app.kuroha.core.prefs.TriStateOption
-import app.kuroha.core.ui.dialog.BigButtonsAlertDialog
-import app.kuroha.core.ui.dialog.ErrorDetailsDialog
-import app.kuroha.core.ui.dialog.buildAlertDialog
+import app.kuroha.core.ui.dialog.DialogAction
+import app.kuroha.core.ui.dialog.showActionChoiceDialog
 import app.kuroha.core.util.ext.connectivityManager
+import app.kuroha.core.util.ext.copyToClipboard
 import app.kuroha.core.util.ext.findActivity
-import app.kuroha.core.util.ext.getThemeDrawable
 import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.core.util.ext.toFileOrNull
 import app.kuroha.core.util.ext.toUriOrNull
@@ -65,26 +61,28 @@ import app.kuroha.details.ui.scrobbling.ScrobblingInfoSheet
 import app.kuroha.download.ui.dialog.DownloadDialogFragment
 import app.kuroha.download.ui.list.DownloadsActivity
 import app.kuroha.favourites.ui.FavouritesActivity
+import app.kuroha.favourites.ui.categories.CategoriesOrderSheet
+import app.kuroha.favourites.ui.categories.CategoriesSortSheet
 import app.kuroha.favourites.ui.categories.FavouriteCategoriesActivity
 import app.kuroha.favourites.ui.categories.edit.FavouritesCategoryEditActivity
+import app.kuroha.favourites.ui.categories.select.DefaultCategoryDialog
 import app.kuroha.favourites.ui.categories.select.FavoriteDialog
+import app.kuroha.favourites.ui.duplicates.DuplicatesSheet
 import app.kuroha.filter.ui.FilterCoordinator
 import app.kuroha.filter.ui.mihon.MihonFilterSheetFragment
+import app.kuroha.filter.ui.mihon.MihonSortSheet
 import app.kuroha.filter.ui.sheet.FilterSheetFragment
 import app.kuroha.filter.ui.tags.TagsCatalogSheet
-import app.kuroha.history.ui.HistoryActivity
 import app.kuroha.image.ui.ImageActivity
 import app.kuroha.list.ui.config.ListConfigBottomSheet
 import app.kuroha.list.ui.config.ListConfigSection
 import app.kuroha.local.ui.ImportDialogFragment
 import app.kuroha.local.ui.info.LocalInfoDialog
 import app.kuroha.main.ui.MainActivity
-import app.kuroha.main.ui.welcome.OnboardingActivity
-import app.kuroha.main.ui.welcome.WelcomeSheet
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaPage
-import app.kuroha.core.model.MangaSource
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.util.ellipsize
@@ -104,15 +102,15 @@ import app.kuroha.settings.override.OverrideConfigActivity
 import app.kuroha.settings.reader.ReaderTapGridConfigActivity
 import app.kuroha.settings.sources.auth.SourceAuthActivity
 import app.kuroha.settings.sources.catalog.SourcesCatalogActivity
+import app.kuroha.settings.sources.catalog.stores.ExtensionStoresActivity
 import app.kuroha.settings.storage.MangaDirectorySelectDialog
 import app.kuroha.settings.storage.directories.MangaDirectoriesActivity
-import app.kuroha.settings.tracker.categories.TrackerCategoriesConfigSheet
 import app.kuroha.stats.ui.StatsActivity
 import app.kuroha.stats.ui.sheet.MangaStatsSheet
 import app.kuroha.suggestions.ui.SuggestionsActivity
+import app.kuroha.tracker.ui.debug.TrackerDebugActivity
 import app.kuroha.tracker.ui.updates.UpdatesActivity
 import java.io.File
-import androidx.appcompat.R as appcompatR
 
 class AppRouter private constructor(
     private val activity: FragmentActivity?,
@@ -130,12 +128,31 @@ class AppRouter private constructor(
     /** Activities **/
 
     fun openList(source: MangaSource, filter: MangaListFilter?, sortOrder: SortOrder?) {
-        startActivity(listIntent(contextOrNull() ?: return, source, filter, sortOrder))
+        val context = contextOrNull() ?: return
+        // The extension is not installed, so the list could only ever show an
+        // UnsupportedSourceException — offer the extensions catalog instead of opening it.
+        if (source.unwrap() is MissingMangaSource) {
+            showActionChoiceDialog(
+                context = context,
+                icon = R.drawable.ic_manga_source,
+                title = source.getTitle(context),
+                message = context.getString(R.string.source_not_installed),
+                actions = listOf(
+                    DialogAction(context.getString(R.string.extensions)) {
+                        openSourcesCatalog()
+                    },
+                ),
+                dismissLabel = context.getString(R.string.close),
+            )
+            return
+        }
+        startActivity(listIntent(context, source, filter, sortOrder))
     }
 
     fun openList(tag: MangaTag) = openList(tag.source, MangaListFilter(tags = setOf(tag)), null)
 
     fun openSearch(query: String, kind: SearchKind = SearchKind.SIMPLE) {
+        breadcrumb("Search") { "global $kind search \"$query\"" }
         startActivity(
             Intent(contextOrNull() ?: return, SearchActivity::class.java)
                 .putExtra(KEY_QUERY, query)
@@ -143,10 +160,16 @@ class AppRouter private constructor(
         )
     }
 
-    fun openSearch(source: MangaSource, query: String) = openList(source, MangaListFilter(query = query), null)
+    fun openSearch(source: MangaSource, query: String) {
+        breadcrumb("Search") { "${source.name} search \"$query\"" }
+        openList(source, MangaListFilter(query = query), null)
+    }
 
     fun openDetails(manga: Manga) {
-        startActivity(detailsIntent(contextOrNull() ?: return, manga))
+        breadcrumb("Open") { "details \"${manga.title}\" ${manga.source.name} id=${manga.id} url=${manga.url}" }
+        val context = contextOrNull() ?: return
+        val intent = detailsIntent(context, manga)
+        startActivity(intent)
     }
 
     fun openDetails(mangaId: Long) {
@@ -154,8 +177,9 @@ class AppRouter private constructor(
     }
 
     fun openDetails(link: Uri) {
+        val context = contextOrNull() ?: return
         startActivity(
-            Intent(contextOrNull() ?: return, DetailsExpressiveActivity::class.java)
+            Intent(context, detailsActivityClassInstance())
                 .setData(link),
         )
     }
@@ -174,27 +198,13 @@ class AppRouter private constructor(
         if (settings.isReaderMultiTaskEnabled && activityIntent.data != null) {
             activityIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
-        val options = anchor?.let { view -> scaleUpActivityOptionsOf(view) }
-        startActivity(activityIntent, options)
+        startActivity(activityIntent, anchor?.let { view -> scaleUpActivityOptionsOf(view) })
     }
 
     fun openAlternatives(manga: Manga) {
-		startActivity(
-			Intent(contextOrNull() ?: return, AlternativesActivity::class.java)
-				.putExtra(KEY_MANGA, ParcelableManga(manga, withDescription = false)),
-		)
-	}
-
-	fun openSourceReplacement(manga: Collection<Manga>) {
-		if (manga.isEmpty()) {
-			return
-		}
         startActivity(
-			Intent(contextOrNull() ?: return, SourceReplacementActivity::class.java)
-				.putParcelableArrayListExtra(
-					KEY_MANGA_LIST,
-					manga.mapTo(ArrayList(manga.size)) { ParcelableManga(it, withDescription = false) },
-				),
+            Intent(contextOrNull() ?: return, AlternativesActivity::class.java)
+                .putExtra(KEY_MANGA, ParcelableManga(manga)),
         )
     }
 
@@ -205,27 +215,51 @@ class AppRouter private constructor(
         )
     }
 
-    fun openImage(url: String, source: MangaSource?, anchor: View? = null, preview: CoilMemoryCacheKey? = null) {
+    fun openImage(
+        url: String,
+        source: MangaSource?,
+        anchor: View? = null,
+        preview: CoilMemoryCacheKey? = null,
+        manga: Manga? = null,
+    ) {
         startActivity(
             Intent(contextOrNull(), ImageActivity::class.java)
                 .setData(url.toUri())
                 .putExtra(KEY_SOURCE, source?.name)
-                .putExtra(KEY_PREVIEW, preview),
+                .putExtra(KEY_PREVIEW, preview)
+                .apply {
+                    if (manga != null) {
+                        putExtra(KEY_MANGA, ParcelableManga(manga, withDescription = false))
+                    }
+                },
             anchor?.let { scaleUpActivityOptionsOf(it) },
         )
     }
 
     fun openBookmarks() = startActivity(AllBookmarksActivity::class.java)
 
-    fun openAppUpdate() = startActivity(AppUpdateActivity::class.java)
+    fun openAppUpdate(autoDownload: Boolean = false) {
+        val context = contextOrNull() ?: return
+        startActivity(
+            Intent(context, AppUpdateActivity::class.java)
+                .putExtra(KEY_AUTO_DOWNLOAD, autoDownload),
+        )
+    }
 
     fun openSuggestions() {
         startActivity(suggestionsIntent(contextOrNull() ?: return))
     }
 
-    fun openSourcesCatalog() = startActivity(SourcesCatalogActivity::class.java)
+    fun openSourcesCatalog(autoMigrate: Boolean = false) {
+        val context = contextOrNull() ?: return
+        startActivity(
+            Intent(context, SourcesCatalogActivity::class.java).apply {
+                if (autoMigrate) putExtra(KEY_SOURCE_CATALOG_AUTO_MIGRATE, true)
+            },
+        )
+    }
 
-    fun openExtensionStores() = startActivity(app.kuroha.settings.sources.catalog.stores.ExtensionStoresActivity::class.java)
+    fun openExtensionStores() = startActivity(ExtensionStoresActivity::class.java)
 
     fun openDownloads() = startActivity(DownloadsActivity::class.java)
 
@@ -249,25 +283,19 @@ class AppRouter private constructor(
         )
     }
 
-    fun openHistory() = startActivity(HistoryActivity::class.java)
+
 
     fun openFavorites() = startActivity(FavouritesActivity::class.java)
 
     fun openFavorites(category: FavouriteCategory) {
-        openFavorites(category.id, category.title)
-    }
-
-    fun openFavorites(categoryId: Long, title: String) {
         startActivity(
             Intent(contextOrNull() ?: return, FavouritesActivity::class.java)
-                .putExtra(KEY_ID, categoryId)
-                .putExtra(KEY_TITLE, title),
+                .putExtra(KEY_ID, category.id)
+                .putExtra(KEY_TITLE, category.title),
         )
     }
 
     fun openFavoriteCategories() = startActivity(FavouriteCategoriesActivity::class.java)
-
-    fun openReleaseCalendar() = startActivity(app.kuroha.tracker.ui.calendar.ReleaseCalendarActivity::class.java)
 
     fun openFavoriteCategoryEdit(categoryId: Long) {
         startActivity(
@@ -282,6 +310,10 @@ class AppRouter private constructor(
         startActivity(mangaUpdatesIntent(contextOrNull() ?: return))
     }
 
+    fun openTrackerDebug() {
+        startActivity(trackerDebugIntent(contextOrNull() ?: return))
+    }
+
     fun openMangaOverrideConfig(manga: Manga) {
         val intent = overrideEditIntent(contextOrNull() ?: return, manga)
         startActivity(intent)
@@ -293,12 +325,6 @@ class AppRouter private constructor(
         startActivity(readerSettingsIntent(contextOrNull() ?: return))
     }
 
-    fun openHiddenImages() {
-        startActivity(
-            Intent(contextOrNull() ?: return, SettingsActivity::class.java).setAction(ACTION_HIDDEN_IMAGES),
-        )
-    }
-
     fun openProxySettings() {
         startActivity(proxySettingsIntent(contextOrNull() ?: return))
     }
@@ -307,21 +333,21 @@ class AppRouter private constructor(
         startActivity(downloadsSettingsIntent(contextOrNull() ?: return))
     }
 
-    fun openSourceSettings(source: MangaSource) {
-        startActivity(sourceSettingsIntent(contextOrNull() ?: return, source))
+    fun openExtensionsSettings() {
+        startActivity(extensionsSettingsIntent(contextOrNull() ?: return))
+    }
+
+    fun openSourceSettings(source: MangaSource, scrollToLanguage: Boolean = false) {
+        startActivity(sourceSettingsIntent(contextOrNull() ?: return, source).apply {
+            if (scrollToLanguage) putExtra(KEY_SCROLL_TO_LANGUAGE, true)
+        })
     }
 
     fun openSuggestionsSettings() {
         startActivity(suggestionsSettingsIntent(contextOrNull() ?: return))
     }
 
-    fun openSourcesSettings() {
-        startActivity(sourcesSettingsIntent(contextOrNull() ?: return))
-    }
 
-    fun openDiscordSettings() {
-        startActivity(discordSettingsIntent(contextOrNull() ?: return))
-    }
 
     fun openReaderTapGridSettings() = startActivity(ReaderTapGridConfigActivity::class.java)
 
@@ -332,27 +358,25 @@ class AppRouter private constructor(
         )
     }
 
-    fun openSourceAuth(source: MangaSource) {
-        startActivity(sourceAuthIntent(contextOrNull() ?: return, source))
-    }
 
-    fun openManageSources() {
-        startActivity(
-            manageSourcesIntent(contextOrNull() ?: return),
-        )
-    }
 
     fun openStatistic() = startActivity(StatsActivity::class.java)
 
-    fun openSyncSettings() {
-        val context = contextOrNull() ?: return
-        startActivity(syncSettingsIntent(context))
-    }
-
     @CheckResult
     fun openExternalBrowser(url: String, chooserTitle: CharSequence? = null): Boolean {
-        val intent = Intent(Intent.ACTION_VIEW)
-        intent.data = url.toUriOrNull() ?: return false
+        val context = contextOrNull() ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, url.toUriOrNull() ?: return false)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        val packageManager = context.packageManager
+        val defaultPackage = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+            ?.takeUnless { it == context.packageName }
+        val browserPackage = defaultPackage ?: packageManager
+            .queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            .firstOrNull { it.activityInfo.packageName != context.packageName }
+            ?.activityInfo?.packageName
+            ?: return false
+        intent.setPackage(browserPackage)
         return startActivitySafe(
             if (!chooserTitle.isNullOrEmpty()) {
                 Intent.createChooser(intent, chooserTitle)
@@ -393,13 +417,35 @@ class AppRouter private constructor(
         MangaDirectorySelectDialog().showDistinct()
     }
 
-    fun showFavoriteDialog(manga: Manga) = showFavoriteDialog(setOf(manga))
+    fun showFavoriteDialog(manga: Manga, accentColor: Int? = null) = showFavoriteDialog(setOf(manga), accentColor)
 
-    fun showDefaultCategoryDialog() {
-        app.kuroha.favourites.ui.categories.select.DefaultCategoryDialog().showDistinct()
+    /**
+     * Entry point for favouriting anything: screens the manga for library duplicates first, then hands
+     * whatever is left over to [showFavoriteCategoriesDialog]. The sheet stays invisible and gets out
+     * of the way immediately when nothing clashes, which is the usual case.
+     */
+    fun showFavoriteDialog(manga: Collection<Manga>, accentColor: Int? = null) {
+        if (manga.isEmpty()) {
+            return
+        }
+        DuplicatesSheet().withArgs(1) {
+            putParcelableArrayList(
+                KEY_MANGA_LIST,
+                manga.mapTo(ArrayList(manga.size)) { ParcelableManga(it, withDescription = false) },
+            )
+            if (accentColor != null) {
+                putInt(KEY_ACCENT_COLOR, accentColor)
+            }
+        }.showDistinct()
     }
 
-    fun showFavoriteDialog(manga: Collection<Manga>) {
+    /** Picks the category the quick-add button uses; [DefaultCategoryDialog.REQUEST_KEY] reports a pick. */
+    fun showDefaultCategoryDialog() {
+        DefaultCategoryDialog().showDistinct()
+    }
+
+    /** The category picker itself, after duplicates have been dealt with. */
+    fun showFavoriteCategoriesDialog(manga: Collection<Manga>, accentColor: Int? = null) {
         if (manga.isEmpty()) {
             return
         }
@@ -408,68 +454,58 @@ class AppRouter private constructor(
                 KEY_MANGA_LIST,
                 manga.mapTo(ArrayList(manga.size)) { ParcelableManga(it, withDescription = false) },
             )
+            if (accentColor != null) {
+                putInt(KEY_ACCENT_COLOR, accentColor)
+            }
         }.showDistinct()
     }
 
     fun showTagDialog(tag: MangaTag) {
-        buildAlertDialog(contextOrNull() ?: return) {
-            setIcon(R.drawable.ic_tag)
-            setTitle(tag.title)
-            setItems(
-                arrayOf(
-                    context.getString(R.string.search_on_s, tag.source.getTitle(context)),
-                    context.getString(R.string.search_everywhere),
-                ),
-            ) { _, which ->
-                when (which) {
-                    0 -> openList(tag)
-                    1 -> openSearch(tag.title, SearchKind.TAG)
-                }
-            }
-            setNegativeButton(R.string.close, null)
-            setCancelable(true)
-        }.show()
+        val context = contextOrNull() ?: return
+        showActionChoiceDialog(
+            context = context,
+            icon = R.drawable.ic_tag,
+            title = tag.title,
+            actions = listOf(
+                DialogAction(context.getString(R.string.search_on_s, tag.source.getTitle(context))) { openList(tag) },
+                DialogAction(context.getString(R.string.search_everywhere)) { openSearch(tag.title, SearchKind.TAG) },
+            ),
+            dismissLabel = context.getString(R.string.close),
+        )
     }
 
     fun showMangaTitleDialog(title: String, source: MangaSource) {
         val context = contextOrNull() ?: return
-        buildAlertDialog(context) {
-            setIcon(R.drawable.ic_menu_book)
-            setTitle(title)
-            setItems(
-                arrayOf(
-                    context.getString(R.string.search_on_s, source.getTitle(context)),
-                    context.getString(R.string.search_everywhere),
-                ),
-            ) { _, which ->
-                when (which) {
-                    0 -> openSearch(source, title)
-                    1 -> openSearch(title, SearchKind.TITLE)
-                }
-            }
-            setNegativeButton(R.string.close, null)
-            setCancelable(true)
-        }.show()
+        showActionChoiceDialog(
+            context = context,
+            icon = R.drawable.ic_menu_book,
+            title = title,
+            actions = listOf(
+                DialogAction(context.getString(R.string.search_on_s, source.getTitle(context))) {
+                    openSearch(source, title)
+                },
+                DialogAction(context.getString(R.string.search_everywhere)) { openSearch(title, SearchKind.TITLE) },
+            ),
+            dismissLabel = context.getString(R.string.close),
+            onCopyTitle = { context.copyToClipboard(context.getString(R.string.content_type_manga), title) },
+        )
     }
 
     fun showAuthorDialog(author: String, source: MangaSource) {
-        buildAlertDialog(contextOrNull() ?: return) {
-            setIcon(R.drawable.ic_user)
-            setTitle(author)
-            setItems(
-                arrayOf(
-                    context.getString(R.string.search_on_s, source.getTitle(context)),
-                    context.getString(R.string.search_everywhere),
-                ),
-            ) { _, which ->
-                when (which) {
-                    0 -> openList(source, MangaListFilter(author = author), null)
-                    1 -> openSearch(author, SearchKind.AUTHOR)
-                }
-            }
-            setNegativeButton(R.string.close, null)
-            setCancelable(true)
-        }.show()
+        val context = contextOrNull() ?: return
+        showActionChoiceDialog(
+            context = context,
+            icon = R.drawable.ic_user,
+            title = author,
+            actions = listOf(
+                DialogAction(context.getString(R.string.search_on_s, source.getTitle(context))) {
+                    openList(source, MangaListFilter(author = author), null)
+                },
+                DialogAction(context.getString(R.string.search_everywhere)) { openSearch(author, SearchKind.AUTHOR) },
+            ),
+            dismissLabel = context.getString(R.string.close),
+            onCopyTitle = { context.copyToClipboard(context.getString(R.string.author), author) },
+        )
     }
 
     fun showShareDialog(manga: Manga) {
@@ -482,65 +518,33 @@ class AppRouter private constructor(
             }
             return
         }
-        buildAlertDialog(contextOrNull() ?: return) {
-            setIcon(context.getThemeDrawable(appcompatR.attr.actionModeShareDrawable))
-            setTitle(R.string.share)
-            setItems(
-                arrayOf(
-                    context.getString(R.string.link_to_manga_in_app),
-                    context.getString(R.string.link_to_manga_on_s, manga.source.getTitle(context)),
-                ),
-            ) { _, which ->
-                val link = when (which) {
-                    0 -> manga.appUrl.toString()
-                    1 -> manga.publicUrl
-                    else -> return@setItems
-                }
-                shareLink(link, manga.title)
-            }
-            setNegativeButton(android.R.string.cancel, null)
-            setCancelable(true)
-        }.show()
+        val context = contextOrNull() ?: return
+        ShareHelper(context).shareMangaLink(manga)
     }
 
     fun showErrorDialog(error: Throwable, url: String? = null) {
-        ErrorDetailsDialog().withArgs(2) {
-            putSerializable(KEY_ERROR, error)
-            putString(KEY_URL, url)
-        }.show()
-    }
-
-    fun showBackupRestoreDialog(fileUri: Uri) {
-        RestoreDialogFragment().withArgs(1) {
-            putString(KEY_FILE, fileUri.toString())
-        }.show()
-    }
-
-    fun createBackup(destination: Uri) {
-        BackupDialogFragment().withArgs(1) {
-            putParcelable(KEY_DATA, destination)
-        }.showDistinct()
+        val context = contextOrNull() ?: return
+        context.copyToClipboard(context.getString(R.string.error), error.stackTraceToString())
     }
 
     fun showImportDialog() {
         ImportDialogFragment().showDistinct()
     }
 
-    private fun currentFilterCoordinator(): FilterCoordinator? = when {
-        fragment != null -> FilterCoordinator.find(fragment)
-        activity != null -> (activity as? FilterCoordinator.Owner)?.filterCoordinator
-        else -> null
-    }
-
     fun showFilterSheet(): Boolean {
         val coordinator = currentFilterCoordinator() ?: return false
         return if (coordinator.isDynamicFilter) {
+            // Mihon sources render their own dynamic FilterList; the local library keeps the structured sheet.
             MihonFilterSheetFragment().showDistinct()
-        } else if (isFilterSupported()) {
-            FilterSheetFragment().showDistinct()
         } else {
-            false
+            FilterSheetFragment().showDistinct()
         }
+    }
+
+    /** Opens the compact sort picker for the current list (the source's own sort, or the built-in orders). */
+    fun showSortSheet(): Boolean {
+        currentFilterCoordinator() ?: return false
+        return MihonSortSheet().showDistinct()
     }
 
     fun showTagsCatalogSheet(excludeMode: Boolean) {
@@ -558,6 +562,14 @@ class AppRouter private constructor(
         }.showDistinct()
     }
 
+    fun showCategoriesSortSheet() {
+        CategoriesSortSheet().showDistinct()
+    }
+
+    fun showCategoriesOrderSheet() {
+        CategoriesOrderSheet().showDistinct()
+    }
+
     fun showStatisticSheet(manga: Manga) {
         MangaStatsSheet().withArgs(1) {
             putParcelable(KEY_MANGA, ParcelableManga(manga))
@@ -570,11 +582,7 @@ class AppRouter private constructor(
         }.showDistinct()
     }
 
-    fun showWelcomeSheet() {
-        WelcomeSheet().showDistinct()
-    }
 
-    fun openOnboarding() = startActivity(OnboardingActivity::class.java)
 
     fun showChapterPagesSheet() {
         ChaptersPagesSheet().showDistinct()
@@ -586,12 +594,14 @@ class AppRouter private constructor(
         }.showDistinct()
     }
 
-    fun showScrobblingSelectorSheet(manga: Manga, scrobblerService: ScrobblerService?) {
-        ScrobblingSelectorSheet().withArgs(2) {
+    /** @param isBulkPick opens on Link your library's saved results and hands the pick back to it. */
+    fun showScrobblingSelectorSheet(manga: Manga, scrobblerService: ScrobblerService?, isBulkPick: Boolean = false) {
+        ScrobblingSelectorSheet().withArgs(3) {
             putParcelable(KEY_MANGA, ParcelableManga(manga))
             if (scrobblerService != null) {
                 putInt(KEY_ID, scrobblerService.id)
             }
+            putBoolean(KEY_BULK_PICK, isBulkPick)
         }.show()
     }
 
@@ -599,10 +609,6 @@ class AppRouter private constructor(
         ScrobblingInfoSheet().withArgs(1) {
             putInt(KEY_INDEX, index)
         }.showDistinct()
-    }
-
-    fun showTrackerCategoriesConfigSheet() {
-        TrackerCategoriesConfigSheet().showDistinct()
     }
 
     fun askForDownloadOverMeteredNetwork(onConfirmed: (allow: Boolean) -> Unit) {
@@ -615,41 +621,37 @@ class AppRouter private constructor(
                     onConfirmed(true)
                     return
                 }
-                val listener = DialogInterface.OnClickListener { _, which ->
-                    when (which) {
-                        DialogInterface.BUTTON_POSITIVE -> {
+                showActionChoiceDialog(
+                    context = context,
+                    icon = R.drawable.ic_network_cellular,
+                    title = context.getString(R.string.download_cellular_confirm),
+                    actions = listOf(
+                        DialogAction(context.getString(R.string.allow_always)) {
                             settings.allowDownloadOnMeteredNetwork = TriStateOption.ENABLED
                             onConfirmed(true)
-                        }
-
-                        DialogInterface.BUTTON_NEUTRAL -> {
+                        },
+                        DialogAction(context.getString(R.string.allow_once)) {
                             onConfirmed(true)
-                        }
-
-                        DialogInterface.BUTTON_NEGATIVE -> {
+                        },
+                        DialogAction(context.getString(R.string.dont_allow), outlined = true) {
                             settings.allowDownloadOnMeteredNetwork = TriStateOption.DISABLED
                             onConfirmed(false)
-                        }
-                    }
-                }
-                BigButtonsAlertDialog.Builder(context)
-                    .setIcon(R.drawable.ic_network_cellular)
-                    .setTitle(R.string.download_cellular_confirm)
-                    .setPositiveButton(R.string.allow_always, listener)
-                    .setNeutralButton(R.string.allow_once, listener)
-                    .setNegativeButton(R.string.dont_allow, listener)
-                    .create()
-                    .show()
+                        },
+                    ),
+                    dismissLabel = context.getString(android.R.string.cancel),
+                )
             }
         }
     }
 
     /** Public utils **/
 
-    fun isFilterSupported(): Boolean = when {
-        fragment != null -> FilterCoordinator.find(fragment) != null
-        activity != null -> activity is FilterCoordinator.Owner
-        else -> false
+    fun isFilterSupported(): Boolean = currentFilterCoordinator() != null
+
+    private fun currentFilterCoordinator(): FilterCoordinator? = when {
+        fragment != null -> FilterCoordinator.find(fragment)
+        activity is FilterCoordinator.Owner -> (activity as FilterCoordinator.Owner).filterCoordinator
+        else -> null
     }
 
     fun isChapterPagesSheetShown(): Boolean {
@@ -657,18 +659,7 @@ class AppRouter private constructor(
         return sheet?.dialog?.isShowing == true
     }
 
-    fun closeWelcomeSheet(): Boolean {
-        val tag = fragmentTag<WelcomeSheet>()
-        val sheet = fragment?.findFragmentByTagRecursive(tag)
-            ?: activity?.supportFragmentManager?.findFragmentByTag(tag)
-            ?: return false
-        return if (sheet is WelcomeSheet) {
-            sheet.dismissAllowingStateLoss()
-            true
-        } else {
-            false
-        }
-    }
+
 
     /** Private utils **/
 
@@ -751,6 +742,52 @@ class AppRouter private constructor(
         }
     }
 
+	// Both details UI modes are rendered by the same Compose activity; the chosen style is read
+	// from settings at render time.
+	private fun detailsActivityClassInstance() = DetailsExpressiveActivity::class.java
+
+	fun openSourceReplacement(manga: Collection<Manga>) {
+		if (manga.isEmpty()) {
+			return
+		}
+        startActivity(
+			Intent(contextOrNull() ?: return, app.kuroha.alternatives.ui.SourceReplacementActivity::class.java)
+				.putParcelableArrayListExtra(
+					KEY_MANGA_LIST,
+					manga.mapTo(ArrayList(manga.size)) { ParcelableManga(it, withDescription = false) },
+				),
+        )
+    }
+
+    fun openSourceAuth(source: MangaSource) {
+        startActivity(sourceAuthIntent(contextOrNull() ?: return, source))
+    }
+
+    fun openManageSources() {
+        startActivity(
+            Intent(contextOrNull() ?: return, SettingsActivity::class.java).setAction(ACTION_MANAGE_SOURCES),
+        )
+    }
+
+    fun openSyncSettings() {
+        val context = contextOrNull() ?: return
+        startActivity(syncSettingsIntent(context))
+    }
+
+    fun showBackupRestoreDialog(fileUri: Uri) {
+        app.kuroha.backups.ui.restore.RestoreDialogFragment().withArgs(1) {
+            putString(KEY_FILE, fileUri.toString())
+        }.show()
+    }
+
+    fun openFavorites(categoryId: Long, title: String) {
+        startActivity(
+            Intent(contextOrNull() ?: return, FavouritesActivity::class.java)
+                .putExtra(KEY_ID, categoryId)
+                .putExtra(KEY_TITLE, title),
+        )
+    }
+
     companion object {
 
         fun from(view: View): AppRouter? = runCatching {
@@ -759,11 +796,13 @@ class AppRouter private constructor(
             (view.context.findActivity() as? FragmentActivity)?.let(::AppRouter)
         }
 
-        fun detailsIntent(context: Context, manga: Manga) = Intent(context, DetailsExpressiveActivity::class.java)
+		private fun detailsActivityClass(context: Context) = DetailsExpressiveActivity::class.java
+
+        fun detailsIntent(context: Context, manga: Manga) = Intent(context, detailsActivityClass(context))
             .putExtra(KEY_MANGA, ParcelableManga(manga))
             .setData(shortMangaUrl(manga.id))
 
-        fun detailsIntent(context: Context, mangaId: Long) = Intent(context, DetailsExpressiveActivity::class.java)
+        fun detailsIntent(context: Context, mangaId: Long) = Intent(context, detailsActivityClass(context))
             .putExtra(KEY_ID, mangaId)
             .setData(shortMangaUrl(mangaId))
 
@@ -780,18 +819,57 @@ class AppRouter private constructor(
                     }
                 }
 
-        fun cloudFlareResolveIntent(
-            context: Context,
-            exception: CloudFlareProtectedException,
-            hidden: Boolean = false,
-        ): Intent {
-            val activityClass = if (hidden) CloudFlareHiddenActivity::class.java else CloudFlareActivity::class.java
-            return Intent(context, activityClass).apply {
-                data = exception.url.toUri()
+        fun cloudFlareResolveIntent(context: Context, exception: CloudFlareProtectedException, hidden: Boolean = false): Intent {
+            val challengeUrl = getChallengeUrl(
+                exception.url,
+                preservePage = exception.source.name.startsWith("LN_"),
+            )
+            return Intent(context, CloudFlareActivity::class.java).apply {
+                data = challengeUrl.toUri()
                 putExtra(KEY_SOURCE, exception.source.name)
+                putExtra(CloudFlareActivity.EXTRA_HIDDEN, hidden)
+                putExtra(CloudFlareActivity.EXTRA_ORIGINAL_URL, exception.url)
                 exception.headers[CommonHeaders.USER_AGENT]?.let {
                     putExtra(KEY_USER_AGENT, it)
                 }
+            }
+        }
+
+        private fun getChallengeUrl(url: String, preservePage: Boolean): String {
+            val httpUrl = url.toHttpUrlOrNull() ?: return url
+            val host = httpUrl.host.lowercase()
+            val path = httpUrl.encodedPath
+            val ext = path.substringAfterLast('.', "").lowercase()
+            val isAsset = ext in setOf("jpg", "jpeg", "png", "webp", "gif", "svg") ||
+                    host.startsWith("imagenes.") || host.startsWith("images.") || host.startsWith("cdn.") || host.startsWith("img.") || host.startsWith("static.")
+            // Some novel sites protect list/detail paths while leaving the homepage open.
+            if (preservePage && !isAsset) {
+                return httpUrl.toString()
+            }
+            if (isAsset) {
+                val rootDomain = getRootDomain(host)
+                if (rootDomain.isNotBlank()) {
+                    return "https://$rootDomain/"
+                }
+            }
+            return httpUrl.newBuilder()
+                .encodedPath("/")
+                .query(null)
+                .fragment(null)
+                .build()
+                .toString()
+        }
+
+        private fun getRootDomain(host: String): String {
+            val parts = host.split('.')
+            if (parts.size <= 2) return host
+            val last = parts.last()
+            val secondLast = parts[parts.size - 2]
+            val isDoubleTld = secondLast in setOf("com", "co", "org", "net", "edu", "gov") && last.length == 2
+            return if (isDoubleTld && parts.size >= 3) {
+                parts.takeLast(3).joinToString(".")
+            } else {
+                parts.takeLast(2).joinToString(".")
             }
         }
 
@@ -811,6 +889,8 @@ class AppRouter private constructor(
 
         fun mangaUpdatesIntent(context: Context) = Intent(context, UpdatesActivity::class.java)
 
+        fun trackerDebugIntent(context: Context) = Intent(context, TrackerDebugActivity::class.java)
+
         fun readerSettingsIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_READER)
@@ -823,43 +903,28 @@ class AppRouter private constructor(
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_TRACKER)
 
-        fun periodicBackupSettingsIntent(context: Context) =
+        fun bulkTrackIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
-                .setAction(ACTION_PERIODIC_BACKUP)
+                .setAction(ACTION_BULK_TRACK)
 
         fun syncSettingsIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_SYNC)
 
-        fun discordSettingsIntent(context: Context) =
-            Intent(context, SettingsActivity::class.java)
-                .setAction(ACTION_MANAGE_DISCORD)
-
         fun proxySettingsIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_PROXY)
-
-        fun historySettingsIntent(context: Context) =
-            Intent(context, SettingsActivity::class.java)
-                .setAction(ACTION_HISTORY)
-
-        fun sourcesSettingsIntent(context: Context) =
-            Intent(context, SettingsActivity::class.java)
-                .setAction(ACTION_SOURCES)
-
-        fun manageSourcesIntent(context: Context) =
-            Intent(context, SettingsActivity::class.java)
-                .setAction(ACTION_MANAGE_SOURCES)
 
         fun downloadsSettingsIntent(context: Context) =
             Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_MANAGE_DOWNLOADS)
 
+        fun extensionsSettingsIntent(context: Context) =
+            Intent(context, SettingsActivity::class.java)
+                .setAction(ACTION_SOURCES)
+
         fun sourceSettingsIntent(context: Context, source: MangaSource): Intent = when (source) {
             is MangaSourceInfo -> sourceSettingsIntent(context, source.mangaSource)
-            is ExternalMangaSource -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                .setData(Uri.fromParts("package", source.packageName, null))
-
             else -> Intent(context, SettingsActivity::class.java)
                 .setAction(ACTION_SOURCE)
                 .putExtra(KEY_SOURCE, source.name)
@@ -894,6 +959,7 @@ class AppRouter private constructor(
         const val KEY_FILTER = "filter"
         const val KEY_ID = "id"
         const val KEY_INDEX = "index"
+        const val KEY_ACCENT_COLOR = "accent_color"
         const val KEY_IS_BOTTOMTAB = "is_btab"
         const val KEY_KIND = "kind"
         const val KEY_LIST_SECTION = "list_section"
@@ -904,33 +970,40 @@ class AppRouter private constructor(
         const val KEY_QUERY = "query"
         const val KEY_READER_MODE = "reader_mode"
         const val KEY_SORT_ORDER = "sort_order"
-        const val KEY_SOURCE = "source"
         const val KEY_SOURCE_CATALOG_AUTO_MIGRATE = "source_catalog_auto_migrate"
+        const val KEY_SOURCE = "source"
+        const val KEY_SCROLL_TO_LANGUAGE = "scroll_to_language"
+        const val KEY_AUTO_DOWNLOAD = "auto_download"
         const val KEY_TAB = "tab"
         const val KEY_TITLE = "title"
         const val KEY_URL = "url"
         const val KEY_USER_AGENT = "user_agent"
+        const val KEY_SUCCESS_COOKIE_URL = "success_cookie_url"
+        const val KEY_SUCCESS_COOKIE_NAME = "success_cookie_name"
 
-        const val ACTION_HISTORY = "${BuildConfig.APPLICATION_ID}.action.MANAGE_HISTORY"
         const val ACTION_MANAGE_DOWNLOADS = "${BuildConfig.APPLICATION_ID}.action.MANAGE_DOWNLOADS"
-        const val ACTION_MANAGE_SOURCES = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SOURCES_LIST"
         const val ACTION_MANGA_EXPLORE = "${BuildConfig.APPLICATION_ID}.action.EXPLORE_MANGA"
         const val ACTION_PROXY = "${BuildConfig.APPLICATION_ID}.action.MANAGE_PROXY"
         const val ACTION_READER = "${BuildConfig.APPLICATION_ID}.action.MANAGE_READER_SETTINGS"
-        const val ACTION_HIDDEN_IMAGES = "${BuildConfig.APPLICATION_ID}.action.MANAGE_HIDDEN_IMAGES"
         const val ACTION_SOURCE = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SOURCE_SETTINGS"
+        const val ACTION_MANAGE_SOURCES = "app.kuroha.action.MANAGE_SOURCES"
         const val ACTION_SOURCES = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SOURCES"
         const val ACTION_MANAGE_DISCORD = "${BuildConfig.APPLICATION_ID}.action.MANAGE_DISCORD"
         const val ACTION_SUGGESTIONS = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SUGGESTIONS"
         const val ACTION_TRACKER = "${BuildConfig.APPLICATION_ID}.action.MANAGE_TRACKER"
-        const val ACTION_PERIODIC_BACKUP = "${BuildConfig.APPLICATION_ID}.action.MANAGE_PERIODIC_BACKUP"
+        const val ACTION_BULK_TRACK = "${BuildConfig.APPLICATION_ID}.action.BULK_TRACK"
+        const val KEY_BULK_PICK = "bulk_pick"
         const val ACTION_SYNC = "${BuildConfig.APPLICATION_ID}.action.MANAGE_SYNC"
+        const val ACTION_PERIODIC_BACKUP = "${BuildConfig.APPLICATION_ID}.action.PERIODIC_BACKUP"
 
         private const val TYPE_TEXT = "text/plain"
-        private const val TYPE_IMAGE = "image/*"
         private const val TYPE_CBZ = "application/x-cbz"
 
         private fun Class<out Fragment>.fragmentTag() = name // TODO
+
+        fun periodicBackupSettingsIntent(context: Context) =
+            Intent(context, SettingsActivity::class.java)
+                .setAction(ACTION_PERIODIC_BACKUP)
 
         private inline fun <reified F : Fragment> fragmentTag() = F::class.java.fragmentTag()
     }

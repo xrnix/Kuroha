@@ -1,71 +1,72 @@
 package app.kuroha.history.ui
 
+import androidx.collection.LongSet
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import app.kuroha.R
-import app.kuroha.core.model.MangaHistory
+import app.kuroha.core.model.withOverride
 import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ListMode
 import app.kuroha.core.prefs.observeAsFlow
 import app.kuroha.core.prefs.observeAsStateFlow
 import app.kuroha.core.ui.util.ReversibleAction
-import app.kuroha.core.util.ext.calculateTimeAgo
 import app.kuroha.core.util.ext.call
 import app.kuroha.core.util.ext.flattenLatest
 import app.kuroha.history.data.HistoryRepository
+import app.kuroha.history.data.HistorySectionDates
 import app.kuroha.history.domain.HistoryListQuickFilter
 import app.kuroha.history.domain.MarkAsReadUseCase
 import app.kuroha.history.domain.model.MangaWithHistory
-import app.kuroha.stats.data.StatsRepository
-import app.kuroha.stats.domain.StatsPeriod
 import app.kuroha.list.domain.ListFilterOption
 import app.kuroha.list.domain.ListSortOrder
 import app.kuroha.list.domain.MangaListMapper
 import app.kuroha.list.domain.QuickFilterListener
-import app.kuroha.list.domain.ReadingProgress
 import app.kuroha.list.ui.MangaListViewModel
-import app.kuroha.search.domain.ScreenFilterLog
-import app.kuroha.search.domain.ScreenSearchQuery
-import app.kuroha.search.ui.suggestion.SearchSuggestionScope
 import app.kuroha.list.ui.model.EmptyState
-import app.kuroha.list.ui.model.InfoModel
-import app.kuroha.list.ui.model.ListHeader
 import app.kuroha.list.ui.model.ListModel
 import app.kuroha.list.ui.model.LoadingState
 import app.kuroha.list.ui.model.toErrorState
-import org.koitharu.kotatsu.parsers.model.Manga
-import java.time.Instant
-import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
 import app.kuroha.local.data.LocalStorageChanges
 import app.kuroha.local.domain.model.LocalManga
-import kotlinx.coroutines.flow.SharedFlow
+import app.kuroha.mihon.MihonExtensionManager
+import org.koitharu.kotatsu.parsers.model.Manga
+import app.kuroha.tracker.domain.TrackingRepository
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
 
-private const val PAGE_SIZE = 16
+private const val PAGE_SIZE = 24
 
 @HiltViewModel
 class HistoryListViewModel @Inject constructor(
 	private val repository: HistoryRepository,
-	settings: AppSettings,
+	private val settings: AppSettings,
 	private val mangaListMapper: MangaListMapper,
 	private val markAsReadUseCase: MarkAsReadUseCase,
 	private val quickFilter: HistoryListQuickFilter,
-	private val screenSearchQuery: ScreenSearchQuery,
-	private val statsRepository: StatsRepository,
-	mangaDataRepository: MangaDataRepository,
+	private val mihonExtensionManager: MihonExtensionManager,
+	private val dataRepository: MangaDataRepository,
+	trackingRepository: TrackingRepository,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>,
-) : MangaListViewModel(settings, mangaDataRepository, localStorageChanges), QuickFilterListener by quickFilter {
+) : MangaListViewModel(settings, dataRepository, localStorageChanges), QuickFilterListener by quickFilter {
 
 	private val sortOrder: StateFlow<ListSortOrder> = settings.observeAsStateFlow(
 		scope = viewModelScope + Dispatchers.IO,
@@ -79,15 +80,44 @@ class HistoryListViewModel @Inject constructor(
 		valueProducer = { historyListMode },
 	)
 
-	private val isGroupingEnabled = settings.observeAsFlow(
+	private val isGroupingSettingEnabled = settings.observeAsFlow(
 		key = AppSettings.KEY_HISTORY_GROUPING,
 		valueProducer = { isHistoryGroupingEnabled },
-	).combine(sortOrder) { g, s ->
-		g && s.isGroupingSupported()
-	}
+	)
 
 	private val limit = MutableStateFlow(PAGE_SIZE)
 	private val isPaginationReady = AtomicBoolean(false)
+
+	/** Entries of the folded last section that aren't loaded yet; the next page skips past them in one go. */
+	@Volatile
+	private var foldedTail = 0
+
+	/** Latest loaded slice, so actions on a folded or still-diffing section still find every [Manga]. */
+	@Volatile
+	private var currentHistory: List<MangaWithHistory> = emptyList()
+
+	/** Rows mapped so far; a filter, fold or count change reuses them instead of re-reading every badge. */
+	private var mappedCache: MappedRows? = null
+	private var countsCache: CachedCounts? = null
+
+	private val collapsedSections = settings.observeAsFlow(
+		key = AppSettings.KEY_HISTORY_COLLAPSED,
+		valueProducer = { historyCollapsedSections },
+	)
+
+	/** Dates across the whole matching history (no page limit), paired with the filters that produced them. */
+	private val sectionDates: Flow<Pair<Set<ListFilterOption>, List<HistorySectionDates>>?> = combine(
+		isGroupingSettingEnabled,
+		quickFilter.appliedOptions.combineWithSettings(),
+		::Pair,
+	).distinctUntilChanged().flatMapLatest { (grouped, filters) ->
+		// Downloaded entries are matched against local storage, which the database can't count.
+		if (!grouped || ListFilterOption.Downloaded in filters) {
+			flowOf(null)
+		} else {
+			repository.observeSectionDates(filters).map { rows -> filters to rows }
+		}
+	}
 
 	val isStatsEnabled = settings.observeAsStateFlow(
 		scope = viewModelScope + Dispatchers.Default,
@@ -95,56 +125,37 @@ class HistoryListViewModel @Inject constructor(
 		valueProducer = { isStatsEnabled },
 	)
 
-	private val homeStats = MutableStateFlow(0L to 0)
+	val isTitleTapToReadEnabled = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_TITLE_TAP_TO_READ,
+		valueProducer = { isTitleTapToReadEnabled },
+	)
 
-	private val headerModel = combine(
-		homeStats,
-		isStatsEnabled,
-	) { (todayDurationMs, streakDays), statsEnabled ->
-		HomeHeaderModel(
-			todayDurationMs = todayDurationMs,
-			streakDays = streakDays,
-			isStatsVisible = statsEnabled,
-		)
-	}
+	private val _canLoadMore = MutableStateFlow(false)
+	val canLoadMore: StateFlow<Boolean> = _canLoadMore
 
-	init {
-		refreshHomeStats()
-	}
+	@Volatile
+	private var lastHasMore: Boolean = false
 
 	override val content = combine(
-		headerModel,
-		quickFilter.appliedOptions,
 		observeHistory(),
-		isGroupingEnabled,
-		observeListModeWithTriggers(),
-		settings.observeAsFlow(AppSettings.KEY_INCOGNITO_MODE) { isIncognitoModeEnabled },
-	) { values ->
-		@Suppress("UNCHECKED_CAST")
-		val header = values[0] as HomeHeaderModel
-		@Suppress("UNCHECKED_CAST")
-		val filters = values[1] as Set<ListFilterOption>
-		@Suppress("UNCHECKED_CAST")
-		val list = values[2] as List<MangaWithHistory>
-		val grouped = values[3] as Boolean
-		val mode = values[4] as ListMode
-		val incognito = values[5] as Boolean
-		mapList(header, list, grouped, mode, filters, incognito)
-	}.distinctUntilChanged().onEach {
+		isGroupingSettingEnabled,
+		// Wrapped so a re-emit from a trigger (e.g. an edited cover, or the tracker finding new chapters)
+		// is told apart and remaps the rows.
+		combine(observeListModeWithTriggers(), trackingRepository.observeTracksChanged().distinctUntilChanged()) { mode, _ ->
+			ModeEmission(mode)
+		},
+		combine(sectionDates, collapsedSections, ::Pair),
+	) { slice, groupingSetting, mode, (dates, collapsed) ->
+		val matchingDates = dates?.takeIf { it.first == slice.allFilters }?.second
+		mapList(slice, groupingSetting, mode, matchingDates, collapsed)
+	}.onEach {
+		_canLoadMore.value = lastHasMore
 		isPaginationReady.set(true)
-	}.catch { e ->
+	}.distinctUntilChanged().catch { e ->
+		_canLoadMore.value = false
 		emit(listOf(e.toErrorState(canRetry = false)))
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), listOf(LoadingState()))
-
-	fun refreshHomeStats() {
-		if (!isStatsEnabled.value) return
-		launchJob(Dispatchers.Default) {
-			val snapshot = runCatching { statsRepository.getStatsSnapshot(StatsPeriod.DAY, emptySet()) }.getOrNull()
-			if (snapshot != null) {
-				homeStats.value = snapshot.totalDuration to snapshot.currentStreak
-			}
-		}
-	}
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState))
 
 	override fun onRefresh() = Unit
 
@@ -180,117 +191,175 @@ class HistoryListViewModel @Inject constructor(
 		}
 	}
 
-	fun markAsRead(items: Set<Manga>) {
+	fun markAsRead(items: Set<Manga>, isRead: Boolean) {
 		launchLoadingJob(Dispatchers.Default) {
-			markAsReadUseCase(items)
+			markAsReadUseCase(items, isRead)
 		}
 	}
 
 	fun requestMoreItems() {
-		if (isPaginationReady.compareAndSet(true, false)) {
-			limit.value += PAGE_SIZE
+		if (limit.value != Int.MAX_VALUE && isPaginationReady.compareAndSet(true, false)) {
+			limit.value = (limit.value.toLong() + PAGE_SIZE + foldedTail).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 		}
 	}
 
-	private fun observeHistory() = combine(
-		sortOrder,
-		quickFilter.appliedOptions.combineWithSettings(),
-		limit,
-		screenSearchQuery.query(SearchSuggestionScope.HISTORY),
-	) { order, filters, limit, searchQuery ->
-		isPaginationReady.set(false)
-		repository.observeAllWithHistory(order, filters, limit, searchQuery)
-			.onEach { ScreenFilterLog.result(SearchSuggestionScope.HISTORY, searchQuery, it.size) }
-	}.flattenLatest()
-
-	override fun clearFilter() {
-		screenSearchQuery.clear(SearchSuggestionScope.HISTORY)
-		quickFilter.clearFilter()
+	/** Loads the rest of a section that's only partly loaded (only the last one can be). */
+	fun requestRestOf(section: HistorySection) {
+		val missing = if (section.isCountExact) section.count - section.itemIds.size else PAGE_SIZE
+		if (missing > 0 && limit.value != Int.MAX_VALUE) {
+			limit.value = (limit.value.toLong() + missing).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+		}
 	}
 
-	private suspend fun mapList(
-		headerModel: HomeHeaderModel,
-		list: List<MangaWithHistory>,
-		grouped: Boolean,
-		mode: ListMode,
-		filters: Set<ListFilterOption>,
-		isIncognito: Boolean,
-	): List<ListModel> {
-		if (list.isEmpty()) {
-			// A text filter counts as a filter: showing "what you read will appear here" to someone who
-			// just searched reads as if their history was wiped.
-			val hasFilters = filters.isNotEmpty() || screenSearchQuery.query(SearchSuggestionScope.HISTORY).value.isNotEmpty()
-			return if (!hasFilters) {
-				listOf(headerModel, getEmptyState(hasFilters = false))
-			} else {
-				listOfNotNull(headerModel, quickFilter.filterItem(filters), getEmptyState(hasFilters = true))
+	fun getLoadedManga(ids: LongSet): Set<Manga> {
+		val snapshot = currentHistory
+		if (snapshot.isEmpty() || ids.isEmpty()) return emptySet()
+		val result = LinkedHashSet<Manga>(ids.size)
+		for (item in snapshot) {
+			if (item.manga.id in ids) {
+				result.add(item.manga)
 			}
-		}
-		val result = ArrayList<ListModel>((if (grouped) (list.size * 1.4).toInt() else list.size) + 3)
-		result += headerModel
-		quickFilter.filterItem(filters)?.let(result::add)
-		if (isIncognito) {
-			result += InfoModel(
-				key = AppSettings.KEY_INCOGNITO_MODE,
-				title = R.string.incognito_mode,
-				text = R.string.incognito_mode_hint,
-				icon = R.drawable.ic_incognito,
-			)
-		}
-		val order = sortOrder.value
-		var prevHeader: ListHeader? = null
-		var isEmpty = true
-		for ((manga, history) in list) {
-			isEmpty = false
-			if (grouped) {
-				val header = history.header(order)
-				if (header != prevHeader) {
-					if (header != null) {
-						result += header
-					}
-					prevHeader = header
-				}
-			}
-			result += mangaListMapper.toListModel(manga, mode)
-		}
-		if (filters.isNotEmpty() && isEmpty) {
-			result += getEmptyState(hasFilters = true)
 		}
 		return result
 	}
 
-	private fun MangaHistory.header(order: ListSortOrder): ListHeader? = when (order) {
-		ListSortOrder.LAST_READ,
-		ListSortOrder.LONG_AGO_READ -> calculateTimeAgo(updatedAt)?.let {
-			ListHeader(it)
-		} ?: ListHeader(R.string.unknown)
+	fun allLoadedMangaIds(): List<Long> = currentHistory.map { it.manga.id }
 
-		ListSortOrder.OLDEST,
-		ListSortOrder.NEWEST -> calculateTimeAgo(createdAt)?.let {
-			ListHeader(it)
-		} ?: ListHeader(R.string.unknown)
+	fun setSectionCollapsed(key: String, isCollapsed: Boolean) {
+		val current = settings.historyCollapsedSections
+		if ((key in current) != isCollapsed) {
+			settings.historyCollapsedSections = if (isCollapsed) current + key else current - key
+		}
+	}
 
-		ListSortOrder.UNREAD,
-		ListSortOrder.PROGRESS -> ListHeader(
-			when {
-				ReadingProgress.isCompleted(percent) -> R.string.status_completed
-				percent in 0f..0.01f -> R.string.status_planned
-				percent in 0f..1f -> R.string.status_reading
-				else -> R.string.unknown
-			},
-		)
+	fun expandAllSections() {
+		settings.historyCollapsedSections = emptySet()
+	}
 
-		ListSortOrder.ALPHABETIC,
-		ListSortOrder.ALPHABETIC_REVERSE,
-		ListSortOrder.RELEVANCE,
-		ListSortOrder.NEW_CHAPTERS,
-		ListSortOrder.UPDATED,
-		ListSortOrder.TOTAL_CHAPTERS,
-		ListSortOrder.TOTAL_CHAPTERS_ASC,
-		ListSortOrder.REMAINING_CHAPTERS,
-		ListSortOrder.REMAINING_CHAPTERS_ASC,
-		ListSortOrder.TRACKING_STATUS,
-		ListSortOrder.RATING -> null
+	fun collapseAllSections() {
+		// Loaded sections plus every section the whole history has, so ones paged in later arrive folded too.
+		val keys = content.value.mapNotNullTo(HashSet()) { (it as? HistorySection)?.key }
+		countsCache?.counts?.keys?.let(keys::addAll)
+		settings.historyCollapsedSections += keys
+	}
+
+	override fun requestAllItems() {
+		limit.value = Int.MAX_VALUE
+	}
+
+	private fun observeHistory() = combine(
+		sortOrder,
+		quickFilter.appliedOptions,
+		combine(
+			settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter },
+			settings.observeAsFlow(AppSettings.KEY_MIXED_SOURCE_NAMES) { mixedSourceNames },
+		) { filter, mixed -> settings.effectiveContentFilterOptions(filter, mixed) },
+		limit,
+		// Query again once extensions are loaded: entries read before that carry an unresolved source.
+		mihonExtensionManager.isReady,
+	) { order, userFilters, globalSfw, limit, _ ->
+		val allFilters = if (globalSfw.isEmpty()) userFilters else userFilters + globalSfw
+		isPaginationReady.set(false)
+		repository.observeAllWithHistory(order, allFilters, limit).map { list ->
+			HistorySlice(list, order, userFilters, allFilters, limit)
+		}
+	}.flattenLatest()
+
+	private suspend fun mapList(
+		slice: HistorySlice,
+		grouped: Boolean,
+		mode: ModeEmission,
+		sectionDates: List<HistorySectionDates>?,
+		collapsed: Set<String>,
+	): List<ListModel> {
+		val list = slice.list
+		val filters = slice.userFilters
+		currentHistory = list
+		foldedTail = 0
+		lastHasMore = list.size >= slice.limit
+		if (list.isEmpty()) {
+			return if (filters.isEmpty()) {
+				listOf(getEmptyState(hasFilters = false))
+			} else {
+				listOfNotNull(quickFilter.filterItem(filters), getEmptyState(hasFilters = true))
+			}
+		}
+		val result = ArrayList<ListModel>(list.size + 8)
+		quickFilter.filterItem(filters)?.let(result::add)
+		val cache = mappedCache?.takeIf { it.mode === mode } ?: MappedRows(mode)
+		mappedCache = cache
+		suspend fun ensureMapped(items: List<MangaWithHistory>) {
+			val misses = items.filter { item ->
+				val cached = cache.rows[item.manga.id]
+				cached == null || cached.first != item
+			}
+			if (misses.isNotEmpty()) {
+				val mapped = mangaListMapper.toListModelList(misses.map { it.manga }, mode.mode)
+				for (i in misses.indices) {
+					val item = misses[i]
+					cache.rows[item.manga.id] = item to mapped[i]
+				}
+			}
+		}
+		if (!grouped) {
+			ensureMapped(list)
+			list.mapTo(result) { cache.rows.getValue(it.manga.id).second }
+			return result
+		}
+		val overrides = dataRepository.getOverrides()
+		val resolver = HistorySectionResolver()
+		val counts = sectionDates?.let { resolveCounts(it, resolver) }
+		val keys = list.map { (_, h) -> resolver.resolve(h.updatedAt.toEpochMilli()) }
+		val hasMore = list.size >= slice.limit
+		val sections = ArrayList<Pair<HistorySection, List<MangaWithHistory>>>()
+		val visibleItems = ArrayList<MangaWithHistory>(list.size)
+		var start = 0
+		while (start < list.size) {
+			val key = keys[start]
+			var end = start + 1
+			while (end < list.size && keys[end] == key) end++
+			val section = list.subList(start, end)
+			val isLast = end == list.size
+			val isCollapsed = key in collapsed
+			val total = counts?.get(key)
+			val header = HistorySection(
+				key = key,
+				count = maxOf(total ?: 0, section.size),
+				isCountExact = total != null || !(isLast && hasMore),
+				isCollapsed = isCollapsed,
+				itemIds = section.map { it.manga.id },
+				previews = section.take(3).map { it.manga.withOverride(overrides[it.manga.id]) },
+			)
+			if (isLast && isCollapsed && total != null) {
+				foldedTail = (total - section.size).coerceAtLeast(0)
+			}
+			sections += header to section
+			if (!isCollapsed) {
+				visibleItems.addAll(section)
+			}
+			start = end
+		}
+		ensureMapped(visibleItems)
+		for ((header, section) in sections) {
+			result += header
+			if (!header.isCollapsed) {
+				section.mapTo(result) { cache.rows.getValue(it.manga.id).second }
+			}
+		}
+		return result
+	}
+
+	private fun resolveCounts(rows: List<HistorySectionDates>, resolver: HistorySectionResolver): Map<String, Int> {
+		countsCache?.takeIf {
+			it.rows === rows && it.today == resolver.today && it.zone == resolver.zone
+		}?.let { return it.counts }
+		val counts = HashMap<String, Int>()
+		for (row in rows) {
+			val key = resolver.resolve(row.updatedAt)
+			counts[key] = (counts[key] ?: 0) + 1
+		}
+		countsCache = CachedCounts(rows, resolver.today, resolver.zone, counts)
+		return counts
 	}
 
 	private fun getEmptyState(hasFilters: Boolean) = if (hasFilters) {
@@ -309,3 +378,25 @@ class HistoryListViewModel @Inject constructor(
 		)
 	}
 }
+
+private data class HistorySlice(
+	val list: List<MangaWithHistory>,
+	val order: ListSortOrder,
+	val userFilters: Set<ListFilterOption>,
+	val allFilters: Set<ListFilterOption>,
+	val limit: Int,
+)
+
+private class ModeEmission(val mode: ListMode)
+
+/** Mapped rows per manga id, with the entry they were mapped from; a new mode emission starts over. */
+private class MappedRows(val mode: ModeEmission) {
+	val rows = HashMap<Long, Pair<MangaWithHistory, ListModel>>()
+}
+
+private class CachedCounts(
+	val rows: List<HistorySectionDates>,
+	val today: LocalDate,
+	val zone: ZoneId,
+	val counts: Map<String, Int>,
+)

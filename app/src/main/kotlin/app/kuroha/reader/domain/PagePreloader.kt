@@ -108,7 +108,7 @@ class PagePreloader @Inject constructor(
 	}
 
 	private fun isImagePreloadAllowed(repository: MangaRepository): Boolean {
-		if (!settings.isPagesPreloadEnabled || context.isPowerSaveMode()) {
+		if (settings.isPagesPreloadEnabled == app.kuroha.core.prefs.TriStateOption.DISABLED || context.isPowerSaveMode()) {
 			return false
 		}
 		// Sites that only tolerate a few requests at a time, as PageLoader treats them

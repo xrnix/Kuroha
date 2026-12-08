@@ -9,9 +9,9 @@ data class ScrobblingInfo(
 	val targetId: Long,
 	val status: ScrobblingStatus?,
 	/** The statuses this tracker has; the others can't be picked. */
-	val supportedStatuses: Set<ScrobblingStatus> = emptySet(),
+	val supportedStatuses: Set<ScrobblingStatus>,
 	val chapter: Int,
-	val totalChapters: Int = 0,
+	val totalChapters: Int,
 	val comment: String?,
 	val rating: Float,
 	val title: String,

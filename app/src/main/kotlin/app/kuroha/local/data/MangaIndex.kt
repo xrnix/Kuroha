@@ -38,17 +38,17 @@ class MangaIndex(source: String?) {
 		require(!manga.isLocal) { "Local manga information cannot be stored" }
 		json.put(KEY_ID, manga.id)
 		json.put(KEY_TITLE, manga.title)
-		json.put(KEY_TITLE_ALT, manga.altTitle) // for backward compatibility
+		json.put(KEY_TITLE_ALT, manga.altTitles.firstOrNull()) // for backward compatibility
 		json.put(KEY_ALT_TITLES, JSONArray(manga.altTitles))
 		json.put(KEY_URL, manga.url)
 		json.put(KEY_PUBLIC_URL, manga.publicUrl)
-		json.put(KEY_AUTHOR, manga.author) // for backward compatibility
+		json.put(KEY_AUTHOR, manga.authors.firstOrNull()) // for backward compatibility
 		json.put(KEY_AUTHORS, JSONArray(manga.authors))
 		json.put(KEY_COVER, manga.coverUrl)
 		json.put(KEY_DESCRIPTION, manga.description)
 		json.put(KEY_RATING, manga.rating)
 		json.put(KEY_CONTENT_RATING, manga.contentRating)
-		json.put(KEY_NSFW, manga.isNsfw) // for backward compatibility
+		json.put(KEY_NSFW, manga.contentRating == ContentRating.ADULT) // for backward compatibility
 		json.put(KEY_STATE, manga.state?.name)
 		json.put(KEY_SOURCE, manga.source.name)
 		json.put(KEY_COVER_LARGE, manga.largeCoverUrl)
@@ -70,7 +70,7 @@ class MangaIndex(source: String?) {
 		json.put(KEY_APP_VERSION, BuildConfig.VERSION_CODE)
 	}
 
-	fun getMangaInfo(): Manga? = if (json.length() == 0) null else runCatching {
+	fun getMangaInfo(withChapters: Boolean = true): Manga? = if (json.length() == 0) null else runCatching {
 		val source = MangaSource(json.getString(KEY_SOURCE))
 		Manga(
 			id = json.getLong(KEY_ID),
@@ -96,7 +96,7 @@ class MangaIndex(source: String?) {
 					source = source,
 				)
 			},
-			chapters = getChapters(json.getJSONObject(KEY_CHAPTERS), source),
+			chapters = if (withChapters) getChapters(json.getJSONObject(KEY_CHAPTERS), source) else null,
 		)
 	}.getOrNull()
 
@@ -137,36 +137,10 @@ class MangaIndex(source: String?) {
 			.getString(KEY_ENTRIES),
 	)
 
-	fun sortChaptersByName() {
-		val jo = json.getJSONObject(KEY_CHAPTERS)
-		val list = ArrayList<JSONObject>(jo.length())
-		jo.keys().forEach { id ->
-			val item = jo.getJSONObject(id)
-			item.put(KEY_ID, id)
-			list.add(item)
-		}
-		val comparator = app.kuroha.core.util.AlphanumComparator()
-		list.sortWith(compareBy(comparator) { it.getString(KEY_NAME) })
-		val newJo = JSONObject()
-		list.forEachIndexed { i, obj ->
-			obj.put(KEY_NUMBER, i + 1)
-			val id = obj.remove(KEY_ID) as String
-			newJo.put(id, obj)
-		}
-		json.put(KEY_CHAPTERS, newJo)
-	}
-
 	fun clear() {
 		val keys = json.keys()
 		while (keys.hasNext()) {
 			json.remove(keys.next())
-		}
-	}
-
-	fun setFrom(other: MangaIndex) {
-		clear()
-		other.json.keys().forEach { key ->
-			json.putOpt(key, other.json.opt(key))
 		}
 	}
 
@@ -254,4 +228,9 @@ class MangaIndex(source: String?) {
 		@WorkerThread
 		fun read(file: File): MangaIndex? = read(FileSystem.SYSTEM, file.toOkioPath())
 	}
+	fun setFrom(other: MangaIndex) {
+		json.keys().asSequence().toList().forEach { json.remove(it) }
+		other.json.keys().forEach { k -> json.put(k, other.json.get(k)) }
+	}
+
 }

@@ -1,5 +1,6 @@
 package app.kuroha.scrobbling.mangabaka.data
 
+import app.kuroha.scrobbling.common.data.deleteRemote
 import android.content.Context
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -10,8 +11,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.jsoup.HttpStatusException
 import app.kuroha.R
 import app.kuroha.core.db.MangaDatabase
+import app.kuroha.core.prefs.AppSettings
 import org.koitharu.kotatsu.parsers.util.await
 import org.koitharu.kotatsu.parsers.util.json.getStringOrNull
 import org.koitharu.kotatsu.parsers.util.json.mapJSONNotNull
@@ -19,8 +22,10 @@ import org.koitharu.kotatsu.parsers.util.parseJson
 import app.kuroha.scrobbling.common.data.ScrobblerRepository
 import app.kuroha.scrobbling.common.data.ScrobblerStorage
 import app.kuroha.scrobbling.common.data.ScrobblingEntity
+import app.kuroha.scrobbling.common.domain.isTitleMatch
 import app.kuroha.scrobbling.common.domain.model.ScrobblerManga
 import app.kuroha.scrobbling.common.domain.model.ScrobblerMangaInfo
+import app.kuroha.scrobbling.common.domain.model.ScrobblerMangaType
 import app.kuroha.scrobbling.common.domain.model.ScrobblerService
 import app.kuroha.scrobbling.common.domain.model.ScrobblerType
 import app.kuroha.scrobbling.common.domain.model.ScrobblerUser
@@ -45,6 +50,7 @@ class MangaBakaRepository @Inject constructor(
 	@ScrobblerType(ScrobblerService.MANGABAKA) private val okHttp: OkHttpClient,
 	@ScrobblerType(ScrobblerService.MANGABAKA) private val storage: ScrobblerStorage,
 	private val db: MangaDatabase,
+	private val settings: AppSettings,
 ) : ScrobblerRepository {
 
 	private val clientId = context.getString(R.string.mangabaka_clientId)
@@ -113,14 +119,19 @@ class MangaBakaRepository @Inject constructor(
 		storage.clear()
 	}
 
+	override suspend fun deleteRate(entity: ScrobblingEntity) {
+		okHttp.deleteRemote("$BASE_API_URL/my/library/${entity.targetId}")
+	}
+
 	override suspend fun unregister(mangaId: Long) {
 		return db.getScrobblingDao().delete(ScrobblerService.MANGABAKA.id, mangaId)
 	}
 
-	override suspend fun findManga(query: String, offset: Int): List<ScrobblerManga> {
+	override suspend fun findManga(query: String, offset: Int, type: ScrobblerMangaType): List<ScrobblerManga> {
 		val url = "$BASE_API_URL/series/search".toHttpUrl().newBuilder()
 			.addQueryParameter("q", query)
-			.addQueryParameter("type_not", "novel")
+			// Mihon hardcodes type_not=novel; Kuroha reads novels too, so the tab decides
+			.addQueryParameter(if (type.isNovel) "type" else "type_not", "novel")
 			.addQueryParameter("limit", MANGA_PAGE_SIZE.toString())
 			.addQueryParameter("page", (offset / MANGA_PAGE_SIZE + 1).toString())
 			.build()
@@ -139,29 +150,45 @@ class MangaBakaRepository @Inject constructor(
 			cover = json.coverUrl().orEmpty(),
 			url = "$BASE_WEB_URL/${json.getLong("id")}",
 			descriptionHtml = json.getStringOrNull("description").orEmpty(),
+			totalChapters = json.optInt("total_chapters"),
 		)
 	}
 
-	override suspend fun createRate(mangaId: Long, scrobblerMangaId: Long) {
+	override suspend fun createRate(mangaId: Long, scrobblerMangaId: Long): Boolean {
+		// The POST forces state=reading, so an entry already in the library is taken as-is instead
 		libraryEntry(scrobblerMangaId)?.let {
 			saveLibraryEntry(mangaId, scrobblerMangaId, it, comment = null)
-			return
+			return true
 		}
 		val body = JSONObject().put("state", "reading").toString().toJsonBody()
 		val request = Request.Builder()
 			.url("$BASE_API_URL/my/library/$scrobblerMangaId")
 			.post(body)
 			.build()
-		okHttp.newCall(request).await().parseJson()
-		fetchRate(mangaId, scrobblerMangaId, comment = null)
+		okHttp.newCall(request).await().use { response ->
+			if (!response.isSuccessful) {
+				throw HttpStatusException(response.message, response.code, request.url.toString())
+			}
+		}
+		// Avoid a third GET round-trip: we just created a fresh entry with state=reading and zero progress
+		saveRate(
+			mangaId = mangaId,
+			targetId = scrobblerMangaId,
+			status = "reading",
+			chapter = 0,
+			rating = 0f,
+			comment = null,
+		)
+		return false
 	}
 
-	suspend fun refreshRate(entity: ScrobblingEntity): ScrobblingEntity {
+	override suspend fun refreshRate(entity: ScrobblingEntity): ScrobblingEntity {
 		return fetchRate(entity.mangaId, entity.targetId, entity.comment)
 	}
 
 	override suspend fun updateRate(rateId: Int, mangaId: Long, chapter: Int) {
 		val current = requireEntity(mangaId)
+		// no date here: this fires on every chapter read and would keep resetting the start date
 		pushRate(mangaId, rateId.toLong(), current.status, chapter, current.rating, current.comment, false)
 	}
 
@@ -171,6 +198,7 @@ class MangaBakaRepository @Inject constructor(
 		rating: Float,
 		status: String?,
 		comment: String?,
+		setStartDate: Boolean,
 	) {
 		val current = requireEntity(mangaId)
 		pushRate(
@@ -180,7 +208,7 @@ class MangaBakaRepository @Inject constructor(
 			chapter = current.chapter,
 			rating = rating / RATING_MAX,
 			comment = comment,
-			setStartDate = false,
+			setStartDate = setStartDate,
 		)
 	}
 
@@ -273,20 +301,66 @@ class MangaBakaRepository @Inject constructor(
 
 	private fun jsonToManga(json: JSONObject, sourceTitle: String): ScrobblerManga {
 		val title = json.title()
+		val primaryTitles = listOfNotNull(
+			json.getStringOrNull("title"),
+			json.getStringOrNull("native_title"),
+			json.getStringOrNull("romanized_title"),
+		)
+		val titles = json.allTitles().filterNotNull()
 		return ScrobblerManga(
 			id = json.getLong("id"),
 			name = title,
-			altName = json.getStringOrNull("native_title"),
+			altName = json.getStringOrNull("native_title")?.takeIf { it != title },
 			cover = json.coverUrl(),
 			url = "$BASE_WEB_URL/${json.getLong("id")}",
-			isBestMatch = title.equals(sourceTitle, ignoreCase = true),
+			isBestMatch = isTitleMatch(sourceTitle, primaryTitles),
+			kind = json.getStringOrNull("type"),
+			year = json.optInt("year").takeIf { it > 0 },
+			// Sent as a string ("12")
+			chapters = json.getStringOrNull("total_chapters")?.toIntOrNull()?.takeIf { it > 0 },
+			primaryTitles = primaryTitles,
+			titles = titles,
 		)
 	}
 
-	private fun JSONObject.title(): String = getStringOrNull("title")
-		?: getStringOrNull("romanized_title")
-		?: getStringOrNull("native_title")
-		?: "#${getLong("id")}"
+	private fun JSONObject.title(): String {
+		val main = getStringOrNull("title")
+		val romaji = getStringOrNull("romanized_title")
+		val native = getStringOrNull("native_title")
+		val english = main?.takeIf { it != native && it != romaji }
+			?: secondaryTitle("en")
+			?: main
+		return settings.trackerTitleLanguage.select(
+			english = english,
+			romaji = romaji ?: secondaryTitle("ja-Latn", "ko-Latn", "zh-Latn"),
+			native = native ?: secondaryTitle("ja", "ko", "zh"),
+			default = main,
+			fallback = main ?: romaji ?: native ?: "#${getLong("id")}",
+		)
+	}
+
+	private fun JSONObject.secondaryTitle(vararg languages: String): String? {
+		val secondary = optJSONObject("secondary_titles") ?: return null
+		for (lang in languages) {
+			val list = secondary.optJSONArray(lang) ?: continue
+			for (i in 0 until list.length()) {
+				val value = list.optJSONObject(i)?.getStringOrNull("title")
+				if (!value.isNullOrBlank()) return value
+			}
+		}
+		return null
+	}
+
+	/** Main, native, romanized and every secondary title, which MangaBaka groups by language. */
+	private fun JSONObject.allTitles(): List<String?> = buildList {
+		add(getStringOrNull("title"))
+		add(getStringOrNull("native_title"))
+		add(getStringOrNull("romanized_title"))
+		val secondary = optJSONObject("secondary_titles") ?: return@buildList
+		for (language in secondary.keys()) {
+			secondary.optJSONArray(language)?.mapJSONNotNull { it.getStringOrNull("title") }?.let(::addAll)
+		}
+	}
 
 	private fun JSONObject.coverUrl(): String? = optJSONObject("cover")
 		?.optJSONObject("x250")

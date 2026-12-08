@@ -1,8 +1,12 @@
 package app.kuroha.details.data
 
+import app.kuroha.core.model.ScanlatorMerge
 import app.kuroha.core.model.getLocale
 import app.kuroha.core.model.isLocal
+import app.kuroha.core.model.sortedChapters
+import app.kuroha.core.model.withMergedBranches
 import app.kuroha.core.model.withOverride
+import app.kuroha.core.prefs.ChaptersSortOrder
 import app.kuroha.core.ui.model.MangaOverride
 import app.kuroha.local.domain.model.LocalManga
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -17,31 +21,43 @@ data class MangaDetails(
     private val manga: Manga,
     private val localManga: LocalManga?,
     private val override: MangaOverride?,
-    val description: CharSequence?,
+    private val sourceDescription: CharSequence?,
     val isLoaded: Boolean,
+    /** Chapter count per branch as the source has them, before "merge scanlators" folded any. */
+    private val unmergedBranches: Map<String?, Int>? = null,
+    /** The per-manga chapter order; [manga] keeps the source's, so switching back needs no reload. */
+    private val chaptersOrder: ChaptersSortOrder = ChaptersSortOrder.SOURCE,
 ) {
+
+    /** A user-typed description always wins over whatever the source provides. */
+    val description: CharSequence?
+        get() = override?.description?.nullIfEmpty() ?: sourceDescription
 
     constructor(manga: Manga) : this(
         manga = manga,
         localManga = null,
         override = null,
-        description = null,
+        sourceDescription = null,
         isLoaded = false,
     )
 
     val id: Long
         get() = manga.id
 
+    /**
+     * The pristine manga from the source, without any user override applied. Use this (rather than
+     * [toManga]) when the genuine original title/cover is required, e.g. in the override editor.
+     */
     val sourceManga: Manga
         get() = manga
 
-    val allChapters: List<MangaChapter> by lazy { mergeChapters() }
+    val allChapters: List<MangaChapter> by lazy { mergeChapters().sortedChapters(chaptersOrder) }
 
     val chapters: Map<String?, List<MangaChapter>> by lazy {
         allChapters.groupBy { it.branch }
     }
 
-    val isLocal: Boolean
+    val isLocal
         get() = manga.isLocal
 
     val local: LocalManga?
@@ -64,31 +80,36 @@ data class MangaDetails(
         get() = manga.state == MangaState.RESTRICTED
 
     private val mergedManga by lazy {
-        if (localManga == null) {
-            // fast path
-            manga.withOverride(override)
+        val withOverride = manga.withOverride(override)
+        if (localManga == null && chaptersOrder == ChaptersSortOrder.SOURCE) {
+            withOverride // fast path
         } else {
-            manga.copy(
-                title = override?.title.ifNullOrEmpty { manga.title },
-                coverUrl = override?.coverUrl.ifNullOrEmpty { manga.coverUrl },
-                largeCoverUrl = override?.coverUrl.ifNullOrEmpty { manga.largeCoverUrl },
-                contentRating = override?.contentRating ?: manga.contentRating,
-                chapters = allChapters,
-            )
+            withOverride.copy(chapters = allChapters)
         }
     }
 
     fun toManga() = mergedManga
 
-    val scanlators: Map<String?, Int>
-        get() = chapters.mapValues { it.value.size }
+    fun withOverride(override: MangaOverride?) = copy(override = override)
 
-    fun coverUrl(preferLarge: Boolean = false): String? =
-        override?.coverUrl
-            .ifNullOrEmpty { if (preferLarge) manga.largeCoverUrl else null }
-            .ifNullOrEmpty { manga.coverUrl }
-            .ifNullOrEmpty { localManga?.manga?.coverUrl }
-            ?.nullIfEmpty()
+    fun withChaptersOrder(order: ChaptersSortOrder) = copy(chaptersOrder = order)
+
+    /** Every branch with its chapter count, as the source has them (ignoring "merge scanlators"). */
+    val scanlators: Map<String?, Int>
+        get() = unmergedBranches ?: chapters.mapValues { it.value.size }
+
+    fun withMergedBranches(merge: ScanlatorMerge) = if (merge == ScanlatorMerge.None) this else copy(
+        manga = manga.withMergedBranches(merge),
+        localManga = localManga?.let { it.copy(manga = it.manga.withMergedBranches(merge)) },
+        unmergedBranches = scanlators,
+    )
+
+	fun coverUrl(preferLarge: Boolean = false): String? =
+		override?.coverUrl
+			.ifNullOrEmpty { if (preferLarge) manga.largeCoverUrl else null }
+			.ifNullOrEmpty { manga.coverUrl }
+			.ifNullOrEmpty { localManga?.manga?.coverUrl }
+			?.nullIfEmpty()
 
     fun getLocale(): Locale? {
         findAppropriateLocale(chapters.keys.singleOrNull())?.let {

@@ -2,17 +2,25 @@ package app.kuroha.history.data
 
 import androidx.room.withTransaction
 import dagger.Reusable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import app.kuroha.core.db.MangaDatabase
 import app.kuroha.core.db.entity.toEntity
 import app.kuroha.core.db.entity.toManga
+import app.kuroha.core.db.entity.hasAllTags
 import app.kuroha.core.db.entity.toMangaList
 import app.kuroha.core.db.entity.toMangaTags
 import app.kuroha.core.db.entity.toMangaTagsList
-import app.kuroha.core.model.findSameChapter
-import app.kuroha.core.model.getPreferredBranch
 import app.kuroha.core.model.MangaHistory
 import app.kuroha.core.model.isLocal
 import app.kuroha.core.model.isNsfw
@@ -22,7 +30,7 @@ import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ProgressIndicatorMode
 import app.kuroha.core.ui.util.ReversibleHandle
 import app.kuroha.core.util.ext.mapItems
-import app.kuroha.history.domain.HistoryWriteLog
+import app.kuroha.core.util.ext.processLifecycleScope
 import app.kuroha.history.domain.model.MangaWithHistory
 import app.kuroha.list.domain.ListFilterOption
 import app.kuroha.list.domain.ListSortOrder
@@ -31,17 +39,20 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.MangaTag
-import org.koitharu.kotatsu.parsers.util.almostEquals
 import org.koitharu.kotatsu.parsers.util.findById
 import org.koitharu.kotatsu.parsers.util.levenshteinDistance
 import app.kuroha.scrobbling.common.domain.Scrobbler
 import app.kuroha.scrobbling.common.domain.tryScrobble
 import app.kuroha.search.domain.SearchKind
+import app.kuroha.search.domain.splitTagQuery
 import app.kuroha.tracker.domain.CheckNewChaptersUseCase
-import kotlin.math.abs
 import kotlin.math.ceil
 import javax.inject.Inject
 import javax.inject.Provider
+
+/** Process-wide: the repository is @Reusable, so instances aren't shared. */
+private val writeMutex = Mutex()
+private val scrobbleMutex = Mutex()
 
 @Reusable
 class HistoryRepository @Inject constructor(
@@ -70,7 +81,11 @@ class HistoryRepository @Inject constructor(
 			SearchKind.TITLE -> dao.searchByTitle(q, limit).sortedBy { it.manga.title.levenshteinDistance(query) }
 
 			SearchKind.AUTHOR -> dao.searchByAuthor(q, limit)
-			SearchKind.TAG -> dao.searchByTag(q, limit)
+			SearchKind.TAG -> {
+				// shortcut: the limit applies before the other genres are checked; fine for a results row
+				val genres = splitTagQuery(query)
+				dao.searchByTag("%${genres.firstOrNull().orEmpty()}%", limit).filter { it.hasAllTags(genres) }
+			}
 		}
 		return entities.toMangaList()
 	}
@@ -102,18 +117,12 @@ class HistoryRepository @Inject constructor(
 	fun observeAllWithHistory(
 		order: ListSortOrder,
 		filterOptions: Set<ListFilterOption>,
-		limit: Int,
-		searchQuery: String = "",
+		limit: Int
 	): Flow<List<MangaWithHistory>> {
 		if (ListFilterOption.Downloaded in filterOptions) {
-			// The on-device observer reads the filesystem index rather than the history table, so it
-			// cannot apply a SQL predicate; narrow its results in memory instead.
-			val downloaded = localObserver.observeAll(order, filterOptions, limit)
-			return if (searchQuery.isEmpty()) downloaded else downloaded.map { list ->
-				list.filter { it.manga.title.contains(searchQuery, ignoreCase = true) }
-			}
+			return localObserver.observeAll(order, filterOptions, limit)
 		}
-		return db.getHistoryDao().observeAll(order, filterOptions, limit, searchQuery).mapItems {
+		return db.getHistoryDao().observeAll(order, filterOptions, limit).mapItems {
 			MangaWithHistory(
 				it.toManga(),
 				it.history.toMangaHistory(),
@@ -121,61 +130,201 @@ class HistoryRepository @Inject constructor(
 		}
 	}
 
+	fun observeSectionDates(filterOptions: Set<ListFilterOption>) =
+		db.getHistoryDao().observeSectionDates(filterOptions)
+
 	fun observeOne(id: Long): Flow<MangaHistory?> {
 		return db.getHistoryDao().observe(id).map {
 			it?.toMangaHistory()
 		}
 	}
 
-	suspend fun addOrUpdate(manga: Manga, chapterId: Long, page: Int, scroll: Int, percent: Float, force: Boolean) {
+	fun observeChapterIds(mangaIds: Collection<Long>): Flow<List<HistoryDao.HistoryChapterId>> {
+		return db.getHistoryDao().observeChapterIds(mangaIds)
+	}
+
+	/**
+	 * @param notify run the new-chapters check and the scrobblers afterwards. Both only look at the
+	 * chapter, so the reader's in-chapter autosaves skip them instead of hitting trackers every few seconds.
+	 */
+	suspend fun addOrUpdate(
+		manga: Manga,
+		chapterId: Long,
+		page: Int,
+		scroll: Int,
+		percent: Float,
+		force: Boolean,
+		notify: Boolean = true,
+		/** Keeps an existing entry's place and date in History, for edits that aren't reading. */
+		keepDate: Boolean = false,
+	) {
+		val isChapterChanged = addOrUpdateDbOnly(
+			manga = manga,
+			chapterId = chapterId,
+			page = page,
+			scroll = scroll,
+			percent = percent,
+			force = force,
+			keepDate = keepDate,
+		) ?: return
+		if (notify) {
+			// trackers only store the chapter, so re-sending an unchanged one is a wasted network round trip
+			onHistoryChanged(manga, chapterId, updateScrobblers = isChapterChanged)
+		}
+	}
+
+	/**
+	 * Persists history to SQLite only, returning whether the chapter changed or `null` when skipped.
+	 * Call [notifyHistoryChangedAsync] afterwards when trackers/scrobblers should be notified without
+	 * blocking subsequent DB writes.
+	 */
+	suspend fun addOrUpdateDbOnly(
+		manga: Manga,
+		chapterId: Long,
+		page: Int,
+		scroll: Int,
+		percent: Float,
+		force: Boolean,
+		keepDate: Boolean = false,
+	): Boolean? {
 		if (!force && shouldSkip(manga)) {
-			HistoryWriteLog.skipped(manga)
-			return
+			return null
 		}
 		assert(manga.chapters != null)
-		// A reader opened on an older load can still be on an id that the source has replaced since
-		val currentChapterId = manga.chapters?.takeIf { it.findById(chapterId) == null }
-			?.let { chapters -> mangaRepository.findCachedChapter(manga.id, chapterId)?.let(chapters::findSameChapter) }
-			?.id ?: chapterId
-		HistoryWriteLog.write(manga, currentChapterId, page, percent, force, db.getHistoryDao().find(manga.id) == null)
-		db.withTransaction {
-			mangaRepository.storeManga(manga, replaceExisting = true)
-			val branch = manga.chapters?.findById(currentChapterId)?.branch
-			db.getHistoryDao().upsert(
-				HistoryEntity(
+		// One write at a time, in the order they were asked for: a reader autosave landing after the
+		// pause save that replaced it would roll the position back. Trackers run outside the lock.
+		return writeMutex.withLock {
+			// cancelled while waiting = superseded by a newer save of the same position
+			currentCoroutineContext().ensureActive()
+			withContext(NonCancellable) {
+				db.withTransaction {
+					val previous = db.getHistoryDao().find(manga.id)
+					val updatedAt = previous?.takeIf { keepDate }?.updatedAt ?: System.currentTimeMillis()
+					addOrUpdateLocked(manga, chapterId, page, scroll, percent, updatedAt)
+					previous?.chapterId != chapterId
+				}
+			}
+		}
+	}
+
+	fun notifyHistoryChangedAsync(manga: Manga, chapterId: Long, updateScrobblers: Boolean) {
+		processLifecycleScope.launch(Dispatchers.Default) {
+			onHistoryChanged(manga, chapterId, updateScrobblers)
+		}
+	}
+
+	/**
+	 * Saves only the position inside the chapter that is already stored. Rewriting the manga, its
+	 * tags and the feed on every reader autosave made the library, history and feed reload while
+	 * reading. Falls back to [addOrUpdate] when there is no entry for this chapter yet.
+	 */
+	suspend fun updatePosition(
+		manga: Manga,
+		chapterId: Long,
+		page: Int,
+		scroll: Int,
+		percent: Float,
+	) {
+		if (shouldSkip(manga)) {
+			return
+		}
+		val updated = writeMutex.withLock {
+			currentCoroutineContext().ensureActive()
+			withContext(NonCancellable) {
+				db.getHistoryDao().updatePosition(
 					mangaId = manga.id,
-					createdAt = System.currentTimeMillis(),
-					updatedAt = System.currentTimeMillis(),
-					chapterId = currentChapterId,
+					chapterId = chapterId,
 					page = page,
-					scroll = scroll.toFloat(), // we migrate to int, but decide to not update database
+					scroll = scroll.toFloat(),
 					percent = percent,
-					chaptersCount = manga.chapters?.count { it.branch == branch } ?: 0,
-					deletedAt = 0L,
-				),
+					updatedAt = System.currentTimeMillis(),
+				)
+			}
+		}
+		if (updated == 0) {
+			addOrUpdate(manga, chapterId, page, scroll, percent, force = false, notify = false)
+		}
+	}
+
+	suspend fun advanceFromTracking(
+		manga: Manga,
+		chapters: List<MangaChapter>,
+		targetIndex: Int,
+	): Boolean {
+		if (shouldSkip(manga) || targetIndex !in chapters.indices) {
+			return false
+		}
+		val advanced = db.withTransaction {
+			val history = db.getHistoryDao().findIncludingDeleted(manga.id)
+			if (!canAdvanceFromTracking(history, chapters, targetIndex, manga.chapters.orEmpty())) {
+				return@withTransaction false
+			}
+			addOrUpdateLocked(
+				manga = manga,
+				chapterId = chapters[targetIndex].id,
+				page = 0,
+				scroll = 0,
+				percent = (targetIndex + 1) / chapters.size.toFloat(),
 			)
-			newChaptersUseCaseProvider.get()(manga, currentChapterId)
-			scrobblers.forEach { it.tryScrobble(manga, currentChapterId) }
+			true
+		}
+		if (advanced) {
+			onHistoryChanged(manga, chapters[targetIndex].id, updateScrobblers = false)
+		}
+		return advanced
+	}
+
+	private suspend fun addOrUpdateLocked(
+		manga: Manga,
+		chapterId: Long,
+		page: Int,
+		scroll: Int,
+		percent: Float,
+		updatedAt: Long = System.currentTimeMillis(),
+	) {
+		// The reader passes a branch-filtered manga: persisting its chapter list would replace
+		// the cached chapters table with only the selected scanlator's chapters (or an empty
+		// list on a branch mismatch), permanently erasing the other branches. History never has
+		// fresher chapters than the details pipeline, so store metadata only.
+		mangaRepository.storeManga(manga.copy(chapters = null), replaceExisting = true)
+		val branch = manga.chapters?.findById(chapterId)?.branch
+		db.getHistoryDao().upsert(
+			HistoryEntity(
+				mangaId = manga.id,
+				createdAt = updatedAt,
+				updatedAt = updatedAt,
+				chapterId = chapterId,
+				page = page,
+				scroll = scroll.toFloat(), // we migrate to int, but decide to not update database
+				percent = percent,
+				chaptersCount = manga.chapters?.count { it.branch == branch } ?: 0,
+				deletedAt = 0L,
+			),
+		)
+		db.markFeedReadUpTo(manga.id, chapterId)
+	}
+
+	/**
+	 * Runs after the history transaction commits. Inside it, the new-chapters check waited for its
+	 * per-manga lock while holding the database - the background checker takes that lock first and
+	 * then needs the database, so the two could deadlock every write in the app. Scrobblers make
+	 * network calls, which must neither hold the database nor make the caller wait.
+	 */
+	private suspend fun onHistoryChanged(manga: Manga, chapterId: Long, updateScrobblers: Boolean) {
+		newChaptersUseCaseProvider.get()(manga, chapterId)
+		if (updateScrobblers) {
+			// Fire and forget: opening the reader used to wait on every tracker's network write.
+			// UNDISPATCHED queues on the mutex in call order, so an older chapter never lands last.
+			processLifecycleScope.launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+				scrobbleMutex.withLock {
+					scrobblers.forEach { it.tryScrobble(manga, chapterId) }
+				}
+			}
 		}
 	}
 
 	suspend fun getOne(manga: Manga): MangaHistory? {
 		return db.getHistoryDao().find(manga.id)?.recoverIfNeeded(manga)?.toMangaHistory()
-	}
-
-	suspend fun findSimilarByTitle(manga: Manga, limit: Int): List<MangaHistory> {
-		val title = manga.title.trim()
-		if (title.length < MIN_TITLE_MATCH_LENGTH) {
-			return emptyList()
-		}
-		val result = ArrayList<MangaHistory>()
-		for (candidate in db.getMangaDao().searchByTitle("%$title%", limit)) {
-			if (candidate.manga.id == manga.id || !candidate.manga.title.matchesTitle(manga)) {
-				continue
-			}
-			db.getHistoryDao().find(candidate.manga.id)?.toMangaHistory()?.let(result::add)
-		}
-		return result
 	}
 
 	suspend fun getProgress(mangaId: Long, mode: ProgressIndicatorMode): ReadingProgress? {
@@ -188,32 +337,11 @@ class HistoryRepository @Inject constructor(
 		).takeIf { it.isValid() }
 	}
 
-	suspend fun getProgressMap(mangaIds: Collection<Long>, mode: ProgressIndicatorMode): Map<Long, ReadingProgress> {
-		if (mangaIds.isEmpty()) return emptyMap()
-		val dao = db.getHistoryDao()
-		val result = HashMap<Long, ReadingProgress>(mangaIds.size)
-		for (chunk in mangaIds.chunked(500)) {
-			for (row in dao.findProgressBatch(chunk)) {
-				val fixedPercent = if (ReadingProgress.isCompleted(row.percent)) 1f else row.percent
-				val progress = ReadingProgress(
-					percent = fixedPercent,
-					totalChapters = row.chaptersCount,
-					mode = mode,
-				)
-				if (progress.isValid()) {
-					result[row.mangaId] = progress
-				}
-			}
-		}
-		return result
-	}
-
 	suspend fun clear() {
 		db.getHistoryDao().clear()
 	}
 
 	suspend fun delete(manga: Manga) = db.withTransaction {
-		HistoryWriteLog.deleted(manga.title, manga.id, "delete(manga)")
 		db.getHistoryDao().delete(manga.id)
 		mangaRepository.gcChaptersCache()
 	}
@@ -231,7 +359,6 @@ class HistoryRepository @Inject constructor(
 	suspend fun delete(ids: Collection<Long>): ReversibleHandle {
 		db.withTransaction {
 			for (id in ids) {
-				HistoryWriteLog.deleted(null, id, "delete(ids), ${ids.size} total")
 				db.getHistoryDao().delete(id)
 			}
 			mangaRepository.gcChaptersCache()
@@ -276,88 +403,18 @@ class HistoryRepository @Inject constructor(
 	}
 
 	private suspend fun HistoryEntity.recoverIfNeeded(manga: Manga): HistoryEntity {
-		val allChapters = manga.chapters
-		// The history chapter can be in any branch: only a chapter gone from the whole list needs recovering.
-		// Looking for it in the recovery branch alone rewrote the history of every reader of another branch
-		// (for sources with branches of equal size, every branch but the first one) to that branch.
-		if (manga.isLocal || allChapters.isNullOrEmpty() || allChapters.findById(chapterId) != null) {
+		val chapters = manga.chapters
+		if (manga.isLocal || chapters.isNullOrEmpty() || chapters.findById(chapterId) != null) {
 			return this
 		}
-		// The source gave the chapter a new id: the stored list still says which chapter it was
-		val previous = mangaRepository.findCachedChapter(manga.id, chapterId)
-		val same = previous?.let(allChapters::findSameChapter)
-		if (same != null) {
-			val newEntity = copy(chapterId = same.id)
-			db.getHistoryDao().update(newEntity)
-			return newEntity
-		}
-		// Otherwise guess the position from the percentage, in the branch the chapter was read in if it still exists
-		val chapters = previous?.let { manga.getChapters(it.branch) }?.takeUnless { it.isEmpty() }
-			?: manga.findRecoveryChapters(this)
-		if (chapters.isNullOrEmpty()) {
-			return this
-		}
-		val newChapterIndex = estimateRecoveredChapterIndex(chapters.size) ?: return this
-		val newChapterId = chapters.getOrNull(newChapterIndex)?.id ?: return this
-		val newEntity = copy(
-			chapterId = newChapterId,
-			percent = estimateRecoveredPercent(chapters.size),
-			chaptersCount = chapters.size,
-		)
+		val index = ceil(chapters.size * percent.toDouble()).toInt() - 1
+		val newChapterId = chapters.getOrNull(index.coerceIn(chapters.indices))?.id ?: return this
+		val newEntity = copy(chapterId = newChapterId)
 		db.getHistoryDao().update(newEntity)
 		return newEntity
 	}
 
-	private fun Manga.findRecoveryChapters(history: HistoryEntity): List<MangaChapter>? {
-		val allChapters = chapters?.takeUnless { it.isEmpty() } ?: return null
-		if (history.chaptersCount > 0) {
-			return allChapters.groupBy { it.branch }
-				.values
-				.minByOrNull { abs(it.size - history.chaptersCount) }
-		}
-		return getChapters(getPreferredBranch(null)).takeUnless { it.isEmpty() } ?: allChapters
-	}
-
-	private fun HistoryEntity.estimateRecoveredChapterIndex(newChaptersCount: Int): Int? {
-		if (newChaptersCount <= 0 || !ReadingProgress.isValid(percent)) {
-			return null
-		}
-		val referenceCount = chaptersCount.takeIf { it > 0 } ?: newChaptersCount
-		val referenceIndex = if (ReadingProgress.isCompleted(percent)) {
-			referenceCount - 1
-		} else {
-			// percent counts the page currently on screen as read, so a value on an exact
-			// chapter boundary is ambiguous: "finished chapter i" or "still inside chapter i"
-			// (single-page long-strip chapters always sit on the boundary). Resolve to
-			// chapter i — never skip ahead — the preserved page/scroll belong to it anyway.
-			ceil(percent.toDouble() * referenceCount).toInt() - 1
-		}
-		return referenceIndex.coerceIn(0, newChaptersCount - 1)
-	}
-
-	private fun HistoryEntity.estimateRecoveredPercent(newChaptersCount: Int): Float {
-		if (chaptersCount <= 0 || newChaptersCount <= 0 || !ReadingProgress.isValid(percent)) {
-			return percent
-		}
-		return (percent * chaptersCount / newChaptersCount).coerceIn(0f, 1f)
-	}
-
 	private fun HistoryWithManga.toManga() = manga.toManga(tags.toMangaTags(), null)
-
-	private fun String.matchesTitle(manga: Manga): Boolean {
-		if (almostEquals(manga.title, TITLE_MATCH_THRESHOLD)) {
-			return true
-		}
-		return manga.altTitles.any { altTitle ->
-			altTitle.isNotBlank() && almostEquals(altTitle, TITLE_MATCH_THRESHOLD)
-		}
-	}
-
-	private companion object {
-
-		const val MIN_TITLE_MATCH_LENGTH = 4
-		const val TITLE_MATCH_THRESHOLD = 0.12f
-	}
 }
 
 /** Marks feed entries whose chapters all lie at or before [chapterId] as read. DB-only. */
@@ -366,19 +423,46 @@ suspend fun MangaDatabase.markFeedReadUpTo(mangaId: Long, chapterId: Long) {
 	if (unreadLogs.isEmpty()) {
 		return
 	}
-	val allChapters = getChaptersDao().findAll(mangaId)
-	val lastReadChapterIndex = allChapters.indexOfFirst { it.chapterId == chapterId }
-	if (lastReadChapterIndex == -1) {
-		return
+	val neededChapterIds = HashSet<Long>()
+	neededChapterIds.add(chapterId)
+	val parsedLogs = unreadLogs.map { log ->
+		val ids = log.chapterIds.split('\n').mapNotNull { it.toLongOrNull() }
+		neededChapterIds.addAll(ids)
+		log.id to ids
 	}
-	for (log in unreadLogs) {
-		val logChapterIds = log.chapterIds.split('\n').mapNotNull { it.toLongOrNull() }
+	val chapterIndices = getChaptersDao().findIndices(listOf(mangaId), neededChapterIds)[mangaId] ?: return
+	val lastReadChapterIndex = chapterIndices[chapterId] ?: return
+	for ((logId, logChapterIds) in parsedLogs) {
 		val allLogChaptersRead = logChapterIds.all { chId ->
-			val chIndex = allChapters.indexOfFirst { it.chapterId == chId }
-			chIndex != -1 && chIndex <= lastReadChapterIndex
+			val chIndex = chapterIndices[chId]
+			chIndex != null && chIndex <= lastReadChapterIndex
 		}
 		if (allLogChaptersRead) {
-			getTrackLogsDao().markLogAsRead(log.id)
+			getTrackLogsDao().markLogAsRead(logId)
 		}
 	}
+}
+
+internal fun canAdvanceFromTracking(
+	history: HistoryEntity?,
+	chapters: List<MangaChapter>,
+	targetIndex: Int,
+	allChapters: List<MangaChapter> = chapters,
+): Boolean {
+	if (targetIndex !in chapters.indices || history?.deletedAt?.let { it != 0L } == true) {
+		return false
+	}
+	if (history == null) {
+		return true
+	}
+	val currentIndex = chapters.indexOfFirst { it.id == history.chapterId }
+	if (currentIndex >= 0) {
+		return targetIndex > currentIndex
+	}
+	// The checkpoint is not in this branch: either the user is reading another scanlator, or the
+	// chapter no longer exists in the source at all — the usual state of a library migrated from
+	// another app. Compare chapter numbers instead, and when the checkpoint cannot be resolved
+	// anywhere the tracker is the only progress left, so let it win.
+	val currentNumber = allChapters.firstOrNull { it.id == history.chapterId }?.number ?: return true
+	return currentNumber <= 0f || chapters[targetIndex].number > currentNumber
 }

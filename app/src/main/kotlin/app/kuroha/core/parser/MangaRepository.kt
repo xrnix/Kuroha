@@ -2,44 +2,32 @@ package app.kuroha.core.parser
 
 import android.content.Context
 import androidx.annotation.AnyThread
-import androidx.collection.ArrayMap
 import dagger.hilt.android.qualifiers.ApplicationContext
-import okhttp3.Headers
-import okhttp3.Response
 import app.kuroha.core.cache.MemoryContentCache
 import app.kuroha.core.model.LocalMangaSource
-import app.kuroha.core.model.MangaSource
 import app.kuroha.core.model.MangaSource as ResolveMangaSource
-import app.kuroha.core.model.MangaSourceInfo
 import app.kuroha.core.model.MissingMangaSource
-import app.kuroha.core.model.TestMangaSource
+import app.kuroha.core.model.MangaSourceInfo
 import app.kuroha.core.model.UnknownMangaSource
-import app.kuroha.core.parser.bundle.ActiveParsers
-import app.kuroha.core.parser.bundle.LiveMangaParser
-import app.kuroha.core.parser.bundle.ParsersUpdater
-import app.kuroha.core.parser.external.ExternalMangaRepository
-import app.kuroha.core.parser.external.ExternalMangaSource
 import app.kuroha.local.data.LocalMangaRepository
 import app.kuroha.mihon.LazyMihonMangaRepository
 import app.kuroha.mihon.MihonExtensionManager
 import app.kuroha.mihon.MihonMangaRepository
 import app.kuroha.mihon.model.MihonMangaSource
-import org.koitharu.kotatsu.parsers.MangaLoaderContext
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaListFilterCapabilities
 import org.koitharu.kotatsu.parsers.model.MangaListFilterOptions
+import okhttp3.Headers
+import okhttp3.Response
 import org.koitharu.kotatsu.parsers.model.MangaPage
-import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-
-interface FreshMangaDetailsRepository {
-	suspend fun getFreshDetails(manga: Manga): Manga
-}
 
 interface MangaRepository {
 
@@ -55,13 +43,11 @@ interface MangaRepository {
 
 	suspend fun getDetails(manga: Manga): Manga
 
-	suspend fun getPages(chapter: MangaChapter): List<MangaPage>
-
 	/**
 	 * [manga] is the one [chapter] belongs to. Like Mihon, a chapter url is only unique within its
 	 * manga (AllAnime uses the bare chapter number), so per-chapter state is keyed by both.
 	 */
-	suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> = getPages(chapter)
+	suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage>
 
 	suspend fun getPageUrl(page: MangaPage): String
 
@@ -86,7 +72,10 @@ interface MangaRepository {
 
 	/**
 	 * Fetches a non-page image (e.g. a cover/thumbnail) through the source's own client + headers,
-	 * or null to fall back to the default fetch path.
+	 * or null to fall back to the default fetch path. Mirrors how Mihon downloads covers via the
+	 * source client — some sources (e.g. Comick) 403 the app's shared client on their cover CDN even
+	 * though reading works. Used by code paths that fetch covers OUTSIDE Coil (Coil already routes
+	 * Mihon covers through MihonImageFetcher).
 	 */
 	suspend fun getCoverStream(url: String): Response? = null
 
@@ -101,16 +90,13 @@ interface MangaRepository {
 
 	@Singleton
 	class Factory @Inject constructor(
-		@ApplicationContext private val context: Context,
 		private val localMangaRepository: LocalMangaRepository,
-		private val loaderContext: MangaLoaderContext,
 		private val contentCache: MemoryContentCache,
-		private val mirrorSwitcher: MirrorSwitcher,
-		private val parsersUpdater: ParsersUpdater,
 		private val mihonExtensionManager: MihonExtensionManager,
+		@ApplicationContext private val context: Context,
 	) {
 
-		private val cache = ArrayMap<MangaSource, WeakReference<MangaRepository>>()
+		private val cache = ConcurrentHashMap<MangaSource, WeakReference<MangaRepository>>()
 
 		@AnyThread
 		fun create(source: MangaSource): MangaRepository {
@@ -122,6 +108,9 @@ interface MangaRepository {
 				is MihonMangaSource -> mihonExtensionManager.initialize()
 			}
 			if (isExternalMissing) {
+				// Don't reuse a stale `EmptyMangaRepository`: it would throw forever. The
+				// lazy proxy is reusable across resolutions and self-heals once extensions
+				// finish loading, so we keep it cached.
 				cache[unwrapped]?.get()?.let { cached ->
 					if (cached !is EmptyMangaRepository) return cached
 				}
@@ -164,42 +153,34 @@ interface MangaRepository {
 				mihonExtensionManager.initialize()
 				return ResolveMangaSource(source.name)
 			}
+			// Novel plugins are a plain directory scan, so there is no "not loaded yet" window to
+			// bridge with a lazy proxy the way LazyMihonMangaRepository does.
+			if (source is MissingMangaSource && source.name.startsWith("LN_")) {
+				return ResolveMangaSource(source.name)
+			}
 			return source
 		}
 
 		private fun createRepository(source: MangaSource): MangaRepository? = when (source) {
-			is ParserMangaSource -> if (ActiveParsers.findSource(source.name) != null) {
-				ParserMangaRepository(
-					parser = LiveMangaParser(source.name, loaderContext, parsersUpdater),
-					cache = contentCache,
-					mirrorSwitcher = mirrorSwitcher,
-				)
-			} else {
-				null
-			}
-
 			is MihonMangaSource -> MihonMangaRepository(
 				source = source,
 				cache = contentCache,
 				context = context,
 			)
 
-			TestMangaSource -> TestMangaRepository(
-				loaderContext = loaderContext,
-				cache = contentCache,
-			)
-
-			is ExternalMangaSource -> if (source.isAvailable(context)) {
-				ExternalMangaRepository(
-					contentResolver = context.contentResolver,
-					source = source,
-					cache = contentCache,
-				)
-			} else {
-				EmptyMangaRepository(source)
-			}
 
 			else -> null
 		}
 	}
+}
+
+/**
+ * A repository that can bypass its in-memory details cache for update checks.
+ *
+ * This is separate from [MangaRepository.getDetails] because ordinary details screens should still
+ * benefit from caching, while chapter checks must always ask the remote source for its latest list.
+ */
+interface FreshMangaDetailsRepository {
+
+	suspend fun getFreshDetails(manga: Manga): Manga
 }

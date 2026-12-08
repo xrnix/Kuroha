@@ -3,12 +3,16 @@ package app.kuroha.search.domain
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import eu.kanade.tachiyomi.source.model.Filter
+import eu.kanade.tachiyomi.source.model.FilterList
 import app.kuroha.core.model.isNsfw
 import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.parser.MangaRepository
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.util.ext.contains
 import app.kuroha.core.util.ext.printStackTraceDebug
+import app.kuroha.mihon.MihonFilterHost
+import app.kuroha.mihon.MihonFilterMapper
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaSource
@@ -16,8 +20,6 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.util.almostEquals
 import org.koitharu.kotatsu.parsers.util.levenshteinDistance
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
-import app.kuroha.sourcescore.domain.ProbeOp
-import app.kuroha.sourcescore.domain.SourceProbeRecorder
 
 private const val MATCH_THRESHOLD_DEFAULT = 0.2f
 
@@ -26,34 +28,29 @@ class SearchV2Helper @AssistedInject constructor(
 	private val mangaRepositoryFactory: MangaRepository.Factory,
 	private val dataRepository: MangaDataRepository,
 	private val settings: AppSettings,
-	private val probeRecorder: SourceProbeRecorder,
 ) {
 
 	suspend operator fun invoke(query: String, kind: SearchKind): SearchResults? {
-		if (settings.isNsfwContentDisabled && source.isNsfw()) {
+		if (settings.isHiddenByContentFilter(source)) {
 			return null
 		}
 		val repository = mangaRepositoryFactory.create(source)
 		val listFilter = repository.getFilter(query, kind) ?: return null
 		val sortOrder = repository.getSortOrder(kind)
-		// The one choke point every per-source search passes through, which is why the probe lives
-		// here instead of being scattered across call sites. An empty result is recorded as a success
-		// that returned nothing: a broken parser answers 200 OK with zero items, and without that
-		// distinction it would look perfectly healthy forever.
-		val list = probeRecorder.measure(
-			source = source,
-			op = ProbeOp.SEARCH,
-			isEmpty = { it.isEmpty() },
-		) {
-			repository.getList(0, sortOrder, listFilter)
-		}
+		val list = repository.getList(0, sortOrder, listFilter)
 		if (list.isEmpty()) {
 			return null
 		}
 		val result = list.toMutableList()
 		result.postFilter(query, kind)
 		result.sortByRelevance(query, kind)
-		return SearchResults(listFilter = listFilter, sortOrder = sortOrder, manga = result)
+		return SearchResults(
+			listFilter = listFilter,
+			sortOrder = sortOrder,
+			manga = result,
+			// getGenreFilter puts the genres it couldn't tick into the text query
+			isGenreFallback = kind == SearchKind.TAG && !listFilter.query.isNullOrEmpty(),
+		)
 	}
 
 	private suspend fun MangaRepository.getFilter(query: String, kind: SearchKind): MangaListFilter? = when (kind) {
@@ -73,23 +70,75 @@ class SearchV2Helper @AssistedInject constructor(
 		}
 
 		SearchKind.TAG -> {
-			val tags = this@SearchV2Helper.dataRepository.findTags(this.source) + runCatchingCancellable {
-				this@getFilter.getFilterOptions().availableTags
-			}.onFailure { e ->
-				e.printStackTraceDebug()
-			}.getOrDefault(emptySet())
-			val tag = tags.find { x -> x.title.equals(query, ignoreCase = true) }
-			if (tag != null) {
-				MangaListFilter(tags = setOf(tag))
-			} else {
+			val genres = splitTagQuery(query)
+			if (genres.isEmpty()) {
 				null
+			} else if (this is MihonFilterHost && supportsDynamicFilters) {
+				getGenreFilter(this, genres)
+			} else {
+				val tags = this@SearchV2Helper.dataRepository.findTags(this.source) + runCatchingCancellable {
+					this@getFilter.getFilterOptions().availableTags
+				}.onFailure { e ->
+					e.printStackTraceDebug()
+				}.getOrDefault(emptySet())
+				val picked = genres.mapNotNull { genre -> tags.find { x -> x.title.equals(genre, ignoreCase = true) } }
+				if (picked.size == genres.size) {
+					MangaListFilter(tags = picked.toSet())
+				} else {
+					null
+				}
 			}
 		}
 	}
 
+	/**
+	 * Mihon's genre search (BrowseSourceViewModel.searchGenre), for several genres at once: tick each
+	 * genre the extension has as a filter, and search the names of the ones it doesn't as text.
+	 */
+	private suspend fun MangaRepository.getGenreFilter(
+		host: MihonFilterHost,
+		genres: List<String>,
+	): MangaListFilter? {
+		val defaults = host.loadDefaultFilterList()
+		val working = host.loadDefaultFilterList()
+		val usedSelects = ArrayList<Filter.Select<*>>()
+		val missing = genres.filterNot { working.selectGenre(it, usedSelects) }
+		if (missing.isNotEmpty() && !filterCapabilities.isSearchSupported) {
+			return null
+		}
+		return MangaListFilter(
+			query = missing.joinToString(" ").ifEmpty { null },
+			tags = MihonFilterMapper.encode(working, defaults, source),
+		)
+	}
+
+	/** Same matching as Mihon: a checkbox/tri-state named [genre] in a top-level group, or a select option. */
+	private fun FilterList.selectGenre(genre: String, usedSelects: MutableList<Filter.Select<*>>): Boolean {
+		for (filter in this) {
+			if (filter is Filter.Group<*>) {
+				val match = filter.state.firstOrNull { it is Filter<*> && it.name.equals(genre, ignoreCase = true) }
+				when (match) {
+					is Filter.TriState -> match.state = Filter.TriState.STATE_INCLUDE
+					is Filter.CheckBox -> match.state = true
+					else -> continue
+				}
+				return true
+			} else if (filter is Filter.Select<*>) {
+				val index = filter.values.indexOfFirst { it.toString().equals(genre, ignoreCase = true) }
+				// A select holds one value: a second genre in the same select can't be ticked too.
+				if (index != -1 && usedSelects.none { it === filter }) {
+					filter.state = index
+					usedSelects += filter
+					return true
+				}
+			}
+		}
+		return false
+	}
+
 	private fun MutableList<Manga>.postFilter(query: String, kind: SearchKind) {
 		if (settings.isNsfwContentDisabled) {
-			removeAll { it.isNsfw() }
+			removeAll { settings.isHiddenByContentFilter(it) }
 		}
 		when (kind) {
 			SearchKind.TITLE -> retainAll { m ->
@@ -109,15 +158,21 @@ class SearchV2Helper @AssistedInject constructor(
 		when (kind) {
 			SearchKind.SIMPLE,
 			SearchKind.TITLE -> sortBy { m ->
-				minOf(m.title.levenshteinDistance(query), m.altTitle?.levenshteinDistance(query) ?: Int.MAX_VALUE)
+				minOf(
+					m.title.levenshteinDistance(query),
+					m.altTitles.firstOrNull()?.levenshteinDistance(query) ?: Int.MAX_VALUE,
+				)
 			}
 
 			SearchKind.AUTHOR -> sortByDescending { m ->
 				m.authors.contains(query, ignoreCase = true)
 			}
 
-			SearchKind.TAG -> sortByDescending { m ->
-				m.tags.any { tag -> tag.title.equals(query, ignoreCase = true) }
+			SearchKind.TAG -> {
+				val genres = splitTagQuery(query)
+				sortByDescending { m ->
+					m.tags.count { tag -> genres.any { it.equals(tag.title, ignoreCase = true) } }
+				}
 			}
 		}
 	}
@@ -139,7 +194,7 @@ class SearchV2Helper @AssistedInject constructor(
 
 
 	private fun Manga.matches(query: String, threshold: Float): Boolean {
-		return matchesTitles(title, query, threshold) || matchesTitles(altTitle, query, threshold)
+		return matchesTitles(title, query, threshold) || matchesTitles(altTitles.firstOrNull(), query, threshold)
 	}
 
 	private fun matchesTitles(a: String?, b: String?, threshold: Float): Boolean {

@@ -1,5 +1,11 @@
 package app.kuroha.scrobbling.common.ui.selector
 
+import app.kuroha.scrobbling.bulk.BulkTrackItem
+import app.kuroha.scrobbling.bulk.BulkTrackPicker
+import app.kuroha.scrobbling.bulk.BulkTrackStore
+import app.kuroha.scrobbling.bulk.toCandidate
+import app.kuroha.scrobbling.common.domain.isTitleMatch
+import app.kuroha.scrobbling.common.domain.withoutBracketNotes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.recyclerview.widget.RecyclerView.NO_ID
@@ -14,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import app.kuroha.R
 import app.kuroha.core.exceptions.resolve.ExceptionResolver
+import app.kuroha.core.model.isNovelSource
 import app.kuroha.core.model.parcelable.ParcelableManga
 import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.ui.BaseViewModel
@@ -22,16 +29,15 @@ import app.kuroha.core.util.ext.call
 import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.core.util.ext.require
 import app.kuroha.core.util.ext.requireValue
-import app.kuroha.history.data.HistoryRepository
-import app.kuroha.list.domain.ReadingProgress
 import app.kuroha.list.ui.model.ListModel
 import app.kuroha.list.ui.model.LoadingFooter
 import app.kuroha.list.ui.model.LoadingState
 import org.koitharu.kotatsu.parsers.util.ifZero
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import app.kuroha.scrobbling.common.domain.LinkScrobblerUseCase
 import app.kuroha.scrobbling.common.domain.Scrobbler
 import app.kuroha.scrobbling.common.domain.model.ScrobblerManga
-import app.kuroha.scrobbling.common.domain.model.ScrobblingStatus
+import app.kuroha.scrobbling.common.domain.model.ScrobblerMangaType
 import app.kuroha.scrobbling.common.ui.selector.model.ScrobblerHint
 import javax.inject.Inject
 
@@ -39,14 +45,27 @@ import javax.inject.Inject
 class ScrobblingSelectorViewModel @Inject constructor(
 	savedStateHandle: SavedStateHandle,
 	scrobblers: Set<@JvmSuppressWildcards Scrobbler>,
-	private val historyRepository: HistoryRepository,
+	private val linkScrobblerUseCase: LinkScrobblerUseCase,
+	private val bulkStore: BulkTrackStore,
+	private val bulkPicker: BulkTrackPicker,
 ) : BaseViewModel() {
 
 	val manga = savedStateHandle.require<ParcelableManga>(AppRouter.KEY_MANGA).manga
 
-	val availableScrobblers = scrobblers.filter { it.isEnabled }
+	/** Opened from Link your library: one tracker, its saved results, and the pick goes back to that list. */
+	val isBulkPick = savedStateHandle.get<Boolean>(AppRouter.KEY_BULK_PICK) == true
+	private val bulkService = savedStateHandle.get<Int>(AppRouter.KEY_ID)
+
+	val availableScrobblers = scrobblers.filter {
+		it.isEnabled && (!isBulkPick || it.scrobblerService.id == bulkService)
+	}
 
 	val selectedScrobblerIndex = MutableStateFlow(0)
+
+	/** Linking a novel should not open on a page of comics, so the source decides the initial tab. */
+	private val initialTypeIndex =
+		if (manga.source.isNovelSource) ScrobblerMangaType.NOVEL.ordinal else ScrobblerMangaType.MANGA.ordinal
+	val selectedTypeIndex = MutableStateFlow(initialTypeIndex)
 
 	private val scrobblerMangaList = MutableStateFlow<List<ScrobblerManga>>(emptyList())
 	private val hasNextPage = MutableStateFlow(true)
@@ -57,6 +76,9 @@ class ScrobblingSelectorViewModel @Inject constructor(
 
 	private val currentScrobbler: Scrobbler
 		get() = availableScrobblers[selectedScrobblerIndex.requireValue()]
+
+	private val currentType: ScrobblerMangaType
+		get() = ScrobblerMangaType.entries[selectedTypeIndex.requireValue()]
 
 	val content: StateFlow<List<ListModel>> = combine(
 		scrobblerMangaList,
@@ -78,7 +100,7 @@ class ScrobblingSelectorViewModel @Inject constructor(
 				},
 			)
 		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState))
 
 	val selectedItemId = MutableStateFlow(NO_ID)
 	val onClose = MutableEventFlow<Unit>()
@@ -102,7 +124,11 @@ class ScrobblingSelectorViewModel @Inject constructor(
 			return
 		}
 		selectedItemId.value = id
+		selectedManga = scrobblerMangaList.value.find { it.id == id }
 	}
+
+	/** Kept apart from the list, since a new search can replace the list after the pick. */
+	private var selectedManga: ScrobblerManga? = null
 
 	fun loadNextPage() {
 		if (scrobblerMangaList.value.isNotEmpty() && hasNextPage.value) {
@@ -125,12 +151,13 @@ class ScrobblingSelectorViewModel @Inject constructor(
 			listError.value = null
 			val offset = if (append) scrobblerMangaList.value.size else 0
 			runCatchingCancellable {
-				currentScrobbler.findManga(checkNotNull(searchQuery.value), offset)
+				currentScrobbler.findManga(checkNotNull(searchQuery.value), offset, currentType)
 			}.onSuccess { list ->
 				val newList = (if (append) {
 					scrobblerMangaList.value + list
 				} else {
-					list
+					// Keep exact primary title matches at the top above loose synonym/search hits
+					list.sortedByDescending { it.isBestMatch }
 				}).distinctBy { x -> x.id }
 				val changed = newList != scrobblerMangaList.value
 				scrobblerMangaList.value = newList
@@ -150,27 +177,20 @@ class ScrobblingSelectorViewModel @Inject constructor(
 		val targetId = selectedItemId.value
 		if (targetId == NO_ID) {
 			onClose.call(Unit)
+			return
+		}
+		if (isBulkPick) {
+			val chosen = selectedManga?.takeIf { it.id == targetId }
+				?: scrobblerMangaList.value.find { it.id == targetId }
+				?: return
+			doneJob = launchLoadingJob(Dispatchers.Default) {
+				bulkPicker.pick(manga.id, chosen.toCandidate())
+				onClose.call(Unit)
+			}
+			return
 		}
 		doneJob = launchLoadingJob(Dispatchers.Default) {
-			val prevInfo = currentScrobbler.getScrobblingInfoOrNull(manga.id)
-			currentScrobbler.linkManga(manga.id, targetId)
-			val history = historyRepository.getOne(manga)
-			currentScrobbler.updateScrobblingInfo(
-				mangaId = manga.id,
-				rating = prevInfo?.rating ?: 0f,
-				status = prevInfo?.status ?: when {
-					history == null -> ScrobblingStatus.PLANNED
-					ReadingProgress.isCompleted(history.percent) -> ScrobblingStatus.COMPLETED
-					else -> ScrobblingStatus.READING
-				},
-				comment = prevInfo?.comment,
-			)
-			if (history != null) {
-				currentScrobbler.scrobble(
-					manga = manga,
-					chapterId = history.chapterId,
-				)
-			}
+			linkScrobblerUseCase(currentScrobbler, manga, targetId)
 			onClose.call(Unit)
 		}
 	}
@@ -181,12 +201,19 @@ class ScrobblingSelectorViewModel @Inject constructor(
 		initialize()
 	}
 
+	fun setTypeIndex(index: Int) {
+		if (index == selectedTypeIndex.value || index !in ScrobblerMangaType.entries.indices) return
+		selectedTypeIndex.value = index
+		initialize()
+	}
+
 	private fun initialize() {
 		initJob?.cancel()
 		loadingJob?.cancel()
 		hasNextPage.value = true
 		scrobblerMangaList.value = emptyList()
 		initJob = launchJob(Dispatchers.Default) {
+			if (showSavedResults()) return@launchJob
 			try {
 				val info = currentScrobbler.getScrobblingInfoOrNull(manga.id)
 				if (info != null) {
@@ -196,6 +223,42 @@ class ScrobblingSelectorViewModel @Inject constructor(
 				loadList(append = false)
 			}
 		}
+	}
+
+	/**
+	 * Link your library already searched this title, so its results show at once without asking the
+	 * tracker again. Scrolling to the end still loads more from the tracker.
+	 */
+	private suspend fun showSavedResults(): Boolean {
+		if (!isBulkPick || selectedTypeIndex.value != initialTypeIndex) return false
+		bulkStore.load()
+		val saved = bulkStore.state.value.items.find { it.mangaId == manga.id }
+		if (saved == null || saved.candidates.isEmpty()) return false
+		val cleanTitle = manga.title.withoutBracketNotes()
+		val mapped = saved.candidates.map {
+			ScrobblerManga(
+				id = it.id,
+				name = it.name,
+				altName = null,
+				cover = it.cover,
+				url = it.url,
+				isBestMatch = it.isBestMatch || isTitleMatch(cleanTitle, listOf(it.name)),
+				kind = it.kind,
+				year = it.year,
+				chapters = it.chapters,
+			)
+		}
+		val isPickedOrLinked = saved.isChecked || saved.link == BulkTrackItem.LinkState.LINKED
+		scrobblerMangaList.value = if (isPickedOrLinked) {
+			mapped
+		} else {
+			mapped.sortedByDescending { it.isBestMatch }
+		}
+		hasNextPage.value = true
+		if (isPickedOrLinked) {
+			selectedItemId.value = saved.candidates.first().id
+		}
+		return true
 	}
 
 	private fun emptyResultsHint() = ScrobblerHint(

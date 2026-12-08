@@ -112,7 +112,17 @@ import app.kuroha.remotelist.ui.MangaSearchMenuProvider
 import app.kuroha.search.domain.ScreenSearchQuery
 import app.kuroha.search.domain.SearchKind
 import app.kuroha.search.ui.suggestion.SearchSuggestionList
-import app.kuroha.search.ui.suggestion.SearchSuggestionListenerImpl
+import app.kuroha.search.ui.suggestion.SearchOverlayActions
+import app.kuroha.search.ui.suggestion.SearchOverlayScreen
+import app.kuroha.core.model.MangaSource
+import app.kuroha.core.ui.dialog.showConfirmDialog
+import app.kuroha.core.ui.dialog.showTextInputDialog
+import app.kuroha.core.ui.list.ListCheckpointView
+import android.graphics.Rect
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.net.toUri
+import coil3.ImageLoader
 import app.kuroha.search.ui.suggestion.SearchSuggestionScope
 import app.kuroha.search.ui.suggestion.SearchSuggestionViewModel
 import app.kuroha.settings.compose.KurohaTheme
@@ -137,10 +147,12 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 	lateinit var settings: AppSettings
 
 	@Inject
+	lateinit var imageLoader: ImageLoader
+
+	@Inject
 	lateinit var screenSearchQuery: ScreenSearchQuery
 
 	private lateinit var navigationDelegate: MainNavigationDelegate
-	private lateinit var searchListener: SearchSuggestionListenerImpl
 	private val overflowMenuProviders = mutableListOf<OverflowMenuProviderEntry>()
 	private var overflowAnchorView: View? = null
 
@@ -157,14 +169,14 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 		}
 	}
 
-	override val listCheckpointButton: View?
+	override val listCheckpointButton: ListCheckpointView?
 		get() = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		val splash = installSplashScreen()
 		super.onCreate(savedInstanceState)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			splashScreen.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
+			splashScreen.setSplashScreenTheme(settings.colorScheme.splashThemeResId)
 		}
 
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && savedInstanceState == null && isTaskRoot) {
@@ -199,18 +211,6 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 			isSearchOpenFlow.value = !isSearchOpenFlow.value
 		}
 
-		searchListener = SearchSuggestionListenerImpl(
-			context = this,
-			router = router,
-			viewModel = searchSuggestionViewModel,
-			onSetQuery = { query ->
-				searchQueryFlow.value = query
-				searchSuggestionViewModel.onQueryChanged(query)
-			},
-			onCloseSearch = {
-				isSearchOpenFlow.value = false
-			},
-		)
 
 		addMainOverflowMenuProvider(MainMenuProvider(router, viewModel))
 
@@ -222,7 +222,7 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 		viewModel.onOpenLastDetails.observeEvent(this) { router.openDetails(it) }
 		viewModel.onError.observeEvent(this, SnackbarErrorObserver(findViewById(android.R.id.content), null))
 		viewModel.feedCounter.observe(this) { navigationDelegate.setCounter(NavItem.FEED, it) }
-		viewModel.onFirstStart.observeEvent(this) { router.openOnboarding() }
+		viewModel.onFirstStart.observeEvent(this) { startActivity(Intent(this, app.kuroha.main.ui.welcome.OnboardingActivity::class.java)) }
 		searchSuggestionViewModel.onError.observeEvent(
 			this,
 			SnackbarErrorObserver(findViewById(android.R.id.content), null),
@@ -246,14 +246,17 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 		val selectedItemId by navigationDelegate.selectedItemId.collectAsState()
 		val showLabels by navigationDelegate.showLabels.collectAsState()
 		val isResumeEnabled by viewModel.isResumeEnabled.collectAsState()
-		val isIncognito by searchSuggestionViewModel.isIncognitoModeEnabled.collectAsState()
+		val isIncognito by viewModel.isIncognitoModeEnabled.collectAsState()
 		val activeScreenFilter by screenSearchQuery.activeQuery.collectAsState(initial = "")
 		val isSearchOpen by isSearchOpenFlow.collectAsState()
 		val searchQuery by searchQueryFlow.collectAsState()
 		val isLibraryTab by isLibraryTabFlow.collectAsState()
 		val isActionModeActive by isActionModeActiveFlow.collectAsState()
 		val foldHingeWidthPx by foldHingeWidthPxFlow.collectAsState()
-		val suggestions by searchSuggestionViewModel.suggestion.collectAsState(initial = emptyList())
+		val emptyUiState by searchSuggestionViewModel.emptyOverlayState.collectAsState()
+		val typingUiState by searchSuggestionViewModel.typingOverlayState.collectAsState()
+		val searchScope by searchSuggestionViewModel.scope.collectAsState()
+		val scopedResults by searchSuggestionViewModel.scopedResults.collectAsState()
 
 		val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 		val density = LocalDensity.current
@@ -325,15 +328,11 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 								onOpenSearch = { isSearchOpenFlow.value = true },
 								onClearFilter = {
 									searchQueryFlow.value = ""
-									if (searchSuggestionViewModel.currentScope == SearchSuggestionScope.FAVOURITES) {
-										screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
-									} else {
-										searchSuggestionViewModel.setScoped(false)
-									}
+									screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
+									searchSuggestionViewModel.scope.value = null
 								},
 								onLibraryFilterClick = {
-									(navigationDelegate.primaryFragment as? FavouritesContainerFragment)
-										?.showGenreFilterSheet()
+									Unit
 								},
 								onSourcesClick = {
 									startActivity(Intent(this@MainActivity, SourcesActivity::class.java))
@@ -399,35 +398,90 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 					}
 				}
 
-				// Full-Screen Compose Search Overlay
-				AnimatedVisibility(
-					visible = isSearchOpen,
-					enter = fadeIn(),
-					exit = fadeOut(),
-				) {
-					MainSearchOverlay(
-						query = searchQuery,
-						hint = stringResource(if (isLibraryTab) R.string.search_library else R.string.search_manga),
-						hasVoiceInput = voiceInputLauncher.resolve(this@MainActivity, null) != null,
-						suggestions = suggestions,
-						listener = searchListener,
-						onQueryChange = { newQuery ->
-							searchQueryFlow.value = newQuery
-							searchSuggestionViewModel.onQueryChanged(newQuery)
-						},
-						onSubmit = {
-							if (searchQuery.isNotEmpty()) {
-								searchListener.onQueryClick(searchQuery, SearchKind.SIMPLE, submit = true)
+				val overlayActions = remember {
+					object : SearchOverlayActions {
+						override fun onQueryChanged(query: String) {
+							searchQueryFlow.value = query
+							searchSuggestionViewModel.onQueryChanged(query)
+						}
+						override fun onSubmitQuery(query: String, kind: SearchKind) {
+							val trimmed = query.trim()
+							if (trimmed.isEmpty()) return
+							router.openSearch(trimmed, kind)
+							if (kind != SearchKind.TAG) searchSuggestionViewModel.saveQuery(trimmed)
+						}
+						override fun onOpenLink(url: String) { router.openDetails(url.toUri()) }
+						override fun onRemoveQuery(query: String) { searchSuggestionViewModel.deleteQuery(query) }
+						override fun onClearHistoryClick() {
+							showConfirmDialog(
+								context = this@MainActivity,
+								icon = R.drawable.ic_clear_all,
+								title = getString(R.string.clear_search_history),
+								message = getString(R.string.text_clear_search_history_prompt),
+								confirmLabel = getString(R.string.clear),
+								destructive = true,
+							) { searchSuggestionViewModel.clearSearchHistory() }
+						}
+						override fun onMangaClick(manga: Manga) { router.openDetails(manga) }
+						override fun onToggleTag(tag: String) { searchSuggestionViewModel.toggleTag(tag) }
+						override fun onRemoveTagClick(tag: String) {
+							showConfirmDialog(
+								context = this@MainActivity,
+								icon = R.drawable.ic_delete,
+								title = tag,
+								message = getString(R.string.remove_quick_genre_message),
+								confirmLabel = getString(R.string.remove),
+								destructive = true,
+							) { searchSuggestionViewModel.removeQuickTag(tag) }
+						}
+						override fun onAddTagClick() {
+							showTextInputDialog(
+								context = this@MainActivity,
+								icon = R.drawable.ic_quick_tag_add,
+								title = getString(R.string.add_quick_genre),
+								hint = getString(R.string.genre),
+								onConfirm = searchSuggestionViewModel::addQuickTag,
+							)
+						}
+						override fun onClearTags() { searchSuggestionViewModel.clearTags() }
+						override fun onSearchSelectedTags() {
+							val genres = searchSuggestionViewModel.selectedTags.value
+							if (genres.isNotEmpty()) router.openSearch(genres.joinToString(", "), SearchKind.TAG)
+						}
+						override fun onSourceClick(source: MangaSource) { router.openList(source, null, null) }
+						override fun onSourceSettingsClick(source: MangaSource) { router.openSourceSettings(source) }
+						override fun onSourceHideClick(source: MangaSource) { searchSuggestionViewModel.hideSourceSuggestion(source) }
+						override fun onOpenFinished() {}
+						override fun onScopeClick(tab: NavItem) = with(searchSuggestionViewModel.scope) {
+							value = tab.takeIf { value != it }
+						}
+						override fun onCloseRequest() { isSearchOpenFlow.value = false }
+						override fun onCloseFinished() {
+							if (!isSearchOpenFlow.value) {
+								searchQueryFlow.value = ""
+								searchSuggestionViewModel.onQueryChanged("")
+								searchSuggestionViewModel.clearTags()
+								searchSuggestionViewModel.scope.value = null
 							}
-						},
-						onClose = { isSearchOpenFlow.value = false },
-						onVoiceSearch = {
-							voiceInputLauncher.tryLaunch(getString(R.string.search_manga), null)
-						},
-						onClearHistory = { showClearSearchHistoryDialog() },
-						onRemoveQuery = { searchSuggestionViewModel.deleteQuery(it) },
-					)
+						}
+					}
 				}
+				SearchOverlayScreen(
+					isOpen = isSearchOpen,
+					query = searchQuery,
+					emptyUiState = emptyUiState,
+					typingUiState = typingUiState,
+					scopeTab = if (isLibraryTab) NavItem.FAVORITES else null,
+					searchScope = searchScope,
+					scopedResults = scopedResults,
+					isIncognito = isIncognito,
+					anchorBoundsInWindow = Rect(),
+					startInset = 0.dp,
+					endInset = 0.dp,
+					imageLoader = imageLoader,
+					actions = overlayActions,
+					onMorphVisibleChanged = {},
+				)
 			}
 		}
 	}
@@ -579,105 +633,6 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 		}
 	}
 
-	@Composable
-	private fun MainSearchOverlay(
-		query: String,
-		hint: String,
-		hasVoiceInput: Boolean,
-		suggestions: List<app.kuroha.search.ui.suggestion.model.SearchSuggestionItem>,
-		listener: SearchSuggestionListenerImpl,
-		onQueryChange: (String) -> Unit,
-		onSubmit: () -> Unit,
-		onClose: () -> Unit,
-		onVoiceSearch: () -> Unit,
-		onClearHistory: () -> Unit,
-		onRemoveQuery: (String) -> Unit,
-	) {
-		val cs = MaterialTheme.colorScheme
-		val focusRequester = remember { FocusRequester() }
-		LaunchedEffect(Unit) {
-			focusRequester.requestFocus()
-		}
-		Surface(
-			modifier = Modifier
-				.fillMaxSize()
-				.imePadding(),
-			color = cs.surface,
-		) {
-			Column(
-				modifier = Modifier
-					.fillMaxSize()
-					.statusBarsPadding(),
-			) {
-				Row(
-					modifier = Modifier
-						.fillMaxWidth()
-						.padding(horizontal = 8.dp, vertical = 8.dp),
-					verticalAlignment = Alignment.CenterVertically,
-				) {
-					IconButton(onClick = onClose) {
-						Icon(
-							painter = painterResource(R.drawable.ic_arrow_back),
-							contentDescription = null,
-						)
-					}
-					Box(
-						modifier = Modifier.weight(1f),
-						contentAlignment = Alignment.CenterStart,
-					) {
-						if (query.isEmpty()) {
-							Text(
-								text = hint,
-								style = MaterialTheme.typography.bodyLarge,
-								color = cs.onSurfaceVariant,
-							)
-						}
-						BasicTextField(
-							value = query,
-							onValueChange = onQueryChange,
-							singleLine = true,
-							textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-							cursorBrush = SolidColor(cs.primary),
-							keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-							keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-							modifier = Modifier
-								.fillMaxWidth()
-								.focusRequester(focusRequester),
-						)
-					}
-					if (query.isNotEmpty()) {
-						IconButton(onClick = { onQueryChange("") }) {
-							Icon(
-								painter = painterResource(R.drawable.ic_close),
-								contentDescription = stringResource(R.string.clear),
-							)
-						}
-					} else if (hasVoiceInput) {
-						IconButton(onClick = onVoiceSearch) {
-							Icon(
-								painter = painterResource(R.drawable.ic_search),
-								contentDescription = stringResource(R.string.search_manga),
-							)
-						}
-					}
-					IconButton(onClick = onClearHistory) {
-						Icon(
-							painter = painterResource(R.drawable.ic_delete),
-							contentDescription = stringResource(R.string.clear_search_history),
-						)
-					}
-				}
-				HorizontalDivider()
-				SearchSuggestionList(
-					items = suggestions,
-					listener = listener,
-					onRemoveQuery = onRemoveQuery,
-					modifier = Modifier.weight(1f),
-				)
-			}
-		}
-	}
-
 	private fun showClearSearchHistoryDialog() {
 		buildAlertDialog(this, isCentered = true) {
 			setTitle(R.string.clear_search_history)
@@ -708,12 +663,11 @@ class MainActivity : BaseComposeActivity(), ListCheckpointOwner,
 	private fun updateSearchScope(fragment: Fragment?) {
 		val isLibrary = fragment is FavouritesContainerFragment
 		isLibraryTabFlow.value = isLibrary
-		val scope = when (fragment) {
-			is FavouritesContainerFragment -> SearchSuggestionScope.FAVOURITES
-			is HistoryListFragment -> SearchSuggestionScope.HISTORY
-			else -> SearchSuggestionScope.ALL
+		searchSuggestionViewModel.scope.value = when (fragment) {
+			is FavouritesContainerFragment -> NavItem.FAVORITES
+			is HistoryListFragment -> NavItem.HISTORY
+			else -> null
 		}
-		searchSuggestionViewModel.setScope(scope)
 	}
 
 	override fun onSupportNavigateUp(): Boolean {

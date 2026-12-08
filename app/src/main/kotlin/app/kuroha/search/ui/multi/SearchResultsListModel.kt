@@ -3,8 +3,6 @@ package app.kuroha.search.ui.multi
 import android.content.Context
 import androidx.annotation.StringRes
 import app.kuroha.core.model.getTitle
-import app.kuroha.list.ui.ListModelDiffCallback
-import app.kuroha.list.ui.model.ListModel
 import app.kuroha.list.ui.model.MangaListModel
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaSource
@@ -17,25 +15,12 @@ data class SearchResultsListModel(
 	val sortOrder: SortOrder?,
 	val list: List<MangaListModel>,
 	val error: Throwable?,
-	/** Really popular source: shown with a flame and listed first - see SourceRanker. */
-	val isHot: Boolean = false,
-) : ListModel {
+	val isGenreFallback: Boolean = false,
+) {
 
 	fun getTitle(context: Context): String = if (titleResId != 0) {
 		context.getString(titleResId)
 	} else {
 		source.getTitle(context)
-	}
-
-	override fun areItemsTheSame(other: ListModel): Boolean {
-		return other is SearchResultsListModel && source == other.source && titleResId == other.titleResId
-	}
-
-	override fun getChangePayload(previousState: ListModel): Any? {
-		return if (previousState is SearchResultsListModel && previousState.list != list) {
-			ListModelDiffCallback.PAYLOAD_NESTED_LIST_CHANGED
-		} else {
-			super.getChangePayload(previousState)
-		}
 	}
 }

@@ -7,10 +7,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import app.kuroha.R
+import app.kuroha.core.model.isNovelSource
 import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ListMode
@@ -47,15 +49,26 @@ class UpdatesViewModel @Inject constructor(
 
 	override val content = combine(
 		quickFilter.appliedOptions.flatMapLatest { filterOptions ->
+			val sqlFilters = filterOptions.filterNotTo(HashSet()) { it is ListFilterOption.ContentKind }
+			val kind = filterOptions.filterIsInstance<ListFilterOption.ContentKind>().firstOrNull()?.kind
 			repository.observeUpdatedManga(
 				limit = 0,
-				filterOptions = filterOptions,
-			)
+				filterOptions = sqlFilters,
+			).map { list ->
+				if (kind == null) {
+					list
+				} else {
+					val wantNovel = kind == ListFilterOption.ContentKind.Kind.NOVEL
+					list.filter { it.manga.source.isNovelSource == wantNovel }
+				}
+			}
 		},
-		quickFilter.appliedOptions,
 		settings.observeAsFlow(AppSettings.KEY_UPDATED_GROUPING) { isUpdatedGroupingEnabled },
 		observeListModeWithTriggers(),
-	) { mangaList, filters, grouping, mode ->
+	) { mangaList, grouping, mode ->
+		// Read here rather than combined in: the query above already re-runs on every filter change, and
+		// a second input would render the chips one frame ahead of their results.
+		val filters = quickFilter.appliedOptions.value
 		when {
 			mangaList.isEmpty() -> listOfNotNull(
 				quickFilter.filterItem(filters),
@@ -75,7 +88,7 @@ class UpdatesViewModel @Inject constructor(
 		loadingCounter.decrement()
 	}.catch {
 		emit(listOf(it.toErrorState(canRetry = false)))
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), listOf(LoadingState()))
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState))
 
 	init {
 		launchJob(Dispatchers.Default) {
@@ -100,18 +113,21 @@ class UpdatesViewModel @Inject constructor(
 	): List<ListModel> {
 		val result = ArrayList<ListModel>(if (grouped) (size * 1.4).toInt() else size + 1)
 		quickFilter.filterItem(filters)?.let(result::add)
+		val models = mangaListMapper.toListModelList(map { it.manga }, mode)
+		if (!grouped) {
+			result.addAll(models)
+			return result
+		}
 		var prevHeader: DateTimeAgo? = null
-		for (item in this) {
-			if (grouped) {
-				val header = item.lastChapterDate?.let { calculateTimeAgo(it) }
-				if (header != prevHeader) {
-					if (header != null) {
-						result += ListHeader(header)
-					}
-					prevHeader = header
+		for (i in indices) {
+			val header = this[i].lastChapterDate?.let { calculateTimeAgo(it) }
+			if (header != prevHeader) {
+				if (header != null) {
+					result += ListHeader(header)
 				}
+				prevHeader = header
 			}
-			result += mangaListMapper.toListModel(item.manga, mode)
+			result += models[i]
 		}
 		return result
 	}

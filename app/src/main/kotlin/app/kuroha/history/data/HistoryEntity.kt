@@ -3,6 +3,7 @@ package app.kuroha.history.data
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.kuroha.core.db.TABLE_HISTORY
 import app.kuroha.core.db.entity.MangaEntity
@@ -17,6 +18,9 @@ import app.kuroha.core.db.entity.MangaEntity
 			onDelete = ForeignKey.CASCADE,
 		),
 	],
+	indices = [
+		Index(value = ["deleted_at", "updated_at"]),
+	],
 )
 data class HistoryEntity(
 	@PrimaryKey(autoGenerate = false)
@@ -29,4 +33,8 @@ data class HistoryEntity(
 	@ColumnInfo(name = "percent") val percent: Float,
 	@ColumnInfo(name = "deleted_at") val deletedAt: Long,
 	@ColumnInfo(name = "chapters") val chaptersCount: Int,
+)
+
+data class HistorySectionDates(
+	@ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

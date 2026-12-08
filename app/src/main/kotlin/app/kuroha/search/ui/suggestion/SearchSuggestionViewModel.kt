@@ -1,5 +1,6 @@
 package app.kuroha.search.ui.suggestion
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -7,163 +8,199 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.plus
 import app.kuroha.core.prefs.AppSettings
+import app.kuroha.core.prefs.ListMode
+import app.kuroha.core.prefs.NavItem
 import app.kuroha.core.prefs.SearchSuggestionType
 import app.kuroha.core.prefs.observeAsFlow
-import app.kuroha.R
-import app.kuroha.core.prefs.observeAsStateFlow
 import app.kuroha.core.ui.BaseViewModel
-import app.kuroha.core.ui.widgets.ChipsView
 import app.kuroha.core.util.ext.printStackTraceDebug
-import app.kuroha.explore.data.MangaSourcesRepository
+import app.kuroha.favourites.domain.FavouritesRepository
+import app.kuroha.history.data.HistoryRepository
+import app.kuroha.list.domain.MangaListMapper
+import app.kuroha.list.ui.model.MangaListModel
+import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaSource
-import org.koitharu.kotatsu.parsers.model.MangaTag
-import org.koitharu.kotatsu.parsers.util.mapToSet
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import app.kuroha.search.domain.MangaSearchRepository
-import app.kuroha.search.domain.ScreenSearchQuery
-import app.kuroha.search.ui.suggestion.model.SearchSuggestionItem
+import app.kuroha.search.domain.SearchKind
 import javax.inject.Inject
 
-private const val DEBOUNCE_TIMEOUT = 80L
+private const val DEBOUNCE_TIMEOUT = 220L
 private const val MAX_MANGA_ITEMS = 12
-private const val MAX_LIBRARY_MANGA_ITEMS = 60
 private const val MAX_QUERY_ITEMS = 16
 private const val MAX_HINTS_ITEMS = 3
 private const val MAX_AUTHORS_ITEMS = 2
-private const val MAX_TAGS_ITEMS = 8
 private const val MAX_SOURCES_ITEMS = 6
 private const val MAX_SOURCES_TIPS_ITEMS = 2
-private const val MAX_SCOPE_TIPS_ITEMS = 12
+private const val KEY_SUGGESTION_QUERY = "search_suggestion_query"
+private const val KEY_SELECTED_TAGS = "search_selected_tags"
+
+data class SearchOverlayUiState(
+	val query: String = "",
+	val showQuickTags: Boolean = false,
+	val quickTags: List<String> = emptyList(),
+	val selectedTags: List<String> = emptyList(),
+	val manga: List<Manga> = emptyList(),
+	val recentQueries: List<String> = emptyList(),
+	val queryHints: List<String> = emptyList(),
+	val matchingSources: List<MangaSource> = emptyList(),
+	val recentSources: List<MangaSource> = emptyList(),
+	val authors: List<String> = emptyList(),
+	val errors: List<Throwable> = emptyList(),
+)
 
 @HiltViewModel
 class SearchSuggestionViewModel @Inject constructor(
+	private val savedStateHandle: SavedStateHandle,
 	private val repository: MangaSearchRepository,
 	private val settings: AppSettings,
-	private val sourcesRepository: MangaSourcesRepository,
-	private val screenSearchQuery: ScreenSearchQuery,
+	private val favouritesRepository: FavouritesRepository,
+	private val historyRepository: HistoryRepository,
+	private val mangaListMapper: MangaListMapper,
 ) : BaseViewModel() {
 
-	private val query = MutableStateFlow("")
+	private val _query = MutableStateFlow(savedStateHandle.get<String>(KEY_SUGGESTION_QUERY).orEmpty())
+	val query: StateFlow<String> = _query.asStateFlow()
+
 	private val invalidationTrigger = MutableStateFlow(0)
 
-	/**
-	 * Which screen the search bar currently belongs to, set by MainActivity as the section changes.
-	 * Only decides whether narrowing is *offered*, never whether it is applied.
-	 */
-	private val screenScope = MutableStateFlow(SearchSuggestionScope.ALL)
-
-	/**
-	 * Whether the user has actually asked to narrow to the current screen.
-	 *
-     * Defaults to `false` and resets whenever the section changes, so search behaves exactly as it
-	 * always has until someone taps the chip - existing habits are never silently changed.
-	 */
-	private val isScoped = MutableStateFlow(false)
-
-	/** Set by tapping the "favourites" entry; shows every list until the query changes. */
-	private val areListsExpanded = MutableStateFlow(false)
-
-	/** Selected Library section IDs when searching inside Library; empty means All. */
-	private val selectedLibrarySections = MutableStateFlow<Set<Long>>(emptySet())
-
-	/** Whether the bar is currently filtering one screen rather than searching everywhere. */
-	val isScopedSearch: StateFlow<Boolean>
-		get() = isScoped
-
-	/** The screen the bar belongs to; for diagnostics. */
-	val currentScope: SearchSuggestionScope
-		get() = screenScope.value
-
-	val isIncognitoModeEnabled = settings.observeAsStateFlow(
-		scope = viewModelScope + Dispatchers.Default,
-		key = AppSettings.KEY_INCOGNITO_MODE,
-		valueProducer = { isIncognitoModeEnabled },
+	/** Genres ticked in the chip row, searched together with the floating search button. */
+	val selectedTags = MutableStateFlow<List<String>>(
+		savedStateHandle.get<ArrayList<String>>(KEY_SELECTED_TAGS).orEmpty(),
 	)
 
-	val suggestion: Flow<List<SearchSuggestionItem>> = combine(
-		query.debounce(DEBOUNCE_TIMEOUT),
-		sourcesRepository.observeEnabledSources().map { it.mapToSet { x -> x.name } },
+	private val baseEmptyUiStateFlow: Flow<SearchOverlayUiState> = combine(
 		settings.observeAsFlow(AppSettings.KEY_SEARCH_SUGGESTION_TYPES) { searchSuggestionTypes },
+		settings.observeAsFlow(AppSettings.KEY_QUICK_FILTER) { isQuickFilterEnabled },
 		invalidationTrigger,
-		screenScope,
-		isScoped,
-		areListsExpanded,
-		selectedLibrarySections,
-	) { values ->
-		@Suppress("UNCHECKED_CAST")
-		SuggestionInput(
-			query = values[0] as String,
-			enabledSources = values[1] as Set<String>,
-			types = values[2] as Set<SearchSuggestionType>,
-			screenScope = values[4] as SearchSuggestionScope,
-			isScoped = values[5] as Boolean,
-			areListsExpanded = values[6] as Boolean,
-			selectedLibrarySections = values[7] as Set<Long>,
-		)
-	}.mapLatest { input ->
-		buildSearchSuggestion(input)
+	) { types, isQuickFilterEnabled, _ ->
+		SearchSuggestionRequest("", types, isQuickFilterEnabled)
+	}.mapLatest { request ->
+		buildSearchSuggestion(request)
 	}.distinctUntilChanged()
 		.withErrorHandling()
 		.flowOn(Dispatchers.Default)
 
+	private val emptyUiStateFlow: Flow<SearchOverlayUiState> = combine(
+		baseEmptyUiStateFlow,
+		selectedTags,
+	) { state, selected ->
+		if (state.selectedTags == selected) state else state.copy(selectedTags = selected)
+	}.distinctUntilChanged()
+
+	private val typingUiStateFlow: Flow<SearchOverlayUiState> = combine(
+		_query.debounce { if (it.isBlank()) 0L else DEBOUNCE_TIMEOUT },
+		settings.observeAsFlow(AppSettings.KEY_SEARCH_SUGGESTION_TYPES) { searchSuggestionTypes },
+		settings.observeAsFlow(AppSettings.KEY_QUICK_FILTER) { isQuickFilterEnabled },
+		invalidationTrigger,
+	) { searchQuery, types, isQuickFilterEnabled, _ ->
+		SearchSuggestionRequest(searchQuery.trim(), types, isQuickFilterEnabled)
+	}.mapLatest { request ->
+		if (request.query.isEmpty()) {
+			SearchOverlayUiState()
+		} else {
+			buildSearchSuggestion(request)
+		}
+	}.distinctUntilChanged()
+		.withErrorHandling()
+		.flowOn(Dispatchers.Default)
+
+	/** Always-warm empty-state suggestions so opening search or clearing text never flashes or shifts. */
+	val emptyOverlayState: StateFlow<SearchOverlayUiState> = emptyUiStateFlow.stateIn(
+		scope = viewModelScope + Dispatchers.Default,
+		started = SharingStarted.WhileSubscribed(5000),
+		initialValue = SearchOverlayUiState(selectedTags = selectedTags.value),
+	)
+
+	/** Debounced live typing suggestions kept separate from the empty state. */
+	val typingOverlayState: StateFlow<SearchOverlayUiState> = typingUiStateFlow.stateIn(
+		scope = viewModelScope + Dispatchers.Default,
+		started = SharingStarted.WhileSubscribed(5000),
+		initialValue = SearchOverlayUiState(query = _query.value.trim()),
+	)
+
+	/** Tab the search is limited to (Favourites or History); null searches everywhere. */
+	val scope = MutableStateFlow<NavItem?>(null)
+
+	/** Matches inside [scope]; null until there's a query to look for. */
+	val scopedResults: StateFlow<List<MangaListModel>?> = combine(
+		_query.debounce { if (it.isBlank()) 0L else DEBOUNCE_TIMEOUT },
+		scope,
+	) { q, s -> q.trim() to s }
+		.distinctUntilChanged()
+		.mapLatest { (q, s) ->
+			if (s == null || q.isEmpty()) return@mapLatest null
+			val manga = runCatchingCancellable {
+				if (s == NavItem.FAVORITES) {
+					favouritesRepository.search(q, SearchKind.SIMPLE, Int.MAX_VALUE)
+				} else {
+					historyRepository.search(q, SearchKind.SIMPLE, Int.MAX_VALUE)
+				}
+			}.onFailure { it.printStackTraceDebug() }.getOrDefault(emptyList())
+			mangaListMapper.toListModelList(manga.distinctBy { it.id }, ListMode.LIST)
+		}
+		.flowOn(Dispatchers.Default)
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), null)
+
 	fun onQueryChanged(newQuery: String) {
-		query.value = newQuery
-		// Typing again is a new intent; collapse back to the single entry.
-		areListsExpanded.value = false
-		if (screenScope.value != SearchSuggestionScope.FAVOURITES && isScoped.value && newQuery.isEmpty()) {
-			// In filter mode an empty bar means an unfiltered screen. Without this the filter is only
-			// ever written on submit, so clearing the text leaves the old one applied and it reappears
-			// in the bar the next time this screen is shown.
-			screenSearchQuery.clear(screenScope.value)
+		_query.value = newQuery
+		savedStateHandle[KEY_SUGGESTION_QUERY] = newQuery
+		if (newQuery.isNotEmpty()) {
+			clearTags() // typing switches back to text search
 		}
 	}
 
-	fun expandFavouritesGroup() {
-		areListsExpanded.value = true
-	}
-
-	fun setScope(value: SearchSuggestionScope) {
-		if (screenScope.value != value) {
-			// Leaving a screen drops its narrowing, and its filter, with it.
-			screenSearchQuery.clear(screenScope.value)
-			screenScope.value = value
-			isScoped.value = value == SearchSuggestionScope.FAVOURITES
-			selectedLibrarySections.value = emptySet()
-			screenSearchQuery.setActiveScope(value)
+	fun toggleTag(tag: String) {
+		selectedTags.update { current ->
+			val next = if (tag in current) current - tag else current + tag
+			savedStateHandle[KEY_SELECTED_TAGS] = ArrayList(next)
+			next
 		}
 	}
 
-	fun toggleLibrarySection(sectionId: Long) {
-		val current = selectedLibrarySections.value.toMutableSet()
-		if (!current.add(sectionId)) {
-			current.remove(sectionId)
-		}
-		selectedLibrarySections.value = current
-	}
-
-	fun setScoped(value: Boolean) {
-		if (screenScope.value == SearchSuggestionScope.FAVOURITES) {
-			isScoped.value = true
-			return
-		}
-		isScoped.value = value
-		if (!value) {
-			// Back to searching everywhere: the screen should stop being filtered.
-			screenSearchQuery.clear(screenScope.value)
+	fun clearTags() {
+		if (selectedTags.value.isNotEmpty()) {
+			selectedTags.value = emptyList()
+			savedStateHandle[KEY_SELECTED_TAGS] = ArrayList<String>()
 		}
 	}
 
-	fun applyScreenFilter(value: String) {
-		screenSearchQuery.set(screenScope.value, value)
+	fun addQuickTag(tag: String) {
+		val title = tag.trim()
+		val tags = settings.searchQuickTags
+		if (title.isNotEmpty() && tags.none { it.equals(title, ignoreCase = true) }) {
+			settings.searchQuickTags = tags + title
+			invalidationTrigger.value++
+		}
+	}
+
+	fun removeQuickTag(tag: String) {
+		settings.searchQuickTags -= tag
+		selectedTags.update { current ->
+			val next = current - tag
+			savedStateHandle[KEY_SELECTED_TAGS] = ArrayList(next)
+			next
+		}
+		invalidationTrigger.value++
+	}
+
+	fun hideSourceSuggestion(source: MangaSource) {
+		launchJob(Dispatchers.Default) {
+			repository.hideSourceSuggestion(source)
+			invalidationTrigger.value++
+		}
 	}
 
 	fun saveQuery(query: String) {
@@ -180,12 +217,6 @@ class SearchSuggestionViewModel @Inject constructor(
 		}
 	}
 
-	fun onSourceToggle(source: MangaSource, isEnabled: Boolean) {
-		launchJob(Dispatchers.Default) {
-			sourcesRepository.setSourcesEnabled(setOf(source), isEnabled)
-		}
-	}
-
 	fun deleteQuery(query: String) {
 		launchJob(Dispatchers.Default) {
 			repository.deleteSearchQuery(query)
@@ -194,291 +225,107 @@ class SearchSuggestionViewModel @Inject constructor(
 	}
 
 	private suspend fun buildSearchSuggestion(
-		input: SuggestionInput,
-	): List<SearchSuggestionItem> = coroutineScope {
-		val searchQuery = input.query
-		val enabledSources = input.enabledSources
-		val types = input.types
-		val scope = input.appliedScope
-		if (input.isScoped) {
-			// Pure filter mode: just the switch and the matching titles. The other sections all lead
-			// somewhere else - a source, a tag search, a saved query - and offering them here would
-			// defeat the point of staying on the screen you are filtering.
-			// With nothing typed yet, offer everything worth narrowing to - every list, and the sources
-			// actually present on this screen - so the mode opens with choices rather than a blank sheet.
-			val tipLimit = if (searchQuery.isEmpty()) MAX_SCOPE_TIPS_ITEMS else MAX_SOURCES_TIPS_ITEMS
-			// Typing the word "favourites" offers one entry rather than every list at once; tapping it
-			// expands. Collapsed, it previews the names so it is clear what it opens.
-			val isFavouritesKeyword = searchQuery.isNotEmpty() && repository.matchesFavouritesKeyword(searchQuery)
-			return@coroutineScope buildList {
-				val chips = scopeChips(input)
-				if (chips.isNotEmpty()) {
-					add(SearchSuggestionItem.Scope(chips))
-				}
-				if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
-					addAll(getLibraryManga(searchQuery, input.selectedLibrarySections))
-					return@buildList
-				}
-				if (isFavouritesKeyword && !input.areListsExpanded) {
-					val all = repository.getAllCategories()
-					if (all.isNotEmpty()) {
-						add(SearchSuggestionItem.FavouritesGroup(all.joinToString { it.title }))
-					}
-				} else if (isFavouritesKeyword) {
-					repository.getAllCategories().mapTo(this) { SearchSuggestionItem.FavouriteTip(it) }
-				} else {
-					repository.getScopedCategories(searchQuery, scope, tipLimit).mapTo(this) {
-						SearchSuggestionItem.FavouriteTip(it)
-					}
-				}
-				repository.getScopedSources(searchQuery, scope, tipLimit).mapTo(this) {
-					SearchSuggestionItem.SourceTip(it)
-				}
-				if (searchQuery.isNotEmpty()) {
-					// An empty query would otherwise fall through to library-wide "top manga", which is
-					// not this screen's content.
-					addAll(getManga(searchQuery, scope))
-				}
-			}
-		}
-		listOfNotNull(
-			if (input.screenScope != SearchSuggestionScope.ALL && input.screenScope != SearchSuggestionScope.FAVOURITES) {
-				async { listOf(SearchSuggestionItem.Scope(scopeChips(input))) }
-			} else {
-				null
-			},
-			// Tags are a suggestion for what has been typed. With an empty field getTagsSuggestion falls
-			// back to arbitrary popular tags, which renders a strip of filter chips under the scope
-			// chips before the user has asked for anything - so they only appear once there is a query.
-			if (SearchSuggestionType.GENRES in types && searchQuery.isNotEmpty()) {
-				async { getTags(searchQuery) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.MANGA in types) {
-				async { getManga(searchQuery, scope) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.QUERIES_RECENT in types) {
-				async { getRecentQueries(searchQuery) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.QUERIES_SUGGEST in types) {
-				async { getQueryHints(searchQuery) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.SOURCES in types) {
-				async { getSources(searchQuery, enabledSources) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.RECENT_SOURCES in types) {
-				async { getRecentSources(searchQuery) }
-			} else {
-				null
-			},
-			if (SearchSuggestionType.AUTHORS in types) {
-				async {
-					getAuthors(searchQuery)
-				}
-			} else {
-				null
-			},
-		).flatMap { it.await() }
-	}
+		request: SearchSuggestionRequest,
+	): SearchOverlayUiState = coroutineScope {
+		val errors = ArrayList<Throwable>()
 
-	private suspend fun getAuthors(searchQuery: String): List<SearchSuggestionItem> = runCatchingCancellable {
-		repository.getAuthorsSuggestion(searchQuery, MAX_AUTHORS_ITEMS)
-			.map { SearchSuggestionItem.Author(it) }
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
-
-	private suspend fun getQueryHints(searchQuery: String): List<SearchSuggestionItem> = runCatchingCancellable {
-		repository.getQueryHintSuggestion(searchQuery, MAX_HINTS_ITEMS)
-			.map { SearchSuggestionItem.Hint(it) }
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
-
-	private suspend fun getRecentQueries(searchQuery: String): List<SearchSuggestionItem> = runCatchingCancellable {
-		repository.getQuerySuggestion(searchQuery, MAX_QUERY_ITEMS)
-			.map { SearchSuggestionItem.RecentQuery(it) }
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
-
-	private suspend fun getTags(searchQuery: String): List<SearchSuggestionItem> = runCatchingCancellable {
-		val tags = repository.getTagsSuggestion(searchQuery, MAX_TAGS_ITEMS, null)
-		if (tags.isEmpty()) {
-			emptyList()
+		val showQuickTags = request.query.isEmpty() &&
+			request.isQuickFilterEnabled &&
+			SearchSuggestionType.GENRES in request.types
+		val quickTags = if (showQuickTags) {
+			settings.searchQuickTags.sortedBy { it.lowercase() }
 		} else {
-			listOf(SearchSuggestionItem.Tags(mapTags(tags)))
+			emptyList()
 		}
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
 
-	private suspend fun scopeChips(input: SuggestionInput): List<ChipsView.ChipModel> {
-		if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
-			val selected = input.selectedLibrarySections
-			return buildList {
-				if (settings.isAllFavouritesVisible) {
-					add(
-						ChipsView.ChipModel(
-							titleResId = R.string.all_favourites,
-							isChecked = 0L in selected,
-							data = 0L,
-						),
-					)
-				}
-				repository.getAllCategories()
-					.filter { it.isVisibleInLibrary }
-					.forEach { cat ->
-						add(
-							ChipsView.ChipModel(
-								title = cat.title,
-								isChecked = cat.id in selected,
-								data = cat.id,
-							),
-						)
-					}
-				if (settings.isTrackingTabVisible) {
-					add(
-						ChipsView.ChipModel(
-							titleResId = R.string.tracking,
-							isChecked = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING in selected,
-							data = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING,
-						),
-					)
-				}
-				if (settings.isLocalTabVisible) {
-					add(
-						ChipsView.ChipModel(
-							titleResId = R.string.on_device,
-							isChecked = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL in selected,
-							data = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_LOCAL,
-						),
-					)
-				}
-				if (settings.isBookmarksTabVisible) {
-					add(
-						ChipsView.ChipModel(
-							titleResId = R.string.bookmarks,
-							isChecked = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS in selected,
-							data = app.kuroha.favourites.ui.container.FavouritesContainerViewModel.ID_BOOKMARKS,
-						),
-					)
+		val mangaDeferred = if (SearchSuggestionType.MANGA in request.types) {
+			async {
+				runCatchingCancellable {
+					repository.getMangaSuggestion(request.query, MAX_MANGA_ITEMS, null)
 				}
 			}
+		} else {
+			null
 		}
-		return listOf(
-			ChipsView.ChipModel(
-				titleResId = R.string.search,
-				isChecked = !input.isScoped,
-				data = false,
-			),
-			ChipsView.ChipModel(
-				titleResId = R.string.history,
-				isChecked = input.isScoped,
-				data = true,
-			),
-		)
-	}
+		val recentQueriesDeferred = if (SearchSuggestionType.QUERIES_RECENT in request.types) {
+			async {
+				runCatchingCancellable {
+					repository.getQuerySuggestion(request.query, MAX_QUERY_ITEMS)
+				}
+			}
+		} else {
+			null
+		}
+		val hintsDeferred = if (SearchSuggestionType.QUERIES_SUGGEST in request.types && request.query.isNotEmpty()) {
+			async {
+				runCatchingCancellable {
+					repository.getQueryHintSuggestion(request.query, MAX_HINTS_ITEMS)
+				}
+			}
+		} else {
+			null
+		}
+		val sourcesDeferred = if (SearchSuggestionType.SOURCES in request.types && request.query.isNotEmpty()) {
+			async {
+				runCatchingCancellable {
+					repository.getSourcesSuggestion(request.query, MAX_SOURCES_ITEMS)
+				}
+			}
+		} else {
+			null
+		}
+		val recentSourcesDeferred = if (SearchSuggestionType.RECENT_SOURCES in request.types && request.query.isEmpty()) {
+			async {
+				runCatchingCancellable {
+					repository.getSourcesSuggestion(MAX_SOURCES_TIPS_ITEMS)
+				}
+			}
+		} else {
+			null
+		}
+		val authorsDeferred = if (SearchSuggestionType.AUTHORS in request.types && request.query.isNotEmpty()) {
+			async {
+				runCatchingCancellable {
+					repository.getAuthorsSuggestion(request.query, MAX_AUTHORS_ITEMS)
+				}
+			}
+		} else {
+			null
+		}
 
-	private data class SuggestionInput(
-		val query: String,
-		val enabledSources: Set<String>,
-		val types: Set<SearchSuggestionType>,
-		val screenScope: SearchSuggestionScope,
-		val isScoped: Boolean,
-		val areListsExpanded: Boolean,
-		val selectedLibrarySections: Set<Long>,
-	) {
-
-		/** The scope actually used for lookups: narrowing only applies once the user opts in. */
-		val appliedScope: SearchSuggestionScope
-			get() = if (isScoped) screenScope else SearchSuggestionScope.ALL
-	}
-
-	private suspend fun getLibraryManga(
-		searchQuery: String,
-		sectionIds: Set<Long>,
-	): List<SearchSuggestionItem> = runCatchingCancellable {
-		val sections = repository.getLibrarySearchSections(searchQuery, sectionIds)
-		if (sections.isEmpty()) {
-			if (searchQuery.isNotBlank()) {
-				listOf(SearchSuggestionItem.Text(R.string.nothing_found, null))
-			} else {
+		fun <T> Result<List<T>>?.collectOrRecord(): List<T> {
+			if (this == null) return emptyList()
+			return getOrElse { e ->
+				e.printStackTraceDebug()
+				errors += e
 				emptyList()
 			}
-		} else {
-			buildList<SearchSuggestionItem>(sections.size * 2) {
-				for (section in sections) {
-					add(
-						SearchSuggestionItem.Text(
-							textResId = 0,
-							error = null,
-							titleText = "${section.title} · ${section.items.size}",
-							sectionId = section.id,
-						),
-					)
-					add(SearchSuggestionItem.MangaList(section.items, sectionId = section.id))
-				}
-			}
-		}
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
-
-	private suspend fun getManga(
-		searchQuery: String,
-		scope: SearchSuggestionScope,
-	): List<SearchSuggestionItem> = runCatchingCancellable {
-		val manga = repository.getMangaSuggestion(searchQuery, MAX_MANGA_ITEMS, null, scope)
-		if (manga.isEmpty()) {
-			emptyList()
-		} else {
-			listOf(SearchSuggestionItem.MangaList(manga))
-		}
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
-	}
-
-	private fun getSources(searchQuery: String, enabledSources: Set<String>): List<SearchSuggestionItem> =
-		runCatchingCancellable {
-			repository.getSourcesSuggestion(searchQuery, MAX_SOURCES_ITEMS)
-				.map { SearchSuggestionItem.Source(it, it.name in enabledSources) }
-		}.getOrElse { e ->
-			e.printStackTraceDebug()
-			listOf(SearchSuggestionItem.Text(0, e))
 		}
 
-	private suspend fun getRecentSources(searchQuery: String): List<SearchSuggestionItem> = if (searchQuery.isEmpty()) {
-		runCatchingCancellable {
-			repository.getSourcesSuggestion(MAX_SOURCES_TIPS_ITEMS)
-				.map { SearchSuggestionItem.SourceTip(it) }
-		}.getOrElse { e ->
-			e.printStackTraceDebug()
-			listOf(SearchSuggestionItem.Text(0, e))
-		}
-	} else {
-		emptyList()
-	}
+		val manga = mangaDeferred?.await().collectOrRecord().distinctBy { it.id }
+		val recentQueries = recentQueriesDeferred?.await().collectOrRecord().distinct()
+		val hints = hintsDeferred?.await().collectOrRecord().distinctBy { it.lowercase() }
+		val sources = sourcesDeferred?.await().collectOrRecord().distinctBy { it.name }
+		val recentSources = recentSourcesDeferred?.await().collectOrRecord().distinctBy { it.name }
+		val authors = authorsDeferred?.await().collectOrRecord().distinct()
 
-	private fun mapTags(tags: List<MangaTag>): List<ChipsView.ChipModel> = tags.map { tag ->
-		ChipsView.ChipModel(
-			title = tag.title,
-			data = tag,
+		SearchOverlayUiState(
+			query = request.query,
+			showQuickTags = showQuickTags,
+			quickTags = quickTags,
+			manga = manga,
+			recentQueries = recentQueries,
+			queryHints = hints,
+			matchingSources = sources,
+			recentSources = recentSources,
+			authors = authors,
+			errors = errors,
 		)
 	}
+
+	private data class SearchSuggestionRequest(
+		val query: String,
+		val types: Set<SearchSuggestionType>,
+		val isQuickFilterEnabled: Boolean,
+	)
 }

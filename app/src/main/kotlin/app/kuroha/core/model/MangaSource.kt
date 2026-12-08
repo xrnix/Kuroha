@@ -242,3 +242,4 @@ fun SpannableStringBuilder.appendIcon(textView: TextView, @DrawableRes resId: In
 	}
 	return inSpans(ImageSpan(icon, alignment)) { append(' ') }
 }
+

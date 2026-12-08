@@ -5,9 +5,11 @@ import androidx.core.util.Consumer
 import androidx.fragment.app.Fragment
 import com.google.android.material.snackbar.Snackbar
 import app.kuroha.R
+import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.getDisplayMessage
+import app.kuroha.core.util.ext.hapticFeedback
 import app.kuroha.core.util.ext.isSerializable
-import app.kuroha.main.ui.owners.BottomSheetOwner
+import app.kuroha.core.ui.util.anchorAboveNav
 import org.koitharu.kotatsu.parsers.exception.ParseException
 
 class SnackbarErrorObserver(
@@ -23,25 +25,17 @@ class SnackbarErrorObserver(
 	) : this(host, fragment, null, null)
 
 	override suspend fun emit(value: Throwable) {
-		if (tryAutoResolve(value)) {
-			return
-		}
 		val snackbar = Snackbar.make(host, value.getDisplayMessage(host.context.resources), Snackbar.LENGTH_SHORT)
-		when (activity) {
-			is BottomSheetOwner -> snackbar.anchorView = activity.bottomSheet
-		}
+		snackbar.anchorAboveNav()
 		if (canResolve(value)) {
 			snackbar.setAction(ExceptionResolver.getResolveStringId(value)) {
 				resolve(value)
 			}
-		} else if (value is ParseException) {
-			val router = router()
-			if (router != null && value.isSerializable()) {
-				snackbar.setAction(R.string.details) {
-					router.showErrorDialog(value)
-				}
-			}
 		}
+		if (value.isSerializable()) {
+			snackbar.addCopyErrorAction(value)
+		}
+		host.hapticFeedback(HapticEffect.REJECT)
 		snackbar.show()
 	}
 }

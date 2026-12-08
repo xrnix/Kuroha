@@ -31,17 +31,11 @@ abstract class MangaListViewModel(
 	private val settings: AppSettings,
 	private val mangaDataRepository: MangaDataRepository,
 	@param:LocalStorageChanges private val localStorageChanges: SharedFlow<LocalManga?>,
-	useFavoritesListMode: Boolean = false,
 ) : BaseViewModel() {
 
 	abstract val content: StateFlow<List<ListModel>>
-	open val listMode: StateFlow<ListMode> = if (useFavoritesListMode) {
-		settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
-			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.favoritesListMode)
-	} else {
-		settings.observeAsFlow(AppSettings.KEY_LIST_MODE) { listMode }
-			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.listMode)
-	}
+	open val listMode = settings.observeAsFlow(AppSettings.KEY_LIST_MODE) { listMode }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.listMode)
 	val onActionDone = MutableEventFlow<ReversibleAction>()
 	val gridScale = settings.observeAsStateFlow(
 		scope = viewModelScope + Dispatchers.Default,
@@ -56,20 +50,22 @@ abstract class MangaListViewModel(
 
 	abstract fun onRetry()
 
+	/** Paged lists load everything, so a fast-scroller drag maps onto the whole list, not the pages so far. */
+	open fun requestAllItems() = Unit
+
 	protected fun List<Manga>.skipNsfwIfNeeded() = if (settings.isNsfwContentDisabled) {
-		filterNot { it.isNsfw() }
+		filterNot { settings.isHiddenByContentFilter(it) }
 	} else {
 		this
 	}
 
 	protected fun Flow<Set<ListFilterOption>>.combineWithSettings(): Flow<Set<ListFilterOption>> = combine(
-		settings.observeAsFlow(AppSettings.KEY_DISABLE_NSFW) { isNsfwContentDisabled },
-	) { filters, skipNsfw ->
-		if (skipNsfw) {
-			filters + ListFilterOption.SFW
-		} else {
-			filters
-		}
+		this,
+		settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter },
+		settings.observeAsFlow(AppSettings.KEY_MIXED_SOURCE_NAMES) { mixedSourceNames },
+	) { filters, contentFilter, mixedSources ->
+		val global = settings.effectiveContentFilterOptions(contentFilter, mixedSources)
+		if (global.isEmpty()) filters else filters + global
 	}
 
 	protected fun observeListModeWithTriggers(): Flow<ListMode> = combine(
@@ -84,6 +80,8 @@ abstract class MangaListViewModel(
 				|| key == AppSettings.KEY_TRACKER_ENABLED
 				|| key == AppSettings.KEY_QUICK_FILTER
 				|| key == AppSettings.KEY_MANGA_LIST_BADGES
+				|| key == AppSettings.KEY_TITLE_OVER_COVER
+				|| key == AppSettings.KEY_GRID_SPACING_INCREASED
 		}.onStart { emit("") },
 	) { mode, _, _ ->
 		mode

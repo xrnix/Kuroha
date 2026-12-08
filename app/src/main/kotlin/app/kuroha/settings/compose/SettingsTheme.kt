@@ -2,11 +2,16 @@ package app.kuroha.settings.compose
 
 import android.content.res.Configuration
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -22,76 +27,127 @@ import androidx.compose.ui.unit.sp
 import app.kuroha.R
 import app.kuroha.main.ui.nav.composeColorSchemeFromTheme
 
+private const val ROND_ROUNDED = 100f
+private const val ROND_DISPLAY_TITLE = 25f
+
 /**
- * Google Sans variable font with clean geometric letterforms across standard Material 3 weights.
+ * Variable-font family that mirrors the project's `gflex_variable.ttf` with the rounded
+ * ROND axis enabled. Weights here are already +1 step over PixelPlayer's reference, to
+ * match the project-wide font bump.
  */
 @OptIn(ExperimentalTextApi::class)
-val GoogleSans: FontFamily
-	@Composable
-	get() = remember {
-		FontFamily(
-			Font(R.font.google_sans, weight = FontWeight.Normal, variationSettings = weightOf(400)),
-			Font(R.font.google_sans, weight = FontWeight(440), variationSettings = weightOf(440)),
-			Font(R.font.google_sans, weight = FontWeight.Medium, variationSettings = weightOf(500)),
-			Font(R.font.google_sans, weight = FontWeight.SemiBold, variationSettings = weightOf(600)),
-			Font(R.font.google_sans, weight = FontWeight.Bold, variationSettings = weightOf(700)),
-		)
-	}
+private val GoogleSansRounded: FontFamily = FontFamily(
+	Font(R.font.gflex_variable, weight = FontWeight.Normal, variationSettings = roundVariation(500)),
+	Font(R.font.gflex_variable, weight = FontWeight.Medium, variationSettings = roundVariation(600)),
+	Font(R.font.gflex_variable, weight = FontWeight.SemiBold, variationSettings = roundVariation(700)),
+	Font(R.font.gflex_variable, weight = FontWeight.Bold, variationSettings = roundVariation(800)),
+)
 
-private fun weightOf(weight: Int) = FontVariation.Settings(FontVariation.weight(weight))
+/**
+ * Sharper, wider, extra-heavy Google Sans Flex static instance (`wght` 900, `wdth` 112.5,
+ * `ROND` 35) shared with XML's `@font/gflex_topbar`. Reserved for standalone hero titles
+ * (About, Onboarding, App Lock, Eye Reminder) and hero KPI numbers in Stats so contrast
+ * stays intentional.
+ */
+val KurohaHeroFont: FontFamily = FontFamily(
+	Font(R.font.gflex_topbar, weight = FontWeight.Black),
+)
 
-@Composable
-private fun kurohaTypography(family: FontFamily = GoogleSans): Typography = remember(family) {
+/**
+ * Medium-sharp Google Sans Flex preset (`wght` 800, `ROND` 25) built on the existing
+ * variable font (0 KB added, full script coverage). Gives multi-line showcase titles
+ * (Details page) the same crisp edge as [KurohaHeroFont] without extra width.
+ */
+@OptIn(ExperimentalTextApi::class)
+val KurohaDisplayTitleFont: FontFamily = FontFamily(
+	Font(
+		R.font.gflex_variable,
+		weight = FontWeight.ExtraBold,
+		variationSettings = FontVariation.Settings(
+			FontVariation.weight(800),
+			FontVariation.Setting("ROND", ROND_DISPLAY_TITLE),
+		),
+	),
+)
+
+/**
+ * Applies the sharper, wider, extra-heavy [KurohaHeroFont] while preserving the style's
+ * exact size and spacing. Pass [tabularNumbers] = true for live-updating KPI figures so
+ * widths stay steady.
+ */
+fun TextStyle.asHero(tabularNumbers: Boolean = false): TextStyle = copy(
+	fontFamily = KurohaHeroFont,
+	fontWeight = FontWeight.Black,
+	fontFeatureSettings = if (tabularNumbers) "tnum" else fontFeatureSettings,
+)
+
+/**
+ * Applies [KurohaDisplayTitleFont] (`wght` 800, `ROND` 25) while keeping the style's
+ * exact size and spacing.
+ */
+fun TextStyle.asDisplayTitle(tabularNumbers: Boolean = false): TextStyle = copy(
+	fontFamily = KurohaDisplayTitleFont,
+	fontWeight = FontWeight.ExtraBold,
+	fontFeatureSettings = if (tabularNumbers) "tnum" else fontFeatureSettings,
+)
+
+private fun roundVariation(weight: Int) = FontVariation.Settings(
+	FontVariation.weight(weight),
+	FontVariation.Setting("ROND", ROND_ROUNDED),
+)
+
+private val BumpedTypography: Typography = run {
+	val family = GoogleSansRounded
 	val noPadding = PlatformTextStyle(includeFontPadding = false)
 	Typography(
 		displayLarge = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Bold,
-			fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.02).sp,
+			fontSize = 48.sp, lineHeight = 56.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
 		displayMedium = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Bold,
-			fontSize = 45.sp, lineHeight = 52.sp, letterSpacing = 0.sp,
-			platformStyle = noPadding,
-		),
-		displaySmall = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Bold,
 			fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
+		displaySmall = TextStyle(
+			fontFamily = family, fontWeight = FontWeight.Normal,
+			fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = 0.sp,
+			platformStyle = noPadding,
+		),
 		headlineLarge = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Bold,
+			fontFamily = family, fontWeight = FontWeight.SemiBold,
 			fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
 		headlineMedium = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Bold,
+			fontFamily = family, fontWeight = FontWeight.SemiBold,
 			fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
 		headlineSmall = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Bold,
+			fontFamily = family, fontWeight = FontWeight.SemiBold,
 			fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
 		titleLarge = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Bold,
+			fontFamily = family, fontWeight = FontWeight.Normal,
 			fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp,
 			platformStyle = noPadding,
 		),
 		titleMedium = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Normal,
-			fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp,
+			fontFamily = family, fontWeight = FontWeight.Medium,
+			fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp,
 			platformStyle = noPadding,
 		),
 		titleSmall = TextStyle(
-			fontFamily = family, fontWeight = FontWeight.Normal,
+			fontFamily = family, fontWeight = FontWeight.Medium,
 			fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp,
 			platformStyle = noPadding,
 		),
 		bodyLarge = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Normal,
-			fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.25.sp,
+			fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp,
 			platformStyle = noPadding,
 		),
 		bodyMedium = TextStyle(
@@ -106,12 +162,12 @@ private fun kurohaTypography(family: FontFamily = GoogleSans): Typography = reme
 		),
 		labelLarge = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Medium,
-			fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.15.sp,
+			fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp,
 			platformStyle = noPadding,
 		),
 		labelMedium = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Medium,
-			fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.25.sp,
+			fontSize = 14.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp,
 			platformStyle = noPadding,
 		),
 		labelSmall = TextStyle(
@@ -154,13 +210,29 @@ fun KurohaTheme(content: @Composable () -> Unit) {
 	val isDark = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
 		Configuration.UI_MODE_NIGHT_YES
 	val scheme = remember(ctx, isDark) { composeColorSchemeFromTheme(ctx, isDark) }
-	val family = GoogleSans
-	val typography = kurohaTypography(family)
+	// Match Android Views' crisp sparkle-ripple contrast (M3's default 10% press alpha is barely
+	// visible on dark/OLED surfaces, and without LocalContentColor Compose defaults ripples to black).
+	@Suppress("DEPRECATION")
+	val rippleConfig = remember(isDark) {
+		RippleConfiguration(
+			rippleAlpha = RippleAlpha(
+				draggedAlpha = 0.16f,
+				focusedAlpha = 0.12f,
+				hoveredAlpha = 0.08f,
+				pressedAlpha = if (isDark) 0.22f else 0.16f,
+			),
+		)
+	}
 	MaterialExpressiveTheme(
 		colorScheme = scheme,
 		motionScheme = MotionScheme.expressive(),
 		shapes = KurohaShapes,
-		typography = typography,
-		content = content,
-	)
+		typography = BumpedTypography,
+	) {
+		CompositionLocalProvider(
+			LocalContentColor provides scheme.onSurface,
+			LocalRippleConfiguration provides rippleConfig,
+			content = content,
+		)
+	}
 }

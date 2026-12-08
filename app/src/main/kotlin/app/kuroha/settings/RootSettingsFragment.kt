@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import app.kuroha.settings.compose.BaseComposeSettingsFragment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -41,24 +42,27 @@ import app.kuroha.BuildConfig
 import app.kuroha.R
 import app.kuroha.core.github.AppUpdateRepository
 import app.kuroha.core.nav.router
+import app.kuroha.settings.search.SettingsSearchMenuProvider
+import app.kuroha.settings.search.SettingsSearchViewModel
 import app.kuroha.settings.about.AboutSettingsFragment
-import app.kuroha.settings.compose.BaseComposeSettingsFragment
 import app.kuroha.settings.compose.CategoryPalette
 import app.kuroha.settings.compose.KurohaTheme
 import app.kuroha.settings.compose.PlainInfoSettingsItem
 import app.kuroha.settings.compose.SettingsGroup
 import app.kuroha.settings.compose.SettingsItem
 import app.kuroha.settings.compose.SettingsScaffold
-import app.kuroha.settings.search.SettingsSearchMenuProvider
-import app.kuroha.settings.search.SettingsSearchViewModel
-import app.kuroha.settings.sources.SourcesSettingsFragment
+import app.kuroha.settings.sources.ExtensionsSettingsFragment
 import app.kuroha.settings.tracker.TrackerSettingsFragment
 import app.kuroha.sync.SyncFeature
 import javax.inject.Inject
 
 /**
- * Modern M3 Compose settings landing screen for Kuroha.
- * Uses M3 LargeTopAppBar and rounded SettingsGroup with dynamic-corner-radius pattern.
+ * Redesigned settings landing screen — Compose-based, modeled after PixelPlayer's settings.
+ * Uses M3 LargeTopAppBar (collapses on scroll) and a single rounded SettingsGroup with the
+ * dynamic-corner-radius pattern for the 9 section cards.
+ *
+ * Hides the host SettingsActivity's MaterialToolbar while attached, since we draw our own
+ * top bar inside Compose. Sub-screens still use the activity's toolbar.
  */
 @AndroidEntryPoint
 class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
@@ -90,10 +94,9 @@ class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
 
 	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
 		super.onViewCreated(view, savedInstanceState)
-		requireActivity().addMenuProvider(
-			SettingsSearchMenuProvider(searchViewModel),
-			viewLifecycleOwner,
-		)
+		// The search icon lives on the activity toolbar and is only present while the
+		// root settings screen is active (immediate swap so it doesn't linger during exit).
+		addToolbarMenuProvider(SettingsSearchMenuProvider(searchViewModel))
 	}
 
 	private fun openGithub() {
@@ -106,16 +109,20 @@ class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
 	}
 }
 
-enum class SettingsSection(
+private enum class SettingsSection(
 	val titleRes: Int,
 	val iconRes: Int,
 	val paletteKey: String,
 	val summaryRes: IntArray,
-	val fragmentClass: Class<out Fragment>?,
+	val fragmentClass: Class<out Fragment>?, // null = not in this version of the app
 ) {
 	SYNC(
 		R.string.google_drive_sync, R.drawable.ic_gdrive, "sync",
-		intArrayOf(R.string.sync_sign_in, R.string.sync_frequency),
+		if (SyncFeature.IS_AVAILABLE) {
+			intArrayOf(R.string.sync_sign_in, R.string.sync_frequency)
+		} else {
+			intArrayOf(R.string.sync_fdroid_summary)
+		},
 		SyncFeature.settingsFragmentClass,
 	),
 	APPEARANCE(
@@ -123,18 +130,18 @@ enum class SettingsSection(
 		intArrayOf(R.string.theme, R.string.list_mode, R.string.language),
 		AppearanceSettingsFragment::class.java,
 	),
-	SOURCES(
-		R.string.sources_and_extensions, R.drawable.ic_manga_source, "sources",
-		intArrayOf(R.string.manage_sources, R.string.extensions_catalog, R.string.sort_order),
-		SourcesSettingsFragment::class.java,
+	EXTENSIONS(
+		R.string.extensions, R.drawable.ic_manga_source, "extensions",
+		intArrayOf(R.string.manage_extensions, R.string.nsfw_filter, R.string.sort_order),
+		ExtensionsSettingsFragment::class.java,
 	),
 	READER(
-		R.string.reader_settings, R.drawable.ic_auto_stories, "reader",
+		R.string.reader_settings, R.drawable.ic_book_page, "reader",
 		intArrayOf(R.string.read_mode, R.string.scale_mode, R.string.switch_pages),
 		ReaderSettingsFragment::class.java,
 	),
 	STORAGE(
-		R.string.storage_and_network, R.drawable.ic_storage, "storage",
+		R.string.storage_and_network, R.drawable.ic_usage, "storage",
 		intArrayOf(R.string.storage_usage, R.string.proxy, R.string.prefetch_content),
 		StorageAndNetworkSettingsFragment::class.java,
 	),
@@ -149,7 +156,7 @@ enum class SettingsSection(
 		BackupSettingsFragment::class.java,
 	),
 	TRACKER(
-		R.string.check_for_new_chapters, R.drawable.ic_notification, "tracker",
+		R.string.check_for_new_chapters, R.drawable.ic_feed, "tracker",
 		intArrayOf(R.string.track_sources, R.string.notifications_settings),
 		TrackerSettingsFragment::class.java,
 	),
@@ -158,18 +165,12 @@ enum class SettingsSection(
 		intArrayOf(R.string.suggestions, R.string.tracking),
 		ServicesSettingsFragment::class.java,
 	),
-	PRIVACY(
-		R.string.privacy_and_content, R.drawable.ic_shield, "privacy",
-		intArrayOf(R.string.app_security, R.string.adult_content),
-		PrivacySettingsFragment::class.java,
-	),
 	ABOUT(
 		R.string.about, R.drawable.ic_info_outline, "about",
 		IntArray(0),
 		AboutSettingsFragment::class.java,
 	),
 }
-
 
 @Composable
 private fun RootSettingsContent(
@@ -189,10 +190,13 @@ private fun RootSettingsContent(
 		}
 		item {
 			SettingsGroup {
+				// SettingsGroup's DSL block is NOT @Composable — @Composable calls
+				// (stringResource, MaterialTheme.colorScheme, …) only happen inside
+				// each `item { pos -> ... }` body which IS @Composable.
 				SettingsSection.entries.filter { it.fragmentClass != null }.forEach { section ->
 					item { pos ->
 						val subtitle = if (section == SettingsSection.ABOUT) {
-							appVersion
+							"${stringResource(R.string.app_name)} v$appVersion"
 						} else {
 							section.summaryRes.joinToString { ctx.getString(it) }
 						}
@@ -214,6 +218,7 @@ private fun RootSettingsContent(
 	}
 }
 
+/** Closing note on the settings landing screen: a nudge to star the repo, with "GitHub" as a link. */
 @Composable
 private fun GithubStarNote(onOpenGithub: () -> Unit) {
 	val message = stringResource(R.string.github_star_note)
@@ -235,6 +240,10 @@ private fun GithubStarNote(onOpenGithub: () -> Unit) {
 	)
 }
 
+/**
+ * Non-removable banner shown at the top of Settings whenever an app update is available.
+ * Tapping it opens the update page. There is intentionally no dismiss affordance.
+ */
 @Composable
 private fun UpdateBanner(onClick: () -> Unit) {
 	val cs = MaterialTheme.colorScheme

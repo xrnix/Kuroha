@@ -1,6 +1,7 @@
 package app.kuroha.scrobbling.common.domain
 
 import app.kuroha.scrobbling.anilist.data.AniListRepository
+import app.kuroha.scrobbling.comick.data.ComickRepository
 import app.kuroha.scrobbling.common.data.ScrobblerRepository
 import app.kuroha.scrobbling.common.domain.model.ScrobblerService
 import app.kuroha.scrobbling.kitsu.data.KitsuRepository
@@ -16,6 +17,7 @@ class ScrobblerRepositoryMap @Inject constructor(
 	private val malRepository: Provider<MALRepository>,
 	private val kitsuRepository: Provider<KitsuRepository>,
 	private val mangaBakaRepository: Provider<MangaBakaRepository>,
+	private val comickRepository: Provider<ComickRepository>,
 ) {
 
 	operator fun get(scrobblerService: ScrobblerService): ScrobblerRepository = when (scrobblerService) {
@@ -24,5 +26,6 @@ class ScrobblerRepositoryMap @Inject constructor(
 		ScrobblerService.MAL -> malRepository
 		ScrobblerService.KITSU -> kitsuRepository
 		ScrobblerService.MANGABAKA -> mangaBakaRepository
+		ScrobblerService.COMICK -> comickRepository
 	}.get()
 }

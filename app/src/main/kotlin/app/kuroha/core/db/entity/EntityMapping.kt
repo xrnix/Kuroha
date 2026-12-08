@@ -1,6 +1,8 @@
 package app.kuroha.core.db.entity
 
 import app.kuroha.core.model.MangaSource
+import app.kuroha.core.model.getStoredTitleOrNull
+import app.kuroha.core.model.isNsfw
 import org.koitharu.kotatsu.parsers.model.ContentRating
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
@@ -40,7 +42,8 @@ fun MangaEntity.toManga(tags: Set<MangaTag>, chapters: List<ChapterEntity>?) = M
 	coverUrl = this.coverUrl,
 	largeCoverUrl = this.largeCoverUrl,
 	authors = this.authors?.split(VALUES_DIVIDER)?.toArraySet().orEmpty(),
-	source = MangaSource(this.source),
+	description = this.description,
+	source = MangaSource(this.source, this.sourceTitle),
 	tags = tags,
 	chapters = chapters?.toMangaChapters(),
 )
@@ -70,15 +73,18 @@ fun Manga.toEntity() = MangaEntity(
 	url = url,
 	publicUrl = publicUrl,
 	source = source.name,
+	sourceTitle = source.getStoredTitleOrNull(),
 	largeCoverUrl = largeCoverUrl,
 	coverUrl = coverUrl.orEmpty(),
 	altTitles = altTitles.joinToString(VALUES_DIVIDER.toString()),
 	rating = rating,
-	isNsfw = isNsfw,
+	// Titles from an 18+ extension count as adult too, so the SFW filter hides them on every screen.
+	isNsfw = contentRating == ContentRating.ADULT || source.isNsfw(),
 	contentRating = contentRating?.name,
 	state = state?.name,
 	title = title,
 	authors = authors.joinToString(VALUES_DIVIDER.toString()),
+	description = description,
 )
 
 fun MangaTag.toEntity() = TagEntity(

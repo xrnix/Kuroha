@@ -42,43 +42,68 @@ class LocalMangaIndex @Inject constructor(
 	}
 
 	suspend fun update() = mutex.withLock {
-		rebuild()
+		val items = localMangaRepositoryProvider.get()
+			.getRawListAsFlow()
+			.toList()
+		db.withTransaction {
+			val dao = db.getLocalMangaIndexDao()
+			dao.clear()
+			for (item in items) {
+				if (item.file.exists()) {
+					upsert(item)
+				}
+			}
+		}
+		currentVersion = VERSION
 	}
 
 	suspend fun updateIfRequired() {
 		if (isUpdateRequired()) {
-			mutex.withLock {
-				// The first build may have finished while this caller was waiting for it
-				if (isUpdateRequired()) {
-					rebuild()
-				}
-			}
+			update()
 		}
 	}
 
 	suspend fun get(mangaId: Long, withDetails: Boolean): LocalManga? {
 		updateIfRequired()
-		// A rebuild in progress leaves the previous index in place until it commits, so a miss here
-		// is an answer rather than a reason to wait for the whole storage scan
-		val path = db.getLocalMangaIndexDao().findPath(mangaId) ?: return null
+		var path = db.getLocalMangaIndexDao().findPath(mangaId)
+		if (path == null && mutex.isLocked) { // wait for updating complete
+			path = mutex.withLock { db.getLocalMangaIndexDao().findPath(mangaId) }
+		}
+		if (path == null) {
+			return null
+		}
+		val file = File(path)
+		if (!file.exists()) { // deleted outside the app
+			db.getLocalMangaIndexDao().deletePath(mangaId, path)
+			return null
+		}
 		return runCatchingCancellable {
-			LocalMangaParser(File(path)).getManga(withDetails)
+			LocalMangaParser(file).getManga(withDetails)
 		}.onFailure {
 			it.printStackTraceDebug()
 		}.getOrNull()
 	}
 
 	suspend operator fun contains(mangaId: Long): Boolean {
-		return db.getLocalMangaIndexDao().findPath(mangaId) != null
+		val path = db.getLocalMangaIndexDao().findPath(mangaId) ?: return false
+		if (!File(path).exists()) {
+			db.getLocalMangaIndexDao().deletePath(mangaId, path)
+			return false
+		}
+		return true
 	}
 
-	suspend fun getSavedIds(mangaIds: Collection<Long>): Set<Long> {
+	suspend fun findSavedIds(mangaIds: Collection<Long>): Set<Long> {
 		if (mangaIds.isEmpty()) return emptySet()
 		val dao = db.getLocalMangaIndexDao()
 		val result = HashSet<Long>()
-		for (chunk in mangaIds.chunked(500)) {
-			for (id in dao.findSavedIds(chunk)) {
-				result.add(id)
+		for (chunk in mangaIds.chunked(SQL_IN_CHUNK_SIZE)) {
+			for (row in dao.findPaths(chunk)) {
+				if (File(row.path).exists()) {
+					result.add(row.mangaId)
+				} else {
+					dao.deletePath(row.mangaId, row.path)
+				}
 			}
 		}
 		return result
@@ -90,7 +115,7 @@ class LocalMangaIndex @Inject constructor(
 		}
 	}
 
-	suspend fun delete(mangaId: Long) {
+	suspend fun delete(mangaId: Long) = mutex.withLock {
 		db.getLocalMangaIndexDao().delete(mangaId)
 	}
 
@@ -101,27 +126,6 @@ class LocalMangaIndex @Inject constructor(
 		} else {
 			dao.findTags()
 		}
-	}
-
-	/**
-	 * Scans local storage first and writes the index afterwards, in one short transaction.
-	 *
-	 * The scan opens every archive and folder in every storage directory: minutes on a large library
-	 * or slow storage, and forever if a read hangs. It used to run inside the transaction, holding
-	 * SQLite's only write connection the whole time. Every other transaction queued behind it, and so
-	 * did every newly subscribed Room Flow, since subscribing installs triggers through the writer.
-	 * Those waits block threads of Room's 4-thread executor, and once it is exhausted nothing can be
-	 * read at all - history, favourites and sources stay empty. This runs on every cold start.
-	 */
-	private suspend fun rebuild() {
-		val found = localMangaRepositoryProvider.get()
-			.getRawListAsFlow()
-			.toList()
-		db.withTransaction {
-			db.getLocalMangaIndexDao().clear()
-			found.forEach { upsert(it) }
-		}
-		currentVersion = VERSION
 	}
 
 	private suspend fun upsert(manga: LocalManga) {
@@ -141,5 +145,6 @@ class LocalMangaIndex @Inject constructor(
 		private const val PREF_NAME = "_local_index"
 		private const val KEY_VERSION = "ver"
 		private const val VERSION = 1
+		private const val SQL_IN_CHUNK_SIZE = 500
 	}
 }

@@ -7,7 +7,7 @@ import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.view.ActionMode
-import androidx.appcompat.widget.PopupMenu
+import app.kuroha.core.ui.menu.MenuPopup
 import androidx.collection.LongSet
 import androidx.collection.longSetOf
 import androidx.lifecycle.Lifecycle
@@ -18,6 +18,10 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.Dispatchers
 import app.kuroha.core.ui.list.decor.AbstractSelectionItemDecoration
+import app.kuroha.core.util.ext.HapticEffect
+import app.kuroha.core.util.ext.adjustPopupMenuIcons
+import app.kuroha.core.util.ext.hapticFeedback
+import app.kuroha.core.util.ext.setOptionalIconsVisibleCompat
 import app.kuroha.core.util.ext.toLongArray
 import app.kuroha.core.util.ext.toSet
 import kotlin.coroutines.EmptyCoroutineContext
@@ -55,6 +59,15 @@ class ListSelectionController(
 		notifySelectionChanged()
 	}
 
+	/** Drops any selected ids that disappeared from the backing list, finishing action mode if none remain. */
+	fun retainAll(validIds: Set<Long>) {
+		if (decoration.checkedItemsCount == 0) return
+		val stale = peekCheckedIds().toSet().filterNot { it in validIds }
+		if (stale.isEmpty()) return
+		stale.forEach { decoration.setItemIsChecked(it, false) }
+		notifySelectionChanged()
+	}
+
 	fun addAll(ids: Collection<Long>) {
 		if (ids.isEmpty()) {
 			return
@@ -74,9 +87,12 @@ class ListSelectionController(
 		return bundle
 	}
 
-	fun onItemClick(id: Long): Boolean {
+	fun onItemClick(view: View?, id: Long): Boolean {
 		if (decoration.checkedItemsCount != 0) {
 			decoration.toggleItemChecked(id)
+			val isChecked = id in decoration.checkedItemsIds
+			view?.playSelectionPressAnimation(if (isChecked) SelectionPress.SELECT else SelectionPress.DESELECT)
+			view?.hapticFeedback(if (isChecked) HapticEffect.LIGHT_CLICK else HapticEffect.DESELECT)
 			if (decoration.checkedItemsCount == 0) {
 				actionMode?.finish()
 			} else {
@@ -88,19 +104,28 @@ class ListSelectionController(
 		return false
 	}
 
-	fun onItemLongClick(view: View, id: Long): Boolean {
-		return if (useActionMode) {
+	/** [view] null (Compose items) skips the press animation, haptics and the context menu fallback. */
+	fun onItemLongClick(view: View?, id: Long): Boolean {
+		val isFirstSelection = useActionMode && actionMode == null
+		val handled = if (useActionMode) {
 			startSelection(id)
 		} else {
-			onItemContextClick(view, id)
+			view != null && onItemContextClick(view, id)
 		}
+		if (handled) {
+			view?.playSelectionPressAnimation(if (isFirstSelection) SelectionPress.ENTER else SelectionPress.SELECT)
+			view?.hapticFeedback(HapticEffect.LONG_PRESS)
+		}
+		return handled
 	}
 
 	fun onItemContextClick(view: View, id: Long): Boolean {
 		focusedItemId = longSetOf(id)
-		val menu = PopupMenu(view.context, view)
+		val menu = MenuPopup(view)
+		enableMenuIcons(menu.menu)
 		callback.onCreateActionMode(this, menu.menuInflater, menu.menu)
 		callback.onPrepareActionMode(this, null, menu.menu)
+		menu.menu.adjustPopupMenuIcons(view.resources)
 		menu.setForceShowIcon(true)
 		if (menu.menu.hasVisibleItems()) {
 			menu.setOnMenuItemClickListener { menuItem ->
@@ -117,16 +142,22 @@ class ListSelectionController(
 		}
 	}
 
+	private fun enableMenuIcons(menu: Menu) {
+		menu.setOptionalIconsVisibleCompat(true)
+	}
+
 	fun startSelection(id: Long): Boolean = startActionMode()?.also {
 		decoration.setItemIsChecked(id, true)
 		notifySelectionChanged()
 	} != null
 
 	override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+		enableMenuIcons(menu)
 		return callback.onCreateActionMode(this, mode.menuInflater, menu)
 	}
 
 	override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+		enableMenuIcons(menu)
 		return callback.onPrepareActionMode(this, mode, menu)
 	}
 

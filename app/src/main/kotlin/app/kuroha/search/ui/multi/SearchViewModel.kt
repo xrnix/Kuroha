@@ -1,211 +1,479 @@
 package app.kuroha.search.ui.multi
 
 import androidx.collection.ArraySet
-import androidx.collection.LongSet
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import app.kuroha.R
 import app.kuroha.core.model.LocalMangaSource
 import app.kuroha.core.model.UnknownMangaSource
-import app.kuroha.core.model.isNsfw
+import app.kuroha.core.model.isNovelSource
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.prefs.ListMode
-import app.kuroha.core.ui.BaseViewModel
-import app.kuroha.core.util.ext.append
-import app.kuroha.core.util.ext.printStackTraceDebug
-import app.kuroha.core.util.ext.toLocale
 import app.kuroha.core.prefs.AppSettings
+import app.kuroha.core.prefs.ListMode
+import app.kuroha.core.prefs.observeAsStateFlow
+import app.kuroha.core.ui.BaseViewModel
+import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.explore.data.MangaSourcesRepository
-import app.kuroha.explore.data.SourcePresetsRepository
 import app.kuroha.favourites.domain.FavouritesRepository
 import app.kuroha.history.data.HistoryRepository
 import app.kuroha.list.domain.MangaListMapper
-import app.kuroha.list.ui.model.ButtonFooter
-import app.kuroha.list.ui.model.EmptyState
-import app.kuroha.list.ui.model.ListModel
-import app.kuroha.list.ui.model.LoadingFooter
-import app.kuroha.list.ui.model.LoadingState
 import org.koitharu.kotatsu.parsers.model.Manga
-import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import app.kuroha.search.domain.SearchKind
 import app.kuroha.search.domain.SearchV2Helper
-import app.kuroha.sourcescore.domain.SourceRanker
-import java.util.Locale
 import javax.inject.Inject
 
 private const val MAX_PARALLELISM = 4
+private const val SOURCE_SEARCH_TIMEOUT_MS = 15_000L
 
-/** Highest value [SearchViewModel.priority] returns: +2 for a locale match. */
-private const val MAX_LOCALE_PRIORITY = 2.0
+data class SearchScopeState(
+	val exactSections: List<SearchResultsListModel> = emptyList(),
+	val fallbackSections: List<SearchResultsListModel> = emptyList(),
+	val isSearching: Boolean = false,
+	val hasSearched: Boolean = false,
+	val completedSources: Int = 0,
+	val totalSources: Int = 0,
+) {
+
+	val isEmpty: Boolean
+		get() = exactSections.isEmpty() && fallbackSections.isEmpty()
+
+	val totalResultCount: Int
+		get() = exactSections.sumOf { it.list.size } + fallbackSections.sumOf { it.list.size }
+}
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-	savedStateHandle: SavedStateHandle,
+	private val savedStateHandle: SavedStateHandle,
 	private val mangaListMapper: MangaListMapper,
 	private val searchHelperFactory: SearchV2Helper.Factory,
 	private val sourcesRepository: MangaSourcesRepository,
 	private val historyRepository: HistoryRepository,
 	private val favouritesRepository: FavouritesRepository,
 	private val settings: AppSettings,
-	private val presetsRepository: SourcePresetsRepository,
-	private val sourceRanker: SourceRanker,
 ) : BaseViewModel() {
 
-	val query = savedStateHandle.get<String>(AppRouter.KEY_QUERY).orEmpty()
-	val kind = savedStateHandle.get<SearchKind>(AppRouter.KEY_KIND) ?: SearchKind.SIMPLE
+	val query: String = savedStateHandle.get<String>(AppRouter.KEY_QUERY).orEmpty()
 
-	private var includeDisabledSources = MutableStateFlow(false)
-	private var pinnedOnly = MutableStateFlow(false)
-	private var hideEmpty = MutableStateFlow(false)
-	private val results = MutableStateFlow<List<SearchResultsListModel>>(emptyList())
+	private val _kind = MutableStateFlow(savedStateHandle.get<SearchKind>(AppRouter.KEY_KIND) ?: SearchKind.SIMPLE)
+	val kind: StateFlow<SearchKind> = _kind.asStateFlow()
 
-	/**
-	 * Where each source's results belong on screen, keyed by source name. Sources answer in whatever
-	 * order the network allows; without this a fast obscure source would push a slow popular one
-	 * down the page. Filled in before a sweep starts, so every result finds its entry.
-	 */
-	private val displayRanks = java.util.concurrent.ConcurrentHashMap<String, DisplayRank>()
+	/** Manga vs novel sources. Picked from the scope button group and remembered for next time. */
+	private val _novelScope = MutableStateFlow(settings.isGlobalSearchNovelScope)
+	val novelScope: StateFlow<Boolean> = _novelScope.asStateFlow()
 
-	private var searchJob: Job? = null
+	private val _pinnedOnly = MutableStateFlow(settings.isSearchPinnedOnly)
+	val pinnedOnly: StateFlow<Boolean> = _pinnedOnly.asStateFlow()
 
-	val list: StateFlow<List<ListModel>> = combine(
-		results,
-		isLoading.dropWhile { !it },
-		includeDisabledSources,
-		hideEmpty,
-	) { list, loading, includeDisabled, hideEmptyVal ->
-		val filteredList = if (hideEmptyVal) {
-			list.filter { it.list.isNotEmpty() }
-		} else {
-			list
-		}.sortedForDisplay()
-		when {
-			filteredList.isEmpty() -> listOf(
-				when {
-					loading -> LoadingState()
-					else -> EmptyState(
-						icon = R.drawable.ic_empty_common,
-						textPrimary = R.string.nothing_found,
-						textSecondary = R.string.text_search_holder_secondary,
-						actionStringRes = 0,
-					)
-				},
-			)
+	private val _localOnly = MutableStateFlow(settings.isSearchLocalOnly)
+	val localOnly: StateFlow<Boolean> = _localOnly.asStateFlow()
 
-			loading -> filteredList + LoadingFooter()
-			includeDisabled -> filteredList
-			else -> filteredList + ButtonFooter(R.string.search_disabled_sources)
-		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
+	val gridScale: StateFlow<Float> = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_GRID_SIZE,
+		valueProducer = { gridSize / 100f },
+	)
+
+	val isTitleTapToReadEnabled: StateFlow<Boolean> = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_TITLE_TAP_TO_READ,
+		valueProducer = { isTitleTapToReadEnabled },
+	)
+
+	private val _mangaCache = MutableStateFlow(ScopeCache())
+	private val _novelCache = MutableStateFlow(ScopeCache())
+
+	val mangaState: StateFlow<SearchScopeState> = combine(
+		_mangaCache,
+		_pinnedOnly,
+		_localOnly,
+	) { cache, pinned, local ->
+		cache.toUiState(pinnedOnly = pinned, localOnly = local)
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, SearchScopeState())
+
+	val novelState: StateFlow<SearchScopeState> = combine(
+		_novelCache,
+		_pinnedOnly,
+		_localOnly,
+	) { cache, pinned, local ->
+		cache.toUiState(pinnedOnly = pinned, localOnly = local)
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, SearchScopeState())
+
+	private var mangaParentJob: Job = SupervisorJob(viewModelScope.coroutineContext[Job])
+	private var novelParentJob: Job = SupervisorJob(viewModelScope.coroutineContext[Job])
+	private var mangaSemaphore = Semaphore(MAX_PARALLELISM)
+	private var novelSemaphore = Semaphore(MAX_PARALLELISM)
+	private var mangaLocalDone = CompletableDeferred<Unit>()
+	private var novelLocalDone = CompletableDeferred<Unit>()
+	@Volatile
+	private var mangaGeneration = 0
+	@Volatile
+	private var novelGeneration = 0
 
 	init {
-		doSearch()
+		ensureScopeSearched(isNovel = _novelScope.value)
 	}
 
-	fun getItems(ids: LongSet): Set<Manga> {
-		val snapshot = results.value
+	fun getItems(ids: Set<Long>): Set<Manga> {
 		val result = ArraySet<Manga>(ids.size)
-		snapshot.forEach { x ->
-			for (item in x.list) {
-				if (item.id in ids) {
-					result.add(item.manga)
+		fun collectFrom(sections: List<SearchResultsListModel>) {
+			for (section in sections) {
+				for (item in section.list) {
+					if (item.id in ids) {
+						result.add(item.manga)
+					}
 				}
 			}
 		}
+		collectFrom(mangaState.value.exactSections)
+		collectFrom(mangaState.value.fallbackSections)
+		collectFrom(novelState.value.exactSections)
+		collectFrom(novelState.value.fallbackSections)
 		return result
 	}
 
-	fun retry() {
-		searchJob?.cancel()
-		results.value = emptyList()
-		displayRanks.clear()
-		includeDisabledSources.value = false
-		doSearch()
+	fun setSearchKind(newKind: SearchKind) {
+		if (_kind.value != newKind) {
+			_kind.value = newKind
+			savedStateHandle[AppRouter.KEY_KIND] = newKind
+			restartAllScopes()
+		}
+	}
+
+	fun setNovelScope(isNovel: Boolean) {
+		if (_novelScope.value != isNovel) {
+			settings.isGlobalSearchNovelScope = isNovel
+			_novelScope.value = isNovel
+		}
+		ensureScopeSearched(isNovel)
 	}
 
 	fun setPinnedOnly(value: Boolean) {
-		if (pinnedOnly.value != value) {
-			pinnedOnly.value = value
-			retry()
+		if (_pinnedOnly.value != value) {
+			settings.isSearchPinnedOnly = value
+			_pinnedOnly.value = value
+			// Filter cached results immediately and only fetch sources not searched yet.
+			ensureScopeSearched(isNovel = _novelScope.value)
 		}
 	}
 
-	fun setHideEmpty(value: Boolean) {
-		hideEmpty.value = value
+	fun setLocalOnly(value: Boolean) {
+		if (_localOnly.value != value) {
+			settings.isSearchLocalOnly = value
+			_localOnly.value = value
+			// Filter cached results immediately and only fetch remote sources if turning off local-only.
+			ensureScopeSearched(isNovel = _novelScope.value)
+		}
 	}
 
-	fun continueSearch() {
-		if (includeDisabledSources.value) {
-			return
+	fun clearFilters() {
+		var changed = false
+		if (_pinnedOnly.value) {
+			settings.isSearchPinnedOnly = false
+			_pinnedOnly.value = false
+			changed = true
 		}
-		val prevJob = searchJob
-		searchJob = launchLoadingJob(Dispatchers.Default) {
-			includeDisabledSources.value = true
-			prevJob?.join()
-			val sources = if (pinnedOnly.value) {
-				emptyList()
-			} else {
-				sourcesRepository.getDisabledSources().toList().rankedForSweep(batch = 1)
+		if (_localOnly.value) {
+			settings.isSearchLocalOnly = false
+			_localOnly.value = false
+			changed = true
+		}
+		if (changed) {
+			ensureScopeSearched(isNovel = _novelScope.value)
+		}
+	}
+
+	fun retryActiveScope() {
+		val isNovel = _novelScope.value
+		resetScope(isNovel)
+		ensureScopeSearched(isNovel)
+	}
+
+	private fun restartAllScopes() {
+		resetScope(isNovel = false)
+		resetScope(isNovel = true)
+		ensureScopeSearched(isNovel = _novelScope.value)
+	}
+
+	private fun resetScope(isNovel: Boolean) {
+		if (isNovel) {
+			novelGeneration++
+			novelParentJob.cancel()
+			novelParentJob = SupervisorJob(viewModelScope.coroutineContext[Job])
+			novelSemaphore = Semaphore(MAX_PARALLELISM)
+			novelLocalDone = CompletableDeferred()
+			_novelCache.value = ScopeCache()
+		} else {
+			mangaGeneration++
+			mangaParentJob.cancel()
+			mangaParentJob = SupervisorJob(viewModelScope.coroutineContext[Job])
+			mangaSemaphore = Semaphore(MAX_PARALLELISM)
+			mangaLocalDone = CompletableDeferred()
+			_mangaCache.value = ScopeCache()
+		}
+	}
+
+	private fun scopeCacheFlow(isNovel: Boolean): MutableStateFlow<ScopeCache> =
+		if (isNovel) _novelCache else _mangaCache
+
+	private fun ensureScopeSearched(isNovel: Boolean) {
+		val currentQuery = query
+		val currentKind = _kind.value
+		val isPinned = _pinnedOnly.value
+		val isLocal = _localOnly.value
+		val cacheFlow = scopeCacheFlow(isNovel)
+		val parentJob = if (isNovel) novelParentJob else mangaParentJob
+		val semaphore = if (isNovel) novelSemaphore else mangaSemaphore
+		val localDone = if (isNovel) novelLocalDone else mangaLocalDone
+		val generation = if (isNovel) novelGeneration else mangaGeneration
+
+		fun isCurrentGeneration(): Boolean =
+			if (isNovel) generation == novelGeneration else generation == mangaGeneration
+
+		launchLoadingJob(Dispatchers.Default + parentJob) {
+			if (!isCurrentGeneration()) return@launchLoadingJob
+
+			val sources = sourcesRepository.getEnabledSources()
+			val enabledForScope = sources.filter { it.isNovelSource == isNovel }
+			val pinnedForScope = sourcesRepository.getPinnedSources()
+				.filter { it.isNovelSource == isNovel }
+				.mapTo(HashSet()) { it.name }
+
+			val requiredSources = when {
+				isLocal -> emptyList()
+				isPinned -> enabledForScope.filter { it.name in pinnedForScope }
+				else -> enabledForScope
 			}
-			val semaphore = Semaphore(MAX_PARALLELISM)
-			sources.map { source ->
+
+			var needLocal = false
+			var missingRemote: List<MangaSource> = emptyList()
+			cacheFlow.update { current ->
+				if (!isCurrentGeneration()) {
+					needLocal = false
+					missingRemote = emptyList()
+					return@update current
+				}
+				val startLocal = !current.localDone && !current.localSearching
+				val toFetch = requiredSources.filter {
+					it.name !in current.completedRemoteSources && it.name !in current.inflightRemoteSources
+				}
+				needLocal = startLocal
+				missingRemote = toFetch
+				current.copy(
+					hasStarted = true,
+					localSearching = current.localSearching || startLocal,
+					enabledSources = enabledForScope,
+					pinnedSourceNames = pinnedForScope,
+					inflightRemoteSources = current.inflightRemoteSources + toFetch.map { it.name },
+				)
+			}
+
+			if (!isCurrentGeneration() || (!needLocal && missingRemote.isEmpty())) {
+				return@launchLoadingJob
+			}
+
+			val remoteJobs = missingRemote.map { source ->
 				launch {
-					semaphore.withPermit {
-						appendResult(searchSource(source))
+					var result: SearchResultsListModel? = null
+					try {
+						result = semaphore.withPermit {
+							searchSourceWithTimeout(source, currentQuery, currentKind)
+						}
+					} finally {
+						if (currentCoroutineContext().isActive && isCurrentGeneration()) {
+							localDone.await()
+							if (isCurrentGeneration()) {
+								recordRemoteResult(cacheFlow, source.name, result)
+							}
+						} else if (isCurrentGeneration()) {
+							cacheFlow.update { it.copy(inflightRemoteSources = it.inflightRemoteSources - source.name) }
+						}
 					}
 				}
-			}.joinAll()
+			}
+
+			if (needLocal) {
+				try {
+					val favorites = searchFavorites(currentQuery, currentKind, isNovel)
+					if (isCurrentGeneration() && favorites != null && favorites.list.isNotEmpty()) {
+						cacheFlow.update { it.copy(localSections = it.localSections + favorites) }
+					}
+					val history = searchHistory(currentQuery, currentKind, isNovel)
+					if (isCurrentGeneration() && history != null && history.list.isNotEmpty()) {
+						cacheFlow.update { it.copy(localSections = it.localSections + history) }
+					}
+					val local = searchLocal(currentQuery, currentKind, isNovel)
+					if (isCurrentGeneration() && local != null && local.list.isNotEmpty()) {
+						cacheFlow.update { it.copy(localSections = it.localSections + local) }
+					}
+				} finally {
+					if (isCurrentGeneration()) {
+						cacheFlow.update { it.copy(localDone = true, localSearching = false) }
+					}
+					localDone.complete(Unit)
+				}
+			}
+
+			remoteJobs.joinAll()
 		}
 	}
 
-	private fun doSearch() {
-		val prevJob = searchJob
-		searchJob = launchLoadingJob(Dispatchers.Default) {
-			prevJob?.cancelAndJoin()
-			appendResult(searchHistory())
-			appendResult(searchFavorites())
-			appendResult(searchLocal())
-			val sources = getPresetSourcesOrDefault().rankedForSweep(batch = 0)
-			val semaphore = Semaphore(MAX_PARALLELISM)
-			sources.map { source ->
-				launch {
-					semaphore.withPermit {
-						appendResult(searchSource(source))
-					}
-				}
-			}.joinAll()
+	private fun recordRemoteResult(
+		cacheFlow: MutableStateFlow<ScopeCache>,
+		sourceName: String,
+		item: SearchResultsListModel?,
+	) {
+		cacheFlow.update { current ->
+			val nextCompleted = current.completedRemoteSources + sourceName
+			val nextInflight = current.inflightRemoteSources - sourceName
+			when {
+				item == null || item.list.isEmpty() -> current.copy(
+					completedRemoteSources = nextCompleted,
+					inflightRemoteSources = nextInflight,
+				)
+
+				item.isGenreFallback -> current.copy(
+					remoteFallbackBySource = current.remoteFallbackBySource + (sourceName to item),
+					completedRemoteSources = nextCompleted,
+					inflightRemoteSources = nextInflight,
+				)
+
+				else -> current.copy(
+					remoteExactBySource = current.remoteExactBySource + (sourceName to item),
+					completedRemoteSources = nextCompleted,
+					inflightRemoteSources = nextInflight,
+				)
+			}
 		}
 	}
 
-	// impl
+	private data class ScopeCache(
+		val hasStarted: Boolean = false,
+		val localDone: Boolean = false,
+		val localSearching: Boolean = false,
+		val localSections: List<SearchResultsListModel> = emptyList(),
+		val remoteExactBySource: Map<String, SearchResultsListModel> = emptyMap(),
+		val remoteFallbackBySource: Map<String, SearchResultsListModel> = emptyMap(),
+		val completedRemoteSources: Set<String> = emptySet(),
+		val inflightRemoteSources: Set<String> = emptySet(),
+		val enabledSources: List<MangaSource> = emptyList(),
+		val pinnedSourceNames: Set<String> = emptySet(),
+	) {
 
-	private suspend fun searchSource(source: MangaSource): SearchResultsListModel? = runCatchingCancellable {
+		fun toUiState(pinnedOnly: Boolean, localOnly: Boolean): SearchScopeState {
+			if (!hasStarted) return SearchScopeState()
+
+			val allowedRemoteNames: Set<String>? = when {
+				localOnly -> emptySet()
+				pinnedOnly -> pinnedSourceNames
+				else -> null
+			}
+
+			val visibleExact = buildList {
+				addAll(localSections)
+				when {
+					allowedRemoteNames == null -> addAll(remoteExactBySource.values)
+					allowedRemoteNames.isNotEmpty() -> {
+						for ((name, section) in remoteExactBySource) {
+							if (name in allowedRemoteNames) add(section)
+						}
+					}
+				}
+			}
+
+			val visibleFallback = when {
+				allowedRemoteNames == null -> remoteFallbackBySource.values.toList()
+				allowedRemoteNames.isEmpty() -> emptyList()
+				else -> remoteFallbackBySource.entries
+					.filter { it.key in allowedRemoteNames }
+					.map { it.value }
+			}
+
+			val relevantRemoteSources = when {
+				localOnly -> emptyList()
+				pinnedOnly -> enabledSources.filter { it.name in pinnedSourceNames }
+				else -> enabledSources
+			}
+			val total = relevantRemoteSources.size
+			val completed = relevantRemoteSources.count { it.name in completedRemoteSources }
+			val anyRelevantInflight = relevantRemoteSources.any { it.name in inflightRemoteSources }
+
+			return SearchScopeState(
+				exactSections = visibleExact,
+				fallbackSections = visibleFallback,
+				isSearching = localSearching || anyRelevantInflight,
+				hasSearched = true,
+				completedSources = completed,
+				totalSources = total,
+			)
+		}
+	}
+
+	/**
+	 * Runs a single source search with a hard [SOURCE_SEARCH_TIMEOUT_MS] cap that doesn't wait on
+	 * uninterruptible blocking OkHttp/WebView calls inside extensions, so an unavailable or slow
+	 * extension is skipped cleanly instead of leaving global search stuck at `n-1 / n`.
+	 */
+	private suspend fun searchSourceWithTimeout(
+		source: MangaSource,
+		query: String,
+		kind: SearchKind,
+	): SearchResultsListModel? {
+		val resultDeferred = CompletableDeferred<SearchResultsListModel?>()
+		val worker = viewModelScope.launch(Dispatchers.IO) {
+			try {
+				resultDeferred.complete(searchSource(source, query, kind))
+			} catch (_: Throwable) {
+				resultDeferred.complete(null)
+			}
+		}
+		return try {
+			withTimeoutOrNull(SOURCE_SEARCH_TIMEOUT_MS) {
+				resultDeferred.await()
+			}
+		} finally {
+			if (!resultDeferred.isCompleted) {
+				worker.cancel()
+			}
+		}
+	}
+
+	private suspend fun searchSource(
+		source: MangaSource,
+		query: String,
+		kind: SearchKind,
+	): SearchResultsListModel? = runCatchingCancellable {
 		val searchHelper = searchHelperFactory.create(source)
 		searchHelper(query, kind)
 	}.fold(
 		onSuccess = { result ->
-			if (result == null || result.manga.isEmpty()) {
+			val uniqueManga = result?.manga?.distinctBy { it.id }.orEmpty()
+			if (result == null || uniqueManga.isEmpty()) {
 				null
 			} else {
 				val list = mangaListMapper.toListModelList(
-					manga = result.manga,
+					manga = uniqueManga,
 					mode = ListMode.GRID,
 				)
 				SearchResultsListModel(
@@ -215,30 +483,24 @@ class SearchViewModel @Inject constructor(
 					error = null,
 					listFilter = result.listFilter,
 					sortOrder = result.sortOrder,
-					isHot = displayRanks[source.name]?.isHot == true,
+					isGenreFallback = result.isGenreFallback,
 				)
 			}
 		},
 		onFailure = { error ->
 			error.printStackTraceDebug()
-			if (source is ParserMangaSource && source.isBroken) {
-				null
-			} else {
-				SearchResultsListModel(
-					titleResId = 0,
-					source = source,
-					listFilter = null,
-					sortOrder = null,
-					list = emptyList(),
-					error = error,
-					isHot = displayRanks[source.name]?.isHot == true,
-				)
-			}
+			SearchResultsListModel(0, source, null, null, emptyList(), error)
 		},
 	)
 
-	private suspend fun searchHistory(): SearchResultsListModel? = runCatchingCancellable {
+	private suspend fun searchHistory(
+		query: String,
+		kind: SearchKind,
+		isNovelScope: Boolean,
+	): SearchResultsListModel? = runCatchingCancellable {
 		historyRepository.search(query, kind, Int.MAX_VALUE)
+			.filter { it.source.isNovelSource == isNovelScope }
+			.distinctBy { it.id }
 	}.fold(
 		onSuccess = { result ->
 			if (result.isNotEmpty()) {
@@ -266,8 +528,14 @@ class SearchViewModel @Inject constructor(
 		},
 	)
 
-	private suspend fun searchFavorites(): SearchResultsListModel? = runCatchingCancellable {
+	private suspend fun searchFavorites(
+		query: String,
+		kind: SearchKind,
+		isNovelScope: Boolean,
+	): SearchResultsListModel? = runCatchingCancellable {
 		favouritesRepository.search(query, kind, Int.MAX_VALUE)
+			.filter { it.source.isNovelSource == isNovelScope }
+			.distinctBy { it.id }
 	}.fold(
 		onSuccess = { result ->
 			if (result.isNotEmpty()) {
@@ -299,16 +567,23 @@ class SearchViewModel @Inject constructor(
 		},
 	)
 
-	private suspend fun searchLocal(): SearchResultsListModel? = runCatchingCancellable {
+	private suspend fun searchLocal(
+		query: String,
+		kind: SearchKind,
+		isNovelScope: Boolean,
+	): SearchResultsListModel? = if (isNovelScope) {
+		null
+	} else runCatchingCancellable {
 		searchHelperFactory.create(LocalMangaSource).invoke(query, kind)
 	}.fold(
 		onSuccess = { result ->
-			if (!result?.manga.isNullOrEmpty()) {
+			val uniqueManga = result?.manga?.distinctBy { it.id }.orEmpty()
+			if (result != null && uniqueManga.isNotEmpty()) {
 				SearchResultsListModel(
 					titleResId = 0,
 					source = LocalMangaSource,
 					list = mangaListMapper.toListModelList(
-						manga = result.manga,
+						manga = uniqueManga,
 						mode = ListMode.GRID,
 						flags = MangaListMapper.NO_SAVED,
 					),
@@ -331,82 +606,4 @@ class SearchViewModel @Inject constructor(
 			)
 		},
 	)
-
-	private fun appendResult(item: SearchResultsListModel?) {
-		if (item != null) {
-			results.append(item)
-		}
-	}
-
-	private fun MangaSource.priority(): Int {
-		var res = 0
-		if (this is ParserMangaSource) {
-			if (locale.toLocale() == Locale.getDefault()) res += 2
-		}
-		return res
-	}
-
-	/**
-	 * Orders a sweep so the sources most likely to answer are asked first.
-	 *
-	 * The semaphore below already serialises work in list order, so ordering the list *is* the
-	 * scheduling - no queue rewrite needed. Results therefore surface best-source-first instead of
-	 * in whatever order the source table happened to return.
-	 *
-	 * [SourceRanker.RankingSnapshot.order] also reserves a slot for an under-sampled source, which is
-	 * what stops a newly added source from never being queried and therefore never earning a score.
-	 *
-	 * Falls back to the previous locale heuristic if the community database cannot be read.
-	 */
-	private suspend fun List<MangaSource>.rankedForSweep(batch: Int): List<MangaSource> {
-		if (isEmpty()) return this
-		val snapshot = runCatchingCancellable { sourceRanker.snapshot() }.getOrNull()
-			?: return sortedByDescending { it.priority() }
-		val ranked = snapshot.order(
-			sources = this,
-			affinityOf = { source -> source.priority() / MAX_LOCALE_PRIORITY },
-		)
-		ranked.forEach { displayRanks[it.source.name] = DisplayRank(batch, it.isHot, it.composite) }
-		return ranked.map { it.source }
-	}
-
-	/**
-	 * History, favourites and local results keep their place at the top. Source results follow by
-	 * rank: popular sources first, then best score. Deliberately not the sweep order, which puts a
-	 * random under-sampled source near the front to let it earn a score - right for querying, wrong
-	 * for what the user reads first.
-	 *
-	 * The sort is stable, so anything without a rank (the ranker was unavailable) keeps arrival order.
-	 */
-	private fun List<SearchResultsListModel>.sortedForDisplay(): List<SearchResultsListModel> = sortedWith(
-		compareBy<SearchResultsListModel> { displayRanks[it.source.name]?.batch ?: -1 }
-			.thenByDescending { displayRanks[it.source.name]?.isHot == true }
-			.thenByDescending { displayRanks[it.source.name]?.composite ?: 0.0 },
-	)
-
-	private data class DisplayRank(
-		/** 0 for the user's own sources, 1 for the "search disabled sources" follow-up, which stays below. */
-		val batch: Int,
-		val isHot: Boolean,
-		val composite: Double,
-	)
-
-	private suspend fun getPresetSourcesOrDefault(): List<MangaSource> {
-		val presetId = settings.activeSourcePresetId
-		if (presetId != 0L) {
-			val preset = presetsRepository.getById(presetId)
-			if (preset != null) {
-				if (preset.sources.isEmpty()) return emptyList()
-				val skipNsfw = settings.isNsfwContentDisabled
-				return sourcesRepository.allMangaSources.filter { source ->
-					source.name in preset.sources && (!skipNsfw || !source.isNsfw())
-				}
-			}
-		}
-		return if (pinnedOnly.value) {
-			sourcesRepository.getPinnedSources().toList()
-		} else {
-			sourcesRepository.getEnabledSources()
-		}
-	}
 }

@@ -7,7 +7,6 @@ import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import app.kuroha.core.db.MangaDatabase
@@ -15,23 +14,10 @@ import app.kuroha.core.db.entity.toEntity
 import app.kuroha.core.db.entity.toManga
 import app.kuroha.core.db.entity.toMangaTag
 import app.kuroha.core.db.entity.toMangaTagsList
+import app.kuroha.core.model.getTitle
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.explore.data.MangaSourcesRepository
-import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_BOOKMARKS
-import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_LOCAL
-import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
-import app.kuroha.list.domain.ListFilterOption
-import app.kuroha.list.domain.ListSortOrder
-import app.kuroha.local.data.LocalMangaRepository
-import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
-import app.kuroha.core.model.getTitle
-import app.kuroha.favourites.data.toFavouriteCategory
-import app.kuroha.favourites.data.toManga
-import app.kuroha.R
-import app.kuroha.core.model.FavouriteCategory
-import app.kuroha.core.model.MangaSource as mangaSourceOf
-import app.kuroha.search.ui.suggestion.SearchSuggestionScope
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.parsers.util.levenshteinDistance
@@ -40,212 +26,26 @@ import app.kuroha.search.ui.MangaSuggestionsProvider
 import javax.inject.Inject
 
 @Reusable
-/** How many of a screen's sources to consider when suggesting names to filter by. */
-private const val SOURCE_SCAN_LIMIT = 64
-
 class MangaSearchRepository @Inject constructor(
 	private val db: MangaDatabase,
 	private val sourcesRepository: MangaSourcesRepository,
 	@ApplicationContext private val context: Context,
 	private val recentSuggestions: SearchRecentSuggestions,
 	private val settings: AppSettings,
-	private val localMangaRepository: LocalMangaRepository,
 ) {
-
-	/**
-	 * Source and list names on the current screen that match what is being typed, offered so the user
-	 * can filter by "MangaDex" or by one of their own lists without knowing the exact spelling.
-	 */
-	/**
-	 * Sources present on the current screen whose name matches what is being typed, so the user can
-	 * filter by source without knowing its exact spelling.
-	 */
-	suspend fun getScopedSources(
-		query: String,
-		scope: SearchSuggestionScope,
-		limit: Int,
-	): List<MangaSource> {
-		if (scope == SearchSuggestionScope.ALL) {
-			return emptyList()
-		}
-		val names = when (scope) {
-			SearchSuggestionScope.HISTORY -> db.getHistoryDao().findPopularSources(SOURCE_SCAN_LIMIT)
-			SearchSuggestionScope.FAVOURITES -> db.getFavouritesDao().findPopularSources(SOURCE_SCAN_LIMIT)
-			SearchSuggestionScope.ALL -> emptyList()
-		}
-		return names.asSequence()
-			.map { mangaSourceOf(it) }
-			.filter { query.isEmpty() || it.getTitle(context).contains(query, ignoreCase = true) }
-			.take(limit)
-			.toList()
-	}
-
-	/**
-	 * `true` when the typed text is the word for favourites itself, rather than the name of one list.
-	 * Matched against the localised string so it works in whatever language the app is running in.
-	 */
-	fun matchesFavouritesKeyword(query: String): Boolean {
-		if (query.length < 3) {
-			return false
-		}
-		return context.getString(R.string.favourites).contains(query, ignoreCase = true)
-	}
-
-	suspend fun getAllCategories(): List<FavouriteCategory> = db.getFavouriteCategoriesDao()
-		.findAll()
-		.map { it.toFavouriteCategory() }
-
-	/**
-	 * Favourite lists whose name matches what is being typed. Offered on History too, so "show me what
-	 * I read out of this list" works from either screen.
-	 */
-	suspend fun getScopedCategories(
-		query: String,
-		scope: SearchSuggestionScope,
-		limit: Int,
-	): List<FavouriteCategory> {
-		if (scope == SearchSuggestionScope.ALL) {
-			return emptyList()
-		}
-		return db.getFavouriteCategoriesDao().findAll()
-			.asSequence()
-			.map { it.toFavouriteCategory() }
-			.filter { query.isEmpty() || it.title.contains(query, ignoreCase = true) }
-			.take(limit)
-			.toList()
-	}
-
-	/**
-	 * Manga suggestions restricted to one screen's contents, matching title, source or list name.
-	 * [SearchSuggestionScope.ALL] falls through to the library-wide lookup.
-	 */
-	suspend fun getMangaSuggestion(
-		query: String,
-		limit: Int,
-		source: MangaSource?,
-		scope: SearchSuggestionScope,
-	): List<Manga> {
-		if (scope == SearchSuggestionScope.ALL || query.isEmpty()) {
-			return getMangaSuggestion(query, limit, source)
-		}
-		val pattern = "%$query%"
-		val entities = when (scope) {
-			SearchSuggestionScope.HISTORY -> db.getHistoryDao().filter(pattern, limit)
-			SearchSuggestionScope.FAVOURITES -> db.getFavouritesDao().filter(pattern, limit)
-			SearchSuggestionScope.ALL -> return getMangaSuggestion(query, limit, source)
-		}
-		return entities.asSequence()
-			.filterNot { settings.isNsfwContentDisabled && it.manga.isNsfw }
-			.map { it.toManga() }
-			.sortedBy { it.title.levenshteinDistance(query) }
-			.toList()
-	}
-
-	data class LibrarySearchSection(
-		val id: Long,
-		val title: String,
-		val items: List<Manga>,
-	)
-
-	suspend fun getLibrarySearchSections(
-		query: String,
-		selectedSectionIds: Set<Long>,
-		perSectionLimit: Int = 20,
-	): List<LibrarySearchSection> {
-		val trimmed = query.trim()
-		val tokens = if (trimmed.isEmpty()) emptyList() else trimmed.split(Regex("\\s+"))
-		val match: (Manga) -> Boolean = { manga ->
-			if (tokens.isEmpty()) {
-				true
-			} else {
-				val sourceTitle = runCatching { manga.source.getTitle(context) }.getOrDefault("")
-				tokens.all { token ->
-					manga.title.contains(token, ignoreCase = true) ||
-						manga.altTitles.any { it.contains(token, ignoreCase = true) } ||
-						manga.authors.any { it.contains(token, ignoreCase = true) } ||
-						manga.tags.any { it.title.contains(token, ignoreCase = true) } ||
-						sourceTitle.contains(token, ignoreCase = true)
-				}
-			}
-		}
-		fun List<Manga>.filterAndRank(): List<Manga> {
-			val filtered = filter(match)
-			return if (trimmed.isEmpty()) {
-				filtered.take(perSectionLimit)
-			} else {
-				filtered.sortedBy { it.title.levenshteinDistance(trimmed) }.take(perSectionLimit)
-			}
-		}
-
-		val categories = getAllCategories().filter { it.isVisibleInLibrary }
-		val includeAll = selectedSectionIds.isEmpty()
-		val sections = ArrayList<LibrarySearchSection>()
-		val seenInCategories = HashSet<Long>()
-
-		for (cat in categories) {
-			if (!includeAll && cat.id !in selectedSectionIds) continue
-			val items = db.getFavouritesDao().findAll(cat.id)
-				.map { it.toManga() }
-				.filterAndRank()
-			if (items.isNotEmpty()) {
-				items.forEach { seenInCategories.add(it.id) }
-				sections.add(LibrarySearchSection(cat.id, cat.title, items))
-			}
-		}
-
-		if (0L in selectedSectionIds) {
-			val allCustom = categories.flatMap { cat ->
-				db.getFavouritesDao().findAll(cat.id).map { it.toManga() }
-			}.distinctBy { it.id }.filterAndRank()
-			if (allCustom.isNotEmpty()) {
-				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), allCustom))
-			}
-		}
-
-		if ((includeAll && settings.isTrackingTabVisible) || ID_TRACKING in selectedSectionIds) {
-			val items = runCatching {
-				db.getFavouritesDao()
-					.observeAll(ID_TRACKING, ListSortOrder.NEWEST, emptySet(), 500, "")
-					.first()
-					.map { it.toManga() }
-					.filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_TRACKING, context.getString(R.string.tracking), items))
-			}
-		}
-
-		if ((includeAll && settings.isLocalTabVisible) || ID_LOCAL in selectedSectionIds) {
-			val items = runCatching {
-				localMangaRepository.getList(0, null, null).filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_LOCAL, context.getString(R.string.on_device), items))
-			}
-		}
-
-		if ((includeAll && settings.isBookmarksTabVisible) || ID_BOOKMARKS in selectedSectionIds) {
-			val items = runCatching {
-				db.getBookmarksDao().observe().first().keys
-					.map { it.toManga() }
-					.filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_BOOKMARKS, context.getString(R.string.bookmarks), items))
-			}
-		}
-
-		return sections
-	}
 
 	suspend fun getMangaSuggestion(query: String, limit: Int, source: MangaSource?): List<Manga> = when {
 		query.isEmpty() -> db.getSuggestionDao().getTopManga(limit)
 		source != null -> db.getMangaDao().searchByTitle("%$query%", source.name, limit)
 		else -> db.getMangaDao().searchByTitle("%$query%", limit)
-	}.let {
-		if (settings.isNsfwContentDisabled) it.filterNot { x -> x.manga.isNsfw } else it
 	}.map {
 		it.toManga()
+	}.let {
+		if (settings.isNsfwContentDisabled) it.filterNot { m -> settings.isHiddenByContentFilter(m) } else it
+	}.distinctBy {
+		// The manga table can hold several rows for the same title from the same source (re-adds,
+		// restored backups, migrations). Collapse them here so every suggestion consumer is deduped.
+		it.source.name to it.title.lowercase()
 	}.sortedBy { x ->
 		x.title.levenshteinDistance(query)
 	}
@@ -332,20 +132,20 @@ class MangaSearchRepository @Inject constructor(
 
 	suspend fun getSourcesSuggestion(limit: Int): List<MangaSource> = sourcesRepository.getTopSources(limit)
 
-	fun getSourcesSuggestion(query: String, limit: Int): List<MangaSource> {
+	fun hideSourceSuggestion(source: MangaSource) = Unit
+
+	suspend fun getSourcesSuggestion(query: String, @Suppress("UNUSED_PARAMETER") limit: Int): List<MangaSource> {
 		if (query.length < 3) {
 			return emptyList()
 		}
-		val skipNsfw = settings.isNsfwContentDisabled
-		val sources = sourcesRepository.allMangaSources
-			.filter { x ->
-				(x.contentType != ContentType.HENTAI || !skipNsfw) && x.title.contains(query, ignoreCase = true)
+		val q = query.trim()
+		if (q.isEmpty()) return emptyList()
+		return sourcesRepository.getEnabledSources()
+			.filter { source ->
+				source.name.contains(q, ignoreCase = true) ||
+					source.getTitle(context).contains(q, ignoreCase = true)
 			}
-		return if (limit == 0) {
-			sources
-		} else {
-			sources.take(limit)
-		}
+			.take(limit)
 	}
 
 	fun saveSearchQuery(query: String) {

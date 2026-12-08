@@ -54,7 +54,6 @@ import app.kuroha.core.util.ext.consume
 import app.kuroha.core.util.ext.rememberHapticEffect
 import app.kuroha.core.ui.sheet.ComposeSheetBinding
 import app.kuroha.favourites.domain.FavouritesRepository
-import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import app.kuroha.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
 import app.kuroha.list.domain.ListSortOrder
 import app.kuroha.local.data.index.LocalMangaIndex
@@ -108,7 +107,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 		var sortOrder by remember { mutableStateOf(settings.allFavoritesSortOrder) }
 
 		LaunchedEffect(categoryId) {
-			if (categoryId != NO_ID && categoryId != ID_TRACKING) {
+			if (categoryId != NO_ID) {
 				val catOrder = withContext(Dispatchers.IO) {
 					runCatching { favouritesRepository.getCategory(categoryId)?.order }.getOrNull()
 				}
@@ -145,10 +144,10 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 				SortChipOption(R.string.progress, ListSortOrder.PROGRESS, null, "", ""),
 				SortChipOption(R.string.unread, ListSortOrder.UNREAD, null, "", ""),
 				SortChipOption(R.string.new_chapters, ListSortOrder.NEW_CHAPTERS, null, "", ""),
-				SortChipOption(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑"),
+				SortChipOption(R.string.remaining_chapters, ListSortOrder.UNREAD_COUNT, ListSortOrder.UNREAD_COUNT_ASC, "↓", "↑"),
 				SortChipOption(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑"),
-				SortChipOption(R.string.updated, ListSortOrder.UPDATED, null, "", ""),
-				SortChipOption(R.string.by_rating, ListSortOrder.RATING, null, "", ""),
+				SortChipOption(R.string.updated, ListSortOrder.LATEST_CHAPTER, null, "", ""),
+				SortChipOption(R.string.by_rating, ListSortOrder.TOTAL_CHAPTERS, null, "", ""),
 			)
 		}
 
@@ -218,7 +217,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<ComposeSheetBinding>() {
 								else -> option.primary
 							}
 							sortOrder = nextOrder
-							if (categoryId != NO_ID && categoryId != ID_TRACKING) {
+							if (categoryId != NO_ID) {
 								scope.launch(Dispatchers.IO) {
 									favouritesRepository.setCategoryOrder(categoryId, nextOrder)
 								}

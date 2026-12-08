@@ -59,9 +59,9 @@ class FavouritesCategoryEditViewModel @Inject constructor(
 			check(title.isNotEmpty())
 			settings.librarySortChips = enabledSortChips
 			if (categoryId == NO_ID) {
-				repository.createCategory(title, sortOrder, isTrackerEnabled, isVisibleOnShelf)
+				repository.createCategory(title, sortOrder, isTrackerEnabled, false, isVisibleOnShelf)
 			} else {
-				repository.updateCategory(categoryId, title, sortOrder, isTrackerEnabled, isVisibleOnShelf)
+				repository.updateCategory(categoryId, title, sortOrder, isTrackerEnabled, false, isVisibleOnShelf)
 			}
 			onSaved.call(Unit)
 		}

@@ -13,7 +13,6 @@ import app.kuroha.core.prefs.TriStateOption
 import app.kuroha.core.prefs.observeAsFlow
 import app.kuroha.details.data.MangaDetails
 import app.kuroha.favourites.domain.FavouritesRepository
-import app.kuroha.history.data.HistoryRepository
 import app.kuroha.local.data.LocalMangaRepository
 import app.kuroha.local.domain.model.LocalManga
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -25,7 +24,6 @@ import javax.inject.Inject
 
 /* TODO: remove */
 class DetailsInteractor @Inject constructor(
-	private val historyRepository: HistoryRepository,
 	private val favouritesRepository: FavouritesRepository,
 	private val localMangaRepository: LocalMangaRepository,
 	private val trackingRepository: TrackingRepository,

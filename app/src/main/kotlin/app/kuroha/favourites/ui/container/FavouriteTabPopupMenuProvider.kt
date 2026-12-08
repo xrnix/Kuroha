@@ -7,7 +7,7 @@ import android.view.MenuItem
 import androidx.core.view.MenuProvider
 import app.kuroha.R
 import app.kuroha.core.nav.AppRouter
-import app.kuroha.core.ui.dialog.buildAlertDialog
+import app.kuroha.core.ui.dialog.showConfirmDialog
 import app.kuroha.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
 
 class FavouriteTabPopupMenuProvider(
@@ -28,6 +28,7 @@ class FavouriteTabPopupMenuProvider(
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
 		when (menuItem.itemId) {
+			R.id.action_update -> viewModel.updateCategory(categoryId)
 			R.id.action_hide -> viewModel.hide(categoryId)
 			R.id.action_edit -> router.openFavoriteCategoryEdit(categoryId)
 			R.id.action_delete -> confirmDelete()
@@ -38,12 +39,13 @@ class FavouriteTabPopupMenuProvider(
 	}
 
 	private fun confirmDelete() {
-		buildAlertDialog(context, isCentered = true) {
-			setMessage(R.string.categories_delete_confirm)
-			setTitle(R.string.remove_category)
-			setIcon(R.drawable.ic_delete)
-			setNegativeButton(android.R.string.cancel, null)
-			setPositiveButton(R.string.remove) { _, _ -> viewModel.deleteCategory(categoryId) }
-		}.show()
+		showConfirmDialog(
+			context = context,
+			icon = R.drawable.ic_delete,
+			title = context.getString(R.string.remove_category),
+			message = context.getString(R.string.categories_delete_confirm),
+			confirmLabel = context.getString(R.string.remove),
+			destructive = true,
+		) { viewModel.deleteCategory(categoryId) }
 	}
 }

@@ -55,7 +55,7 @@ class ImportService : CoroutineIntentService() {
 		startForeground(this)
 		powerManager.withPartialWakeLock(TAG) {
 			val result = runCatchingCancellable {
-				importer.import(uri).manga
+				importer.import(uri).first().manga
 			}
 			if (applicationContext.checkNotificationPermission(CHANNEL_ID)) {
 				val notification = buildNotification(startId, result)

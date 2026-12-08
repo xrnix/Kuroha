@@ -3,16 +3,25 @@ package app.kuroha.favourites.ui.container
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import app.kuroha.R
 import app.kuroha.core.model.FavouriteCategory
 import app.kuroha.core.prefs.AppSettings
+import app.kuroha.core.prefs.ListMode
 import app.kuroha.core.prefs.observeAsFlow
+import app.kuroha.core.prefs.observeAsStateFlow
 import app.kuroha.core.ui.BaseViewModel
 import app.kuroha.core.ui.util.ReversibleAction
 import app.kuroha.core.ui.util.ReversibleHandle
@@ -20,60 +29,166 @@ import app.kuroha.core.util.ext.MutableEventFlow
 import app.kuroha.core.util.ext.call
 import app.kuroha.favourites.domain.FavouritesRepository
 import app.kuroha.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
+import app.kuroha.favourites.ui.list.FavouritesPageController
+import app.kuroha.list.domain.ListSortOrder
+import org.koitharu.kotatsu.parsers.model.Manga
+import app.kuroha.tracker.work.TrackWorker
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 @HiltViewModel
 class FavouritesContainerViewModel @Inject constructor(
 	private val settings: AppSettings,
 	private val favouritesRepository: FavouritesRepository,
+	private val pageControllerFactory: FavouritesPageController.Factory,
+	private val trackScheduler: TrackWorker.Scheduler,
 ) : BaseViewModel() {
 
 	val onActionDone = MutableEventFlow<ReversibleAction>()
 
-	private val categoriesStateFlow = favouritesRepository.observeCategoriesForLibrary()
-		.withErrorHandling()
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
-
-	val categories = combine(
-		categoriesStateFlow.filterNotNull(),
-		observeAllFavouritesVisibility(),
-		settings.observeAsFlow(AppSettings.KEY_TRACKING_TAB_VISIBLE) { isTrackingTabVisible },
-		settings.observeAsFlow(AppSettings.KEY_LOCAL_TAB_VISIBLE) { isLocalTabVisible },
-		settings.observeAsFlow(AppSettings.KEY_BOOKMARKS_TAB_VISIBLE) { isBookmarksTabVisible },
-	) { list, showAll, showTracking, showLocal, showBookmarks ->
-		list.toUi(showAll, showTracking, showLocal, showBookmarks)
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
-
-	val isEmpty = categories.map { it.isEmpty() }
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, false)
-
-	private fun List<FavouriteCategory>.toUi(
-		showAll: Boolean,
-		showTracking: Boolean,
-		showLocal: Boolean,
-		showBookmarks: Boolean,
-	): List<FavouriteTabModel> {
-		val result = ArrayList<FavouriteTabModel>(size + 4)
-		if (showAll) {
-			result.add(FavouriteTabModel(NO_ID, null))
-		}
-		mapTo(result) { FavouriteTabModel(it.id, it.title) }
-		if (showTracking) {
-			result.add(FavouriteTabModel(ID_TRACKING, null))
-		}
-		if (showLocal) {
-			result.add(FavouriteTabModel(ID_LOCAL, null))
-		}
-		if (showBookmarks) {
-			result.add(FavouriteTabModel(ID_BOOKMARKS, null))
-		}
-		return result
+	private val pageCallbacks = object : FavouritesPageController.Callbacks {
+		override fun onActionDone(action: ReversibleAction) = onActionDone.call(action)
+		override fun onError(error: Throwable) = errorEvent.call(error)
 	}
 
-	companion object {
-		const val ID_LOCAL = -2L
-		const val ID_BOOKMARKS = -3L
-		const val ID_TRACKING = -4L
+	private val pageControllers = ConcurrentHashMap<Long, FavouritesPageController>()
+	private val savedScrollPositions = ConcurrentHashMap<Long, Pair<Int, Int>>()
+
+	private val _activeCategoryId = MutableStateFlow<Long?>(null)
+	val activeCategoryId: StateFlow<Long?> = _activeCategoryId.asStateFlow()
+
+	@Volatile
+	private var lastActiveIndex: Int = 0
+
+	private val categoriesStateFlow = favouritesRepository.observeCategoriesForLibrary()
+		.withErrorHandling()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(0L), null)
+
+	private val categoryCountsFlow = combine(
+		settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter },
+		settings.observeAsFlow(AppSettings.KEY_MIXED_SOURCE_NAMES) { mixedSourceNames },
+	) { filter, mixedSources ->
+		val skipNsfw = filter < app.kuroha.core.model.ContentWarning.NSFW
+		val excluded = if (filter == app.kuroha.core.model.ContentWarning.SAFE) mixedSources else emptySet()
+		skipNsfw to excluded
+	}.flatMapLatest { (skipNsfw, excluded) ->
+		favouritesRepository.observeLibraryCategoryCounts(skipNsfw, excluded)
+	}
+		.withErrorHandling()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(0L), emptyMap())
+
+	val categories: StateFlow<List<FavouriteTabModel>> = combine(
+		categoriesStateFlow.filterNotNull(),
+		observeAllFavouritesVisibility(),
+		categoryCountsFlow,
+		settings.observeAsFlow(AppSettings.KEY_FAVOURITES_TAB_COUNTS) { isFavouritesTabCountsVisible },
+	) { list, showAll, counts, showCounts ->
+		list.toUi(showAll, if (showCounts) counts else emptyMap())
+	}.onEach { tabs ->
+		val validIds = tabs.mapTo(HashSet(tabs.size)) { it.id }
+		if (tabs.isEmpty()) {
+			_activeCategoryId.value = null
+		} else {
+			val current = _activeCategoryId.value
+			if (current == null || current !in validIds) {
+				// Stay on the neighbouring tab index when the active category is hidden or deleted.
+				val fallbackIdx = lastActiveIndex.coerceIn(0, tabs.lastIndex)
+				_activeCategoryId.value = tabs[fallbackIdx].id
+				lastActiveIndex = fallbackIdx
+			} else {
+				lastActiveIndex = tabs.indexOfFirst { it.id == current }.coerceAtLeast(0)
+			}
+		}
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+	val isEmpty: StateFlow<Boolean> = categoriesStateFlow.map {
+		it?.isEmpty() == true
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000L), false)
+
+	val listMode: StateFlow<ListMode> = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_LIST_MODE_FAVORITES,
+		valueProducer = { favoritesListMode },
+	)
+
+	val gridScale: StateFlow<Float> = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_GRID_SIZE,
+		valueProducer = { gridSize / 100f },
+	)
+
+	val isTitleTapToReadEnabled: StateFlow<Boolean> = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_TITLE_TAP_TO_READ,
+		valueProducer = { isTitleTapToReadEnabled },
+	)
+
+	val activeSortOrder: StateFlow<ListSortOrder?> = _activeCategoryId
+		.flatMapLatest { id -> if (id == null) flowOf(null) else pageController(id).sortOrder }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
+
+	fun setActiveCategory(categoryId: Long) {
+		val idx = categories.value.indexOfFirst { it.id == categoryId }
+		if (idx >= 0) {
+			lastActiveIndex = idx
+		}
+		_activeCategoryId.value = categoryId
+	}
+
+	fun pageController(categoryId: Long): FavouritesPageController =
+		pageControllers.computeIfAbsent(categoryId) { id ->
+			pageControllerFactory.create(
+				categoryId = id,
+				parentScope = viewModelScope,
+				callbacks = pageCallbacks,
+			)
+		}
+
+	fun pageControllerOrNull(categoryId: Long): FavouritesPageController? = pageControllers[categoryId]
+
+	/**
+	 * Called by the screen once it has actually drawn without these tabs. Closing pages as soon as the
+	 * data changes would kill a page that is still on screen when a tab is hidden and shown again while
+	 * the screen is in the background (it never redraws without the tab, so it keeps the closed page).
+	 */
+	fun releaseStalePages(validIds: Set<Long>) {
+		val staleIds = pageControllers.keys.filter { it !in validIds }
+		for (staleId in staleIds) {
+			pageControllers.remove(staleId)?.close()
+			savedScrollPositions.remove(staleId)
+		}
+	}
+
+	fun getSavedScrollPosition(categoryId: Long): Pair<Int, Int> =
+		savedScrollPositions[categoryId] ?: (0 to 0)
+
+	fun saveScrollPosition(categoryId: Long, index: Int, offset: Int) {
+		savedScrollPositions[categoryId] = index to offset
+	}
+
+	fun clearSavedScrollPositions() {
+		savedScrollPositions.clear()
+	}
+
+	fun setActiveSortOrder(value: ListSortOrder) {
+		val id = _activeCategoryId.value ?: return
+		pageController(id).setSortOrder(value)
+	}
+
+	fun updateCategory(categoryId: Long) {
+		launchJob(Dispatchers.Default) {
+			if (trackScheduler.isOneShotRunning()) {
+				onActionDone.call(ReversibleAction(R.string.updates_already_checking, null))
+				return@launchJob
+			}
+			trackScheduler.startForCategory(categoryId)
+			val tabTitle = categories.value.firstOrNull { it.id == categoryId }?.title
+			if (tabTitle != null) {
+				onActionDone.call(ReversibleAction(R.string.checking_category_updates, listOf(tabTitle), null))
+			} else {
+				onActionDone.call(ReversibleAction(R.string.checking_for_updates, null))
+			}
+		}
 	}
 
 	fun hide(categoryId: Long) {
@@ -96,8 +211,67 @@ class FavouritesContainerViewModel @Inject constructor(
 		}
 	}
 
+	/**
+	 * Moves [mangas] from [fromCategoryId] to [targetTab] (or adds them when dragged from "All favorites"),
+	 * invoking [onComplete] on the main thread with whether any change was actually committed.
+	 */
+	fun moveToCategory(
+		fromCategoryId: Long,
+		targetTab: FavouriteTabModel,
+		mangas: Set<Manga>,
+		onComplete: (moved: Boolean) -> Unit,
+	) {
+		val targetTitle = targetTab.title
+		if (targetTitle == null || targetTab.id == NO_ID || targetTab.id == fromCategoryId || mangas.isEmpty()) {
+			onComplete(false)
+			return
+		}
+		launchJob(Dispatchers.Default) {
+			val handle = favouritesRepository.moveToCategory(
+				fromCategoryId = fromCategoryId,
+				toCategoryId = targetTab.id,
+				mangas = mangas,
+			)
+			if (handle != null) {
+				val msgRes = if (fromCategoryId == NO_ID) {
+					R.string.added_to_category
+				} else {
+					R.string.moved_to_category
+				}
+				onActionDone.call(ReversibleAction(msgRes, listOf(targetTitle), handle))
+			} else {
+				onActionDone.call(ReversibleAction(R.string.already_in_category, listOf(targetTitle), null))
+			}
+			withContext(Dispatchers.Main.immediate) {
+				onComplete(handle != null)
+			}
+		}
+	}
+
+	private fun List<FavouriteCategory>.toUi(
+		showAll: Boolean,
+		counts: Map<Long, Int>,
+	): List<FavouriteTabModel> {
+		if (isEmpty()) {
+			return emptyList()
+		}
+		val result = ArrayList<FavouriteTabModel>(if (showAll) size + 1 else size)
+		if (showAll) {
+			result.add(FavouriteTabModel(NO_ID, null, counts[NO_ID] ?: 0))
+		}
+		mapTo(result) { FavouriteTabModel(it.id, it.title, counts[it.id] ?: 0) }
+		return result
+	}
+
 	private fun observeAllFavouritesVisibility() = settings.observeAsFlow(
 		key = AppSettings.KEY_ALL_FAVOURITES_VISIBLE,
 		valueProducer = { isAllFavouritesVisible },
 	)
+
+	companion object {
+		const val ID_TRACKING = -2L
+		const val ID_LOCAL = -3L
+		const val ID_BOOKMARKS = -4L
+	}
+
 }

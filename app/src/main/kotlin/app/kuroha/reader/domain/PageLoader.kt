@@ -49,6 +49,7 @@ import app.kuroha.core.network.imageproxy.ImageProxyInterceptor
 import app.kuroha.core.parser.CachingMangaRepository
 import app.kuroha.core.parser.MangaRepository
 import app.kuroha.core.prefs.AppSettings
+import app.kuroha.core.prefs.TriStateOption
 import app.kuroha.core.ui.image.TrimTransformation
 import app.kuroha.core.util.FileSize
 import app.kuroha.core.util.MimeTypes
@@ -128,7 +129,7 @@ class PageLoader @Inject constructor(
 
 	fun isPrefetchApplicable(): Boolean {
 		return repository is CachingMangaRepository
-			&& settings.isPagesPreloadEnabled
+			&& settings.isPagesPreloadEnabled != app.kuroha.core.prefs.TriStateOption.DISABLED
 			&& !context.isPowerSaveMode()
 			&& !isLowRam()
 	}

@@ -75,6 +75,7 @@ import app.kuroha.settings.about.changelog.ChangelogFragment
 import app.kuroha.settings.compose.ActionSettingsItem
 import app.kuroha.settings.compose.BaseComposeSettingsFragment
 import app.kuroha.settings.compose.KurohaTheme
+import app.kuroha.settings.compose.asHero
 import app.kuroha.settings.compose.SettingsGroup
 import app.kuroha.settings.compose.SettingsScaffold
 import app.kuroha.settings.compose.SwitchSettingsItem
@@ -228,15 +229,6 @@ private fun AboutScreen(
 			SettingsGroup(title = "Links") {
 				item { pos ->
 					ActionSettingsItem(
-						title = stringResource(R.string.website),
-						subtitle = stringResource(R.string.url_website),
-						icon = R.drawable.ic_open_external,
-						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_website, R.string.website) },
-					)
-				}
-				item { pos ->
-					ActionSettingsItem(
 						title = stringResource(R.string.user_manual),
 						subtitle = stringResource(R.string.url_user_manual),
 						icon = R.drawable.ic_book_page,
@@ -255,20 +247,11 @@ private fun AboutScreen(
 				}
 				item { pos ->
 					ActionSettingsItem(
-						title = stringResource(R.string.privacy_policy),
-						subtitle = stringResource(R.string.url_privacy_policy),
-						icon = R.drawable.ic_info_outline,
+						title = stringResource(R.string.discord),
+						subtitle = stringResource(R.string.url_discord_web),
+						icon = R.drawable.ic_discord,
 						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_privacy_policy, R.string.privacy_policy) },
-					)
-				}
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.terms_of_service),
-						subtitle = stringResource(R.string.url_terms),
-						icon = R.drawable.ic_info_outline,
-						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_terms, R.string.terms_of_service) },
+						onClick = { onOpenLink(R.string.url_discord_web, R.string.discord) },
 					)
 				}
 			}
@@ -406,9 +389,8 @@ private fun AboutHero(appVersion: String) {
 			}
 			Text(
 				text = stringResource(R.string.app_name),
-				style = MaterialTheme.typography.headlineLarge,
+				style = MaterialTheme.typography.headlineLarge.asHero(),
 				color = cs.onPrimaryContainer,
-				fontWeight = FontWeight.Bold,
 			)
 			Row(
 				horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -420,7 +402,7 @@ private fun AboutHero(appVersion: String) {
 				)
 				AboutMetaPill(
 					icon = R.drawable.ic_github,
-					text = "xrnix",
+					text = "HuzaifaKhalid1311",
 				)
 			}
 		}

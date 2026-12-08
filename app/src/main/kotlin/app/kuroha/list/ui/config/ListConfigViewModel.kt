@@ -2,24 +2,17 @@ package app.kuroha.list.ui.config
 
 import androidx.lifecycle.SavedStateHandle
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.runBlocking
 import app.kuroha.core.nav.AppRouter
 import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.prefs.ListMode
 import app.kuroha.core.ui.BaseViewModel
 import app.kuroha.core.util.ext.require
-import app.kuroha.core.util.ext.sortedByOrdinal
-import app.kuroha.favourites.domain.FavouritesRepository
-import app.kuroha.favourites.ui.list.FavouritesListFragment.Companion.NO_ID
-import app.kuroha.list.domain.ListSortOrder
-import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import javax.inject.Inject
 
 @HiltViewModel
 class ListConfigViewModel @Inject constructor(
 	savedStateHandle: SavedStateHandle,
 	private val settings: AppSettings,
-	private val favouritesRepository: FavouritesRepository,
 ) : BaseViewModel() {
 
 	val section = savedStateHandle.require<ListConfigSection>(AppRouter.KEY_LIST_SECTION)
@@ -64,11 +57,7 @@ class ListConfigViewModel @Inject constructor(
 		get() = section == ListConfigSection.History || section == ListConfigSection.Updated
 
 	val isGroupingAvailable: Boolean
-		get() = when (section) {
-			ListConfigSection.History -> settings.historySortOrder.isGroupingSupported()
-			ListConfigSection.Updated -> true
-			else -> false
-		}
+		get() = isGroupingSupported
 
 	var isGroupingEnabled: Boolean
 		get() = when (section) {
@@ -82,48 +71,4 @@ class ListConfigViewModel @Inject constructor(
 			else -> Unit
 		}
 
-	fun getSortOrders(): List<ListSortOrder>? = when (section) {
-		is ListConfigSection.Favorites -> ListSortOrder.FAVORITES
-		ListConfigSection.General -> null
-		ListConfigSection.History -> ListSortOrder.HISTORY
-		ListConfigSection.Suggestions -> ListSortOrder.SUGGESTIONS
-		ListConfigSection.Updated -> null
-	}?.sortedByOrdinal()
-
-	fun getSelectedSortOrder(): ListSortOrder? = when (section) {
-		is ListConfigSection.Favorites -> getCategorySortOrder(section.categoryId)
-		ListConfigSection.General -> null
-		ListConfigSection.Updated -> null
-		ListConfigSection.History -> settings.historySortOrder
-		ListConfigSection.Suggestions -> ListSortOrder.RELEVANCE
-	}
-
-	fun setSortOrder(position: Int) {
-		val value = getSortOrders()?.getOrNull(position) ?: return
-		when (section) {
-			is ListConfigSection.Favorites -> launchJob {
-				if (section.categoryId == NO_ID) {
-					settings.allFavoritesSortOrder = value
-				} else {
-					favouritesRepository.setCategoryOrder(section.categoryId, value)
-				}
-			}
-
-			ListConfigSection.General -> Unit
-			ListConfigSection.History -> settings.historySortOrder = value
-
-			ListConfigSection.Suggestions -> Unit
-			ListConfigSection.Updated -> Unit
-		}
-	}
-
-	private fun getCategorySortOrder(id: Long): ListSortOrder = if (id == NO_ID) {
-		settings.allFavoritesSortOrder
-	} else runBlocking {
-		runCatchingCancellable {
-			favouritesRepository.getCategory(id).order
-		}.getOrElse {
-			settings.allFavoritesSortOrder
-		}
-	}
 }

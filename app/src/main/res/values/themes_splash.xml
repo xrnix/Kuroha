@@ -12,9 +12,9 @@
 
 	<style name="Theme.Kotatsu.Splash.Expressive" />
 	<style name="Theme.Kotatsu.Splash.Kuroha">
-		<item name="windowSplashScreenBackground">@color/kuroha_surfaceContainer</item>
-		<item name="splashShapeColor">@color/kuroha_primary</item>
-		<item name="splashLogoColor">@color/kuroha_onPrimary</item>
+		<item name="windowSplashScreenBackground">@color/kotatsu_surfaceContainer</item>
+		<item name="splashShapeColor">@color/kotatsu_primary</item>
+		<item name="splashLogoColor">@color/kotatsu_onPrimary</item>
 	</style>
 	<style name="Theme.Kotatsu.Splash.Kanade">
 		<item name="windowSplashScreenBackground">@color/kanade_surfaceContainer</item>
@@ -211,4 +211,25 @@
 	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
 	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
 
+
+	<style name="Theme.Kotatsu.Splash.Rikka">
+		<item name="windowSplashScreenBackground">@color/rikka_surfaceContainer</item>
+		<item name="splashShapeColor">@color/rikka_primary</item>
+		<item name="splashLogoColor">@color/rikka_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Mamimi">
+		<item name="windowSplashScreenBackground">@color/mamimi_surfaceContainer</item>
+		<item name="splashShapeColor">@color/mamimi_primary</item>
+		<item name="splashLogoColor">@color/mamimi_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Erza">
+		<item name="windowSplashScreenBackground">@color/erza_surfaceContainer</item>
+		<item name="splashShapeColor">@color/erza_primary</item>
+		<item name="splashLogoColor">@color/erza_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Amber">
+		<item name="windowSplashScreenBackground">@color/amber_surfaceContainer</item>
+		<item name="splashShapeColor">@color/amber_primary</item>
+		<item name="splashLogoColor">@color/amber_onPrimary</item>
+	</style>
 </resources>

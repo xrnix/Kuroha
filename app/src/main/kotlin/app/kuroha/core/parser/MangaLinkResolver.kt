@@ -118,7 +118,7 @@ class MangaLinkResolver @Inject constructor(
 	/** The manga at [url] on [source] if it can be had without a request, with what it takes to show it. */
 	suspend fun findKnown(source: MangaSource, url: String, title: String?): Manga? {
 		val seed = getSeedManga(source, url, title)
-		(repositoryFactory.create(source) as? CachingMangaRepository)?.peekDetails(seed)?.let { return it }
+		(repositoryFactory.create(source) as? CachingMangaRepository)?.getDetails(seed)?.let { return it }
 		return dataRepository.findMangaById(seed.id, withChapters = false)?.takeUnless { it.coverUrl.isNullOrEmpty() }
 	}
 

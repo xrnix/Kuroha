@@ -8,7 +8,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.kuroha.core.model.ids
 import app.kuroha.core.model.isLocal
+import app.kuroha.core.model.mergedBranches
+import app.kuroha.core.model.sortedChapters
+import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.parser.MangaRepository
+import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.util.ext.printStackTraceDebug
 import app.kuroha.history.data.HistoryRepository
 import app.kuroha.local.data.LocalMangaRepository
@@ -24,20 +28,26 @@ class DeleteReadChaptersUseCase @Inject constructor(
 	private val localMangaRepository: LocalMangaRepository,
 	private val historyRepository: HistoryRepository,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
+	private val mangaDataRepository: MangaDataRepository,
+	private val settings: AppSettings,
 ) {
 
-	suspend operator fun invoke(manga: Manga): Int {
+	/**
+	 * @param keep how many chapters behind the current one are kept as a safety margin. Only the
+	 * automatic cleanup wants a margin; a user who explicitly asks to delete read chapters expects
+	 * every chapter before the current one to go, so those callers pass 0.
+	 */
+	suspend operator fun invoke(manga: Manga, keep: Int = settings.localChaptersCleanupKeep): Int {
 		val localManga = if (manga.isLocal) {
 			LocalManga(manga)
 		} else {
 			checkNotNull(localMangaRepository.findSavedManga(manga)) { "Cannot find local manga" }
 		}
-		val task = getDeletionTask(localManga) ?: return 0
-		localMangaRepository.deleteChapters(task.manga.manga, task.chaptersIds)
-		return task.chaptersIds.size
+		val task = getDeletionTask(localManga, keep) ?: return 0
+		return if (localMangaRepository.deleteChapters(task.manga.manga, task.chaptersIds)) task.chaptersIds.size else 0
 	}
 
-	suspend operator fun invoke(): Int {
+	suspend operator fun invoke(keep: Int = settings.localChaptersCleanupKeep): Int {
 		val list = localMangaRepository.getList(0, null, null)
 		if (list.isEmpty()) {
 			return 0
@@ -46,7 +56,7 @@ class DeleteReadChaptersUseCase @Inject constructor(
 			for (manga in list) {
 				launch(Dispatchers.Default) {
 					val task = runCatchingCancellable {
-						getDeletionTask(LocalManga(manga))
+						getDeletionTask(LocalManga(manga), keep)
 					}.onFailure {
 						it.printStackTraceDebug()
 					}.getOrNull()
@@ -57,22 +67,37 @@ class DeleteReadChaptersUseCase @Inject constructor(
 			}
 		}.buffer().map {
 			runCatchingCancellable {
-				localMangaRepository.deleteChapters(it.manga.manga, it.chaptersIds)
-				it.chaptersIds.size
+				if (localMangaRepository.deleteChapters(it.manga.manga, it.chaptersIds)) it.chaptersIds.size else 0
 			}.onFailure {
 				it.printStackTraceDebug()
 			}.getOrDefault(0)
 		}.fold(0) { acc, x -> acc + x }
 	}
 
-	private suspend fun getDeletionTask(manga: LocalManga): DeletionTask? {
+	/**
+	 * The reader's pass of the automatic cleanup, run as you move from chapter to chapter. The reader
+	 * already has the chapter list and the downloaded copy, so nothing is fetched from the source.
+	 * Chapters in [exclude] are left alone.
+	 *
+	 * @return ids of the deleted chapters
+	 */
+	suspend fun deleteBehind(
+		localManga: LocalManga,
+		chapters: List<MangaChapter>,
+		currentChapterId: Long,
+		exclude: Set<Long>,
+	): Set<Long> {
+		val downloaded = localManga.manga.chapters?.ids() ?: return emptySet()
+		val ids = chaptersBehind(chapters, currentChapterId, settings.localChaptersCleanupKeep)
+			.mapNotNullTo(HashSet()) { x -> x.id.takeIf { it in downloaded && it !in exclude } }
+		return if (ids.isNotEmpty() && localMangaRepository.deleteChapters(localManga.manga, ids)) ids else emptySet()
+	}
+
+	private suspend fun getDeletionTask(manga: LocalManga, keep: Int): DeletionTask? {
 		val history = historyRepository.getOne(manga.manga) ?: return null
-		val chapters = getAllChapters(manga)
-		if (chapters.isEmpty()) {
-			return null
-		}
-		val branch = (chapters.findById(history.chapterId) ?: return null).branch
-		val filteredChapters = chapters.filter { x -> x.branch == branch }.takeWhile { it.id != history.chapterId }
+		val chapters = getAllChapters(manga).mergedBranches(mangaDataRepository.getScanlatorMerge(manga.manga.id))
+			.sortedChapters(settings.getChaptersSortOrder(manga.manga.id))
+		val filteredChapters = chaptersBehind(chapters, history.chapterId, keep)
 		return if (filteredChapters.isEmpty()) {
 			null
 		} else {
@@ -81,6 +106,16 @@ class DeleteReadChaptersUseCase @Inject constructor(
 				chaptersIds = filteredChapters.ids(),
 			)
 		}
+	}
+
+	private fun chaptersBehind(chapters: List<MangaChapter>, currentChapterId: Long, keep: Int): List<MangaChapter> {
+		val branch = (chapters.findById(currentChapterId) ?: return emptyList()).branch
+		val branchChapters = chapters.filter { x -> x.branch == branch }
+		val currentIndex = branchChapters.indexOfFirst { it.id == currentChapterId }
+		// Keep the current chapter plus `keep` chapters behind it as a safety margin;
+		// everything further back is deleted. keep = 0 deletes everything before the
+		// current chapter.
+		return branchChapters.take((currentIndex - keep).coerceAtLeast(0))
 	}
 
 	private suspend fun getAllChapters(manga: LocalManga): List<MangaChapter> = runCatchingCancellable {

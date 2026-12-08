@@ -2,10 +2,16 @@ package app.kuroha.core.db.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.kuroha.core.db.TABLE_MANGA
 
-@Entity(tableName = TABLE_MANGA)
+@Entity(
+	tableName = TABLE_MANGA,
+	indices = [
+		Index(value = ["source"]),
+	],
+)
 data class MangaEntity(
 	@PrimaryKey(autoGenerate = false)
 	@ColumnInfo(name = "manga_id") val id: Long,
@@ -20,5 +26,9 @@ data class MangaEntity(
 	@ColumnInfo(name = "large_cover_url") val largeCoverUrl: String?,
 	@ColumnInfo(name = "state") val state: String?,
 	@ColumnInfo(name = "author") val authors: String?,
+	@ColumnInfo(name = "description") val description: String?,
 	@ColumnInfo(name = "source") val source: String,
+	@ColumnInfo(name = "source_title") val sourceTitle: String?,
+	// epoch millis of the last successful details fetch from the source, 0 = never/unknown
+	@ColumnInfo(name = "details_updated_at", defaultValue = "0") val detailsUpdatedAt: Long = 0,
 )

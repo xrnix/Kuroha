@@ -15,7 +15,7 @@ data class FavouriteCategory(
 	val order: ListSortOrder,
 	val createdAt: Instant,
 	val isTrackingEnabled: Boolean,
-	val isNewChaptersDownloadEnabled: Boolean = false,
+	val isNewChaptersDownloadEnabled: Boolean,
 	val isVisibleInLibrary: Boolean,
 ) : Parcelable, ListModel {
 

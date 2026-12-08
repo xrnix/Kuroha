@@ -3,52 +3,92 @@ package app.kuroha.favourites.domain
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import app.kuroha.R
 import app.kuroha.core.os.NetworkState
 import app.kuroha.core.prefs.AppSettings
-import app.kuroha.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
+import app.kuroha.core.ui.widgets.ChipsView
 import app.kuroha.list.domain.ListFilterOption
 import app.kuroha.list.domain.MangaListQuickFilter
-import org.koitharu.kotatsu.parsers.model.ContentType
-import app.kuroha.scrobbling.common.domain.model.ScrobblingStatus
+import app.kuroha.list.ui.model.ExtensionFilter
+import app.kuroha.mihon.MihonExtensionManager
+import org.koitharu.kotatsu.parsers.model.MangaSource
 
 class FavoritesListQuickFilter @AssistedInject constructor(
 	@Assisted private val categoryId: Long,
 	private val settings: AppSettings,
 	private val repository: FavouritesRepository,
 	networkState: NetworkState,
+	private val mihonExtensionManager: MihonExtensionManager,
 ) : MangaListQuickFilter(settings) {
 
-	override val isAlwaysShown: Boolean
-		get() = categoryId == ID_TRACKING
-
-	override fun isOptionChecked(
-		option: ListFilterOption,
-		selectedOptions: Set<ListFilterOption>,
-	): Boolean = if (option is ListFilterOption.All) {
-		selectedOptions.isEmpty()
-	} else {
-		super.isOptionChecked(option, selectedOptions)
+	init {
+		setFilterOption(ListFilterOption.Downloaded, !networkState.value)
 	}
 
 	override suspend fun getAvailableFilterOptions(): List<ListFilterOption> = buildList {
-		if (categoryId == ID_TRACKING) {
-			add(ListFilterOption.All)
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.READING))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.PLANNED))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.COMPLETED))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.ON_HOLD))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED))
-			return@buildList
-		}
-		add(ListFilterOption.All)
-		add(ListFilterOption.Macro.UNREAD)
 		add(ListFilterOption.Downloaded)
 		if (settings.isTrackerEnabled) {
 			add(ListFilterOption.Macro.NEW_CHAPTERS)
 		}
-		add(ListFilterOption.Macro.ONGOING)
 		add(ListFilterOption.Macro.COMPLETED)
+	}
+
+	override suspend fun getAdditionalChips(
+		selectedOptions: Set<ListFilterOption>,
+	): List<ChipsView.ChipModel> {
+		// Not awaited: the list would stay empty until every extension had loaded. Until then the chip
+		// shows with nothing to pick yet, so it doesn't pop in late; the list is mapped again once they are.
+		mihonExtensionManager.initialize()
+		val isReady = mihonExtensionManager.isReady.value
+		val sources = repository.findSources(categoryId)
+		val options = if (isReady) {
+			getSourceOptions(sources).also { pruneStaleSourceFilters(selectedOptions, it) }
+		} else {
+			emptyList()
+		}
+		if (options.isEmpty() && (isReady || sources.none { it.name.startsWith("MIHON_") })) {
+			return emptyList()
+		}
+		val selectedSourceNames = selectedOptions
+			.filterIsInstance<ListFilterOption.Source>()
+			.mapTo(HashSet()) { it.mangaSource.name }
+		val selectedSources = options
+			.filterTo(LinkedHashSet<ListFilterOption.Source>()) { it.mangaSource.name in selectedSourceNames }
+		return listOf(
+			ChipsView.ChipModel(
+				icon = R.drawable.ic_filter_funnel,
+				isChecked = selectedSources.isNotEmpty(),
+				isCheckedIconVisible = false,
+				isIconOnly = true,
+				data = ExtensionFilter(
+					options = options,
+					selectedOptions = selectedSources,
+				),
+			),
+		)
+	}
+
+	private fun getSourceOptions(sources: List<MangaSource>): List<ListFilterOption.Source> {
+		val installedSources = mihonExtensionManager.getMihonMangaSources()
+		return sources.mapNotNull { source ->
+			installedSources.firstOrNull { it == source }
+		}.distinctBy {
+			it.name
+		}.map {
+			ListFilterOption.Source(it)
+		}
+	}
+
+	private fun pruneStaleSourceFilters(
+		selectedOptions: Set<ListFilterOption>,
+		availableSourceOptions: List<ListFilterOption.Source>,
+	) {
+		val availableSourceNames = availableSourceOptions.mapTo(HashSet()) { it.mangaSource.name }
+		for (selectedOption in selectedOptions.filterIsInstance<ListFilterOption.Source>()) {
+			if (selectedOption.mangaSource.name !in availableSourceNames) {
+				setFilterOption(selectedOption, isApplied = false)
+			}
+		}
 	}
 
 	@AssistedFactory

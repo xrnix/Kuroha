@@ -55,7 +55,7 @@ class ExternalMangaRepository(
 		contentSource.getDetails(manga)
 	}
 
-	override suspend fun getPagesImpl(chapter: MangaChapter): List<MangaPage> = runInterruptible(Dispatchers.IO) {
+	override suspend fun getPagesImpl(manga: Manga, chapter: MangaChapter): List<MangaPage> = runInterruptible(Dispatchers.IO) {
 		contentSource.getPages(chapter)
 	}
 

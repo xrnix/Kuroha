@@ -1,5 +1,6 @@
 package app.kuroha.explore.domain
 
+import app.kuroha.core.model.forSuggestions
 import app.kuroha.core.model.isNsfw
 import app.kuroha.core.parser.MangaRepository
 import app.kuroha.core.prefs.AppSettings
@@ -27,7 +28,7 @@ class ExploreRepository @Inject constructor(
 		val tags = historyRepository.getPopularTags(tagsLimit).mapNotNull {
 			if (it in tagsBlacklist) null else it.title
 		}
-		val sources = sourcesRepository.getEnabledSources()
+		val sources = sourcesRepository.getEnabledSources().forSuggestions(settings.isSuggestionsExcludeNsfw)
 		check(sources.isNotEmpty()) { "No sources available" }
 		for (i in 0..4) {
 			val list = getList(sources.random(), tags, tagsBlacklist)

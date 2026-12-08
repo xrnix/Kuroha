@@ -1,26 +1,30 @@
 package app.kuroha.tracker.domain
 
+import android.content.Context
 import android.util.Log
-import coil3.request.CachePolicy
+import coil3.ImageLoader
+import dagger.hilt.android.qualifiers.ApplicationContext
+import app.kuroha.BuildConfig
+import app.kuroha.core.model.ScanlatorMerge
 import app.kuroha.core.model.getPreferredBranch
 import app.kuroha.core.model.isLocal
-import app.kuroha.core.parser.CachingMangaRepository
+import app.kuroha.core.model.withMergedBranches
+import app.kuroha.core.parser.FreshMangaDetailsRepository
+import app.kuroha.core.parser.MangaDataRepository
 import app.kuroha.core.parser.MangaRepository
+import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.util.MultiMutex
 import app.kuroha.core.util.ext.printStackTraceDebug
+import app.kuroha.core.util.ext.saveCover
 import app.kuroha.core.util.ext.toInstantOrNull
 import app.kuroha.history.data.HistoryRepository
-import app.kuroha.list.domain.ReadingProgress
 import app.kuroha.local.data.LocalMangaRepository
-import app.kuroha.core.model.MangaHistory
 import org.koitharu.kotatsu.parsers.model.Manga
-import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.util.findById
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import app.kuroha.tracker.domain.model.MangaTracking
 import app.kuroha.tracker.domain.model.MangaUpdates
 import java.time.Instant
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,24 +34,22 @@ class CheckNewChaptersUseCase @Inject constructor(
 	private val historyRepository: HistoryRepository,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
 	private val localMangaRepository: LocalMangaRepository,
+	private val settings: AppSettings,
+	private val mangaDataRepository: MangaDataRepository,
+	private val coil: ImageLoader,
+	@ApplicationContext private val context: Context,
 ) {
 
 	private val mutex = MultiMutex<Long>()
 
 	suspend operator fun invoke(manga: Manga): MangaUpdates = mutex.withLock(manga.id) {
-		repository.updateTracks()
-		val tracking = repository.getTrackOrNull(manga)
-		if (tracking == null) {
-			Log.w(
-				TAG,
-				"[${manga.id}] \"${manga.title}\": no track row after updateTracks - manga is not tracked " +
-					"(not in history/tracked favourite category, or tracking sources disabled)",
-			)
-			return@withLock MangaUpdates.Failure(
-				manga = manga,
-				error = null,
-			)
+		if (!settings.isTrackerEnabled) {
+			return@withLock MangaUpdates.Failure(manga = manga, error = null)
 		}
+		val tracking = repository.ensureTrack(manga) ?: return@withLock MangaUpdates.Failure(
+			manga = manga,
+			error = null,
+		)
 		invokeImpl(tracking)
 	}
 
@@ -57,31 +59,37 @@ class CheckNewChaptersUseCase @Inject constructor(
 
 	suspend operator fun invoke(manga: Manga, currentChapterId: Long) = mutex.withLock(manga.id) {
 		runCatchingCancellable {
-			repository.updateTracks()
-			val details = getFullManga(manga)
-			val track = repository.getTrackOrNull(manga) ?: return@withLock
+			val remoteManga = if (manga.isLocal) {
+				localMangaRepository.getRemoteManga(manga) ?: return@withLock
+			} else {
+				null
+			}
+			var track = repository.ensureTrack(manga) ?: return@withLock
+			val details = getFullManga(manga, remoteManga).withMergedBranches(mangaDataRepository.getScanlatorMerge(manga.id))
 			val branch = checkNotNull(details.chapters?.findById(currentChapterId)).branch
 			val chapters = details.getChapters(branch)
+			if (!track.isEmpty()) {
+				// Chapters that appeared since the last background check would otherwise be
+				// re-baselined below without ever reaching the updates feed
+				val unseen = chapters.takeLastWhile { x -> x.id != track.lastChapterId }
+				if (unseen.isNotEmpty() && unseen.size < chapters.size) {
+					repository.saveUpdates(MangaUpdates.Success(details, branch, unseen, isValid = true))
+					track = repository.getTrackOrNull(manga) ?: return@withLock
+				}
+			}
 			val chapterIndex = chapters.indexOfFirst { x -> x.id == currentChapterId }
+			val lastNewChapterIndex = chapters.size - track.newChapters
 			val lastChapter = chapters.lastOrNull()
-			// Credit chapters that appeared since the previously tracked last chapter.
-			// Without this, opening the reader on an older chapter while a release
-			// dropped in the meantime would advance lastChapterId past the unseen
-			// chapter without ever flagging it as new, hiding it from the Updates tab.
-			val prevLastIndex = chapters.indexOfFirst { it.id == track.lastChapterId }
-			val addedSinceLastTrack = if (prevLastIndex >= 0) chapters.lastIndex - prevLastIndex else 0
-			val effectiveNew = track.newChapters + addedSinceLastTrack
-			val lastNewChapterIndex = chapters.size - effectiveNew
 			val tracking = MangaTracking(
 				manga = details,
 				lastChapterId = lastChapter?.id ?: 0L,
 				lastCheck = Instant.now(),
 				lastChapterDate = lastChapter?.uploadDate?.toInstantOrNull() ?: track.lastChapterDate,
 				newChapters = when {
-					effectiveNew == 0 -> 0
-					chapterIndex < 0 -> effectiveNew
+					track.newChapters == 0 -> 0
+					chapterIndex < 0 -> track.newChapters
 					chapterIndex >= lastNewChapterIndex -> chapters.lastIndex - chapterIndex
-					else -> effectiveNew
+					else -> track.newChapters
 				},
 			)
 			repository.mergeWith(tracking)
@@ -91,20 +99,10 @@ class CheckNewChaptersUseCase @Inject constructor(
 	}
 
 	private suspend fun invokeImpl(track: MangaTracking): MangaUpdates = runCatchingCancellable {
-		val details = getFullManga(track.manga)
-		val history = historyRepository.getOne(track.manga)
-		val historyChapterId = history?.chapterId ?: 0L
-		val branch = getBranch(details, track.lastChapterId, historyChapterId)
-		val updates = compare(track, details, branch, historyChapterId)
-		if (updates.isValid && updates.newChapters.isNotEmpty()) {
-			updates.filterReadAndStaleChapters(
-				chapters = details.getChapters(branch).orEmpty(),
-				history = history,
-				similarHistories = historyRepository.findSimilarByTitle(details, SIMILAR_HISTORY_LIMIT),
-			)
-		} else {
-			updates
-		}
+		val merge = mangaDataRepository.getScanlatorMerge(track.manga.id)
+		val details = getFullManga(track.manga).withMergedBranches(merge)
+		val branch = if (merge == ScanlatorMerge.All) null else getBranch(details, track.lastChapterId)
+		compare(track, details, branch)
 	}.getOrElse { error ->
 		MangaUpdates.Failure(
 			manga = track.manga,
@@ -114,8 +112,10 @@ class CheckNewChaptersUseCase @Inject constructor(
 		repository.saveUpdates(updates)
 	}
 
-	private fun getBranch(manga: Manga, trackChapterId: Long, historyChapterId: Long): String? {
-		manga.chapters?.findById(historyChapterId)?.let {
+	private suspend fun getBranch(manga: Manga, trackChapterId: Long): String? {
+		historyRepository.getOne(manga)?.let {
+			manga.chapters?.findById(it.chapterId)
+		}?.let {
 			return it.branch
 		}
 		manga.chapters?.findById(trackChapterId)?.let {
@@ -125,9 +125,9 @@ class CheckNewChaptersUseCase @Inject constructor(
 		return manga.getPreferredBranch(null)
 	}
 
-	private suspend fun getFullManga(manga: Manga): Manga = when {
+	private suspend fun getFullManga(manga: Manga, resolvedRemote: Manga? = null): Manga = when {
 		manga.isLocal -> fetchDetails(
-			requireNotNull(localMangaRepository.getRemoteManga(manga)) {
+			requireNotNull(resolvedRemote ?: localMangaRepository.getRemoteManga(manga)) {
 				"Local manga is not supported"
 			},
 		)
@@ -138,204 +138,60 @@ class CheckNewChaptersUseCase @Inject constructor(
 
 	private suspend fun fetchDetails(manga: Manga): Manga {
 		val repo = mangaRepositoryFactory.create(manga.source)
-		return if (repo is CachingMangaRepository) {
-			repo.getDetails(manga, CachePolicy.WRITE_ONLY)
+		val fetched = if (repo is FreshMangaDetailsRepository) {
+			repo.getFreshDetails(manga)
 		} else {
 			repo.getDetails(manga)
 		}
+		// A new cover is used only once it is saved, so the library shows it without downloading;
+		// until then the old one stays. Forced: covers cached per manga would otherwise keep the old image.
+		val isCoverReady = manga.coverUrl.isNullOrEmpty() || fetched.coverUrl == manga.coverUrl ||
+			coil.saveCover(context, settings, fetched, refresh = true)
+		val details = if (isCoverReady) {
+			fetched
+		} else {
+			fetched.copy(coverUrl = manga.coverUrl, largeCoverUrl = manga.largeCoverUrl)
+		}
+		// Persist so opening the manga later shows cached details instead of a cold load
+		mangaDataRepository.storeManga(details, replaceExisting = true, stripAppliedOverride = false, detailsFetched = true)
+		return details
 	}
 
-	/**
-	 * The main functionality of tracker: check new chapters in [manga] comparing to the [track].
-	 *
-	 * Comparison anchors, tried in order:
-	 *  1. [MangaTracking.lastChapterId] — the tracker's own baseline.
-	 *  2. [MangaTracking.lastChapterDate] — upload date of the last known chapter; robust to id
-	 *     churn (some sources rotate chapter URLs, which changes the derived ids on every fetch).
-	 *     This is the proper baseline, advanced by the caller on every successful check, so it does
-	 *     not re-flag the same chapters on subsequent runs.
-	 *  3. [historyChapterId] — the user's reading position; a last resort when the track has no
-	 *     usable id or date (e.g. a stale backup). May surface a large batch once; the caller then
-	 *     records a fresh date baseline so it does not repeat.
-	 *
-	 * If none of the anchors are usable we re-baseline silently (no notification).
-	 */
 	private fun compare(
 		track: MangaTracking,
 		manga: Manga,
 		branch: String?,
-		historyChapterId: Long,
-	): MangaUpdates.Success {
-		if (track.isEmpty()) {
-			// First check (fresh install, restored backup or new manga): there is no tracker
-			// baseline, but the user's reading position is one. Anchoring on it surfaces the
-			// chapters released since the user last read, instead of silently swallowing them
-			// into the new baseline; filterReadAndStaleChapters then drops read/old ones.
-			val chapters = manga.getChapters(branch)
-			if (historyChapterId != 0L && !chapters.isNullOrEmpty()) {
-				compareAgainst(manga, branch, chapters, historyChapterId)?.let {
-					Log.i(
-						TAG,
-						"[${manga.id}] \"${manga.title}\": no baseline yet, anchored on history " +
-							"chapter $historyChapterId: new=${it.newChapters.size}",
-					)
-					return it
-				}
-			}
-			Log.i(
-				TAG,
-				"[${manga.id}] \"${manga.title}\": no baseline yet, re-baselining without reporting updates " +
-					"(chapters=${chapters?.size ?: 0} in branch \"$branch\", historyChapterId=$historyChapterId)",
-			)
-			return MangaUpdates.Success(manga, branch, emptyList(), isValid = false)
-		}
+	): MangaUpdates {
 		val chapters = requireNotNull(manga.getChapters(branch))
-		compareAgainst(manga, branch, chapters, track.lastChapterId)?.let {
-			Log.d(TAG, "[${manga.id}] \"${manga.title}\": compared by lastChapterId anchor, new=${it.newChapters.size}")
-			return it
+		if (track.isEmpty()) {
+			// First check of a newly tracked manga: baseline silently. Flagging pre-existing
+			// chapters here spammed notifications/downloads for manga the user just added
+			return MangaUpdates.Success(manga, branch, newChapters = emptyList(), isValid = true)
 		}
-		Log.i(
-			TAG,
-			"[${manga.id}] \"${manga.title}\": lastChapterId=${track.lastChapterId} not found among " +
-				"${chapters.size} chapter(s) of branch \"$branch\", falling back to date baseline",
-		)
-		// lastChapterId is stale (not in the fresh list) -> prefer the date baseline.
-		compareByDate(manga, branch, chapters, track.lastChapterDate?.toEpochMilli() ?: 0L)?.let {
-			Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by date ${track.lastChapterDate}, new=${it.newChapters.size}")
-			return it
+		if (chapters.isEmpty()) {
+			// A "successful" but empty response (site glitch, layout change) must not wipe the track
+			return MangaUpdates.Failure(manga, IllegalStateException("Source returned an empty chapter list"))
 		}
-		// No usable id or date -> last resort: the user's reading position.
-		if (historyChapterId != 0L && historyChapterId != track.lastChapterId) {
-			compareAgainst(manga, branch, chapters, historyChapterId)?.let {
-				Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by history chapter $historyChapterId, new=${it.newChapters.size}")
-				return it
+		if (BuildConfig.DEBUG && chapters.findById(track.lastChapterId) == null) {
+			Log.e("Tracker", "Chapter ${track.lastChapterId} not found")
+		}
+		val newChapters = chapters.takeLastWhile { x -> x.id != track.lastChapterId }
+		return when {
+			newChapters.isEmpty() -> {
+				MangaUpdates.Success(manga, branch, newChapters = emptyList(), isValid = true)
+			}
+
+			newChapters.size == chapters.size -> {
+				// The last known chapter is not in this branch: scanlator switch or the
+				// site/extension re-keyed chapter ids. Never flag anything here — upload dates
+				// and id diffs are both unreliable (fake dates flagged a whole second scanlator
+				// as new). isValid=false re-baselines to the current list, keeping the counter
+				MangaUpdates.Success(manga, branch, newChapters = emptyList(), isValid = false)
+			}
+
+			else -> {
+				MangaUpdates.Success(manga, branch, newChapters, isValid = true)
 			}
 		}
-		// Nothing usable; can't tell what's new. Re-baseline silently.
-		Log.w(
-			TAG,
-			"[${manga.id}] \"${manga.title}\": no usable anchor " +
-				"(lastChapterId=${track.lastChapterId}, lastChapterDate=${track.lastChapterDate}, " +
-				"historyChapterId=$historyChapterId, chapters=${chapters.size}), re-baselining without reporting updates",
-		)
-		return MangaUpdates.Success(manga, branch, emptyList(), isValid = false)
-	}
-
-	/**
-	 * Returns a result if [anchorChapterId] is a usable anchor in [chapters] (either it is the last
-	 * chapter, or there are some chapters after it), or `null` if the anchor is absent from the list.
-	 */
-	private fun compareAgainst(
-		manga: Manga,
-		branch: String?,
-		chapters: List<MangaChapter>,
-		anchorChapterId: Long,
-	): MangaUpdates.Success? {
-		val newChapters = chapters.takeLastWhile { x -> x.id != anchorChapterId }
-		return when {
-			newChapters.isEmpty() -> MangaUpdates.Success(
-				manga = manga,
-				branch = branch,
-				newChapters = emptyList(),
-				isValid = chapters.lastOrNull()?.id == anchorChapterId,
-			)
-
-			newChapters.size == chapters.size -> null // anchor not found in the list
-
-			else -> MangaUpdates.Success(manga, branch, newChapters, isValid = true)
-		}
-	}
-
-	/**
-	 * Date-based fallback: chapters uploaded strictly after [lastChapterDateMillis] are considered
-	 * new. Returns `null` when the date is unusable (zero, or older than every chapter — which would
-	 * flag the whole list and is more likely a data glitch than a real update).
-	 */
-	private fun compareByDate(
-		manga: Manga,
-		branch: String?,
-		chapters: List<MangaChapter>,
-		lastChapterDateMillis: Long,
-	): MangaUpdates.Success? {
-		if (lastChapterDateMillis <= 0L) return null
-		val newChapters = chapters.filter { it.uploadDate > lastChapterDateMillis }
-		return when {
-			newChapters.isEmpty() -> MangaUpdates.Success(manga, branch, emptyList(), isValid = true)
-			newChapters.size == chapters.size -> null
-			else -> MangaUpdates.Success(manga, branch, newChapters, isValid = true)
-		}
-	}
-
-	private fun MangaUpdates.Success.filterReadAndStaleChapters(
-		chapters: List<MangaChapter>,
-		history: MangaHistory?,
-		similarHistories: List<MangaHistory>,
-	): MangaUpdates.Success {
-		if (!isValid || newChapters.isEmpty()) {
-			return this
-		}
-		val readChapters = maxOf(
-			history.getReadChaptersCount(chapters),
-			similarHistories.maxOfOrNull { it.estimatedReadChaptersCount() } ?: 0,
-		)
-		val minChapterDate = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MAX_STALE_CHAPTER_DAYS)
-		val filtered = newChapters.filter { chapter ->
-			chapter.isAfterReadPosition(chapters, readChapters) && chapter.isRecentEnough(minChapterDate)
-		}
-		return if (filtered.size == newChapters.size) {
-			this
-		} else {
-			val dropped = newChapters - filtered.toSet()
-			Log.i(
-				TAG,
-				"[${manga.id}] \"${manga.title}\": dropped ${dropped.size} of ${newChapters.size} new chapter(s) " +
-					"as read/stale (readChapters=$readChapters, historyChapterId=${history?.chapterId}, " +
-					"similarHistories=${similarHistories.size}): " +
-					dropped.joinToString(limit = DROPPED_CHAPTERS_LOG_LIMIT) { x -> x.name },
-			)
-			copy(newChapters = filtered)
-		}
-	}
-
-	private fun MangaChapter.isAfterReadPosition(chapters: List<MangaChapter>, readChapters: Int): Boolean {
-		if (readChapters <= 0) {
-			return true
-		}
-		val index = chapters.indexOfFirst { it.id == id }
-		return index < 0 || index >= readChapters
-	}
-
-	private fun MangaChapter.isRecentEnough(minChapterDate: Long): Boolean {
-		return uploadDate == 0L || uploadDate >= minChapterDate
-	}
-
-	private fun MangaHistory?.getReadChaptersCount(chapters: List<MangaChapter>): Int {
-		if (this == null) {
-			return 0
-		}
-		val index = chapters.indexOfFirst { it.id == chapterId }
-		return when {
-			index >= 0 -> index + 1
-			else -> estimatedReadChaptersCount().coerceAtMost(chapters.size)
-		}
-	}
-
-	private fun MangaHistory.estimatedReadChaptersCount(): Int {
-		if (chaptersCount <= 0 || !ReadingProgress.isValid(percent)) {
-			return 0
-		}
-		return if (ReadingProgress.isCompleted(percent)) {
-			chaptersCount
-		} else {
-			(percent * chaptersCount).toInt().coerceIn(0, chaptersCount)
-		}
-	}
-
-	private companion object {
-
-		const val TAG = "Tracker"
-		const val SIMILAR_HISTORY_LIMIT = 8
-		const val MAX_STALE_CHAPTER_DAYS = 90L
-		const val DROPPED_CHAPTERS_LOG_LIMIT = 10
 	}
 }

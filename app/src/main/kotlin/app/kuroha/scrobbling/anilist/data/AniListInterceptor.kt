@@ -2,6 +2,7 @@ package app.kuroha.scrobbling.anilist.data
 
 import okhttp3.Interceptor
 import okhttp3.Response
+import okhttp3.internal.closeQuietly
 import app.kuroha.core.network.CommonHeaders
 import app.kuroha.scrobbling.common.data.ScrobblerStorage
 import app.kuroha.scrobbling.common.domain.ScrobblerAuthRequiredException
@@ -25,6 +26,7 @@ class AniListInterceptor(private val storage: ScrobblerStorage) : Interceptor {
 		}
 		val response = chain.proceed(request.build())
 		if (!isAuthRequest && response.code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+			response.closeQuietly()
 			throw ScrobblerAuthRequiredException(ScrobblerService.ANILIST)
 		}
 		return response

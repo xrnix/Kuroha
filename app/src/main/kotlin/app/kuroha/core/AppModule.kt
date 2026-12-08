@@ -43,6 +43,7 @@ import app.kuroha.core.image.JxlImageDecoder
 import app.kuroha.core.image.MangaSourceHeaderInterceptor
 import app.kuroha.core.network.MangaHttpClient
 import app.kuroha.core.network.imageproxy.ImageProxyInterceptor
+import app.kuroha.core.network.webview.WebViewExecutor
 import app.kuroha.core.os.AppShortcutManager
 import app.kuroha.core.os.NetworkState
 import app.kuroha.core.parser.MangaLoaderContextImpl
@@ -115,6 +116,7 @@ interface AppModule {
 			networkStateProvider: Provider<NetworkState>,
 			captchaHandler: CaptchaHandler,
 			mihonExtensionManagerProvider: Provider<MihonExtensionManager>,
+			webViewExecutorProvider: Provider<WebViewExecutor>,
 		): ImageLoader {
 			val diskCacheFactory = {
 				val rootDir = context.externalCacheDir ?: context.cacheDir
@@ -161,7 +163,7 @@ interface AppModule {
 					add(pageFetcherFactory)
 					add(imageProxyInterceptor)
 					add(coverRestoreInterceptor)
-					add(MangaSourceHeaderInterceptor())
+					add(MangaSourceHeaderInterceptor(webViewExecutorProvider))
 				}.build()
 		}
 

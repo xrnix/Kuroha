@@ -1,6 +1,7 @@
 package app.kuroha.core.parser
 
 import app.kuroha.core.exceptions.UnsupportedSourceException
+import org.koitharu.kotatsu.parsers.InternalParsersApi
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
@@ -11,6 +12,7 @@ import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import java.util.EnumSet
 
+@OptIn(InternalParsersApi::class)
 open class EmptyMangaRepository(override val source: MangaSource) : MangaRepository {
 
 	override val sortOrders: Set<SortOrder>
@@ -27,7 +29,7 @@ open class EmptyMangaRepository(override val source: MangaSource) : MangaReposit
 
 	override suspend fun getDetails(manga: Manga): Manga = stub(manga)
 
-	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> = stub(null)
+	override suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> = stub(null)
 
 	override suspend fun getPageUrl(page: MangaPage): String = stub(null)
 
@@ -36,6 +38,6 @@ open class EmptyMangaRepository(override val source: MangaSource) : MangaReposit
 	override suspend fun getRelated(seed: Manga): List<Manga> = stub(seed)
 
 	private fun stub(manga: Manga?): Nothing {
-		throw UnsupportedSourceException("This manga source is not supported", manga)
+		throw UnsupportedSourceException("Install the extension mentioned above to read", manga)
 	}
 }

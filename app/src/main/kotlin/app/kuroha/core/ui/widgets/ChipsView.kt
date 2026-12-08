@@ -1,15 +1,19 @@
 package app.kuroha.core.ui.widgets
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
 import androidx.core.view.children
@@ -78,10 +82,6 @@ class ChipsView @JvmOverloads constructor(
 		chipStyle = ta.getResourceId(R.styleable.ChipsView_chipStyle, R.style.Widget_Kotatsu_Chip)
 		iconsVisible = ta.getBoolean(R.styleable.ChipsView_chipIconVisible, true)
 		ta.recycle()
-		// Chips get made-up ids, and so do other views on screen. Those start again from one when the app is
-		// brought back after being killed, so a chip could then be handed what a list had saved under the same
-		// number, and crashed on it. There is nothing of a chip to keep: all of them are built from the model.
-		isSaveFromParentEnabled = false
 
 		if (isInEditMode) {
 			setChips(
@@ -138,6 +138,8 @@ class ChipsView @JvmOverloads constructor(
 		val isLoading: Boolean = false,
 		val isDropdown: Boolean = false,
 		val isCloseable: Boolean = false,
+		val isCheckedIconVisible: Boolean = true,
+		val isIconOnly: Boolean = false,
 		val data: Any? = null,
 	)
 
@@ -146,12 +148,49 @@ class ChipsView @JvmOverloads constructor(
 		private var model: ChipModel? = null
 		private var imageRequest: Disposable? = null
 
-		private val defaultStrokeColor = chipStrokeColor
-		private val defaultTextColor = textColors
+		private val defaultStrokeColor: ColorStateList?
+		private val defaultTextColor: ColorStateList?
+		private var defaultChipStartPadding = 0f
+		private var defaultChipEndPadding = 0f
+		private var defaultIconStartPadding = 0f
+		private var defaultIconEndPadding = 0f
+		private var defaultTextStartPadding = 0f
+		private var defaultTextEndPadding = 0f
+		private var defaultChipMinHeight = 0f
+		private var defaultChipIconSize = 0f
+		private var defaultMinimumWidth = 0
+		private var defaultMinimumHeight = 0
+		private var defaultMinWidth = 0
+		private var defaultGravity = Gravity.CENTER_VERTICAL
 
 		init {
 			val drawable = ChipDrawable.createFromAttributes(context, null, 0, chipStyle)
 			setChipDrawable(drawable)
+			defaultStrokeColor = chipStrokeColor
+			// ChipDrawable ignores android:textColor on the style (it only reads android:textAppearance),
+			// so resolve android:textColor from chipStyle directly to pick up filter text selectors.
+			val textColorAttrs = context.obtainStyledAttributes(chipStyle, intArrayOf(android.R.attr.textColor))
+			val styledTextColor = try {
+				textColorAttrs.getColorStateList(0)
+			} finally {
+				textColorAttrs.recycle()
+			} ?: drawable.textAppearance?.textColor ?: textColors
+			defaultTextColor = styledTextColor
+			if (styledTextColor != null) {
+				setTextColor(styledTextColor)
+			}
+			defaultChipStartPadding = chipStartPadding
+			defaultChipEndPadding = chipEndPadding
+			defaultIconStartPadding = iconStartPadding
+			defaultIconEndPadding = iconEndPadding
+			defaultTextStartPadding = textStartPadding
+			defaultTextEndPadding = textEndPadding
+			defaultChipMinHeight = chipMinHeight
+			defaultChipIconSize = chipIconSize
+			defaultMinimumWidth = minimumWidth
+			defaultMinimumHeight = minimumHeight
+			defaultMinWidth = minWidth
+			defaultGravity = gravity
 			isChipIconVisible = false
 			setOnCloseIconClickListener(chipOnCloseListener)
 			setEnsureMinTouchTargetSize(false)
@@ -177,10 +216,14 @@ class ChipsView @JvmOverloads constructor(
 					append(' ')
 					inSpans(
 						ForegroundColorSpan(
-							context.getThemeColor(
-								android.R.attr.textColorSecondary,
-								Color.LTGRAY,
-							),
+							if (model.isChecked) {
+								ColorUtils.setAlphaComponent(
+									context.getThemeColor(materialR.attr.colorOnSecondaryContainer, Color.LTGRAY),
+									184,
+								)
+							} else {
+								context.getThemeColor(materialR.attr.colorOnSurfaceVariant, Color.LTGRAY)
+							},
 						),
 						RelativeSizeSpan(0.74f),
 					) {
@@ -192,6 +235,7 @@ class ChipsView @JvmOverloads constructor(
 			} else {
 				setText(model.titleResId)
 			}
+			applyIconOnlyStyle(model.isIconOnly)
 			isClickable = onChipClickListener != null
 			if (model.isChecked) {
 				isCheckable = true
@@ -202,14 +246,14 @@ class ChipsView @JvmOverloads constructor(
 			}
 			if (model.tint == 0) {
 				chipStrokeColor = defaultStrokeColor
-				setTextColor(defaultTextColor)
+				defaultTextColor?.let(::setTextColor)
 			} else {
 				val tint = ContextCompat.getColorStateList(context, model.tint)
 				chipStrokeColor = tint
 				setTextColor(tint)
 			}
 			bindIcon(model)
-			isCheckedIconVisible = model.isChecked
+			isCheckedIconVisible = model.isChecked && !model.isDropdown && model.isCheckedIconVisible
 			isCloseIconVisible = if (model.isCloseable || model.isDropdown) {
 				setCloseIconResource(
 					if (model.isDropdown) R.drawable.ic_expand_more else materialR.drawable.ic_m3_chip_close,
@@ -221,11 +265,59 @@ class ChipsView @JvmOverloads constructor(
 			tag = model.data
 		}
 
+		private fun applyIconOnlyStyle(isIconOnly: Boolean) {
+			if (isIconOnly) {
+				text = null
+				val chipSize = defaultChipMinHeight
+				val iconSize = resources.getDimension(materialR.dimen.m3_chip_icon_size)
+				val horizontalPadding = (chipSize - iconSize) / 2f
+				// fixed square width: minWidth alone lets a recycled chip keep a wider intrinsic
+				// width from its previous text state, rendering wide with the icon pinned left
+				layoutParams?.let { lp ->
+					if (lp.width != chipSize.toInt()) {
+						lp.width = chipSize.toInt()
+						layoutParams = lp
+					}
+				}
+				minimumWidth = chipSize.toInt()
+				minWidth = chipSize.toInt()
+				minimumHeight = chipSize.toInt()
+				gravity = Gravity.CENTER
+				chipMinHeight = chipSize
+				chipIconSize = iconSize
+				chipStartPadding = horizontalPadding
+				chipEndPadding = horizontalPadding
+				iconStartPadding = 0f
+				iconEndPadding = 0f
+				textStartPadding = 0f
+				textEndPadding = 0f
+			} else {
+				layoutParams?.let { lp ->
+					if (lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+						lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+						layoutParams = lp
+					}
+				}
+				minimumWidth = defaultMinimumWidth
+				minWidth = defaultMinWidth
+				minimumHeight = defaultMinimumHeight
+				gravity = defaultGravity
+				chipMinHeight = defaultChipMinHeight
+				chipIconSize = defaultChipIconSize
+				chipStartPadding = defaultChipStartPadding
+				chipEndPadding = defaultChipEndPadding
+				iconStartPadding = defaultIconStartPadding
+				iconEndPadding = defaultIconEndPadding
+				textStartPadding = defaultTextStartPadding
+				textEndPadding = defaultTextEndPadding
+			}
+		}
+
 		override fun toggle() = Unit
 
 		private fun bindIcon(model: ChipModel) {
 			when {
-				model.isChecked -> disposeIcon()
+				model.isChecked && !model.isDropdown && model.isCheckedIconVisible -> disposeIcon()
 
 				model.isLoading -> {
 					imageRequest?.dispose()
@@ -235,6 +327,13 @@ class ChipsView @JvmOverloads constructor(
 				}
 
 				!iconsVisible -> disposeIcon()
+
+				model.isIconOnly && model.icon != 0 -> {
+					imageRequest?.dispose()
+					imageRequest = null
+					setChipIconResource(model.icon)
+					isChipIconVisible = true
+				}
 
 				model.iconData != null -> {
 					val placeholder = model.icon.ifZero { materialR.drawable.navigation_empty_icon }

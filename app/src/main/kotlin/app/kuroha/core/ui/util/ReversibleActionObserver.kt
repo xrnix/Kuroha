@@ -4,8 +4,6 @@ import android.view.View
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.flow.FlowCollector
 import app.kuroha.R
-import app.kuroha.core.util.ext.findActivity
-import app.kuroha.main.ui.owners.BottomSheetOwner
 
 class ReversibleActionObserver(
 	private val snackbarHost: View,
@@ -14,10 +12,13 @@ class ReversibleActionObserver(
 	override suspend fun emit(value: ReversibleAction) {
 		val handle = value.handle
 		val length = if (handle == null) Snackbar.LENGTH_SHORT else Snackbar.LENGTH_LONG
-		val snackbar = Snackbar.make(snackbarHost, value.stringResId, length)
-		when (val activity = snackbarHost.context.findActivity()) {
-			is BottomSheetOwner -> snackbar.anchorView = activity.bottomSheet
+		val text = if (value.formatArgs.isEmpty()) {
+			snackbarHost.context.getString(value.stringResId)
+		} else {
+			snackbarHost.context.getString(value.stringResId, *value.formatArgs.toTypedArray())
 		}
+		val snackbar = Snackbar.make(snackbarHost, text, length)
+		snackbar.anchorAboveNav()
 		if (handle != null) {
 			snackbar.setAction(R.string.undo) { handle.reverseAsync() }
 		}

@@ -207,7 +207,7 @@ class StatsRepository @Inject constructor(
 		} else {
 			System.currentTimeMillis() - TimeUnit.DAYS.toMillis(period.days.toLong())
 		}
-		val stats = db.getStatsDao().getDurationStats(fromDate, null, categories)
+		val stats = db.getStatsDao().getDurationStats(fromDate, categories)
 		val result = ArrayList<StatsRecord>(stats.size)
 		var other = StatsRecord(null, 0)
 		val total = stats.values.sum()

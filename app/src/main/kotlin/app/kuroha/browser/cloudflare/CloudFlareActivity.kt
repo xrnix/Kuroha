@@ -482,6 +482,8 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 	}
 
 	companion object {
+		const val EXTRA_HIDDEN = "hidden"
+		const val EXTRA_ORIGINAL_URL = "original_url"
 
 		const val TAG = "CloudFlareActivity"
 		const val EXTRA_AUTO_RESOLVE = "auto_resolve"

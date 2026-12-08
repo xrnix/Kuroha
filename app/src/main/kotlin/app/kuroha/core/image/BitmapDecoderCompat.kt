@@ -59,6 +59,16 @@ object BitmapDecoderCompat {
 	private const val MAX_PLATFORM_AVIF_SIZE = 4096
 
 	@Blocking
+	fun decodeBounds(stream: InputStream): android.util.Size? {
+		val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+		BitmapFactory.decodeStream(stream, null, options)
+		return if (options.outWidth > 0 && options.outHeight > 0) {
+			android.util.Size(options.outWidth, options.outHeight)
+		} else {
+			null
+		}
+	}
+
 	fun decode(file: File): Bitmap {
 		// By content, not name: sites serve JPEG XL and AVIF under .jpg URLs, labelled as JPEG
 		if (isJxl(file)) {

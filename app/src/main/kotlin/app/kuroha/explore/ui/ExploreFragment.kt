@@ -1,587 +1,444 @@
 package app.kuroha.explore.ui
 
-import android.content.DialogInterface
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
-import androidx.annotation.DrawableRes
-import androidx.collection.MutableLongSet
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.appcompat.view.ActionMode
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.fragment.app.Fragment
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.viewModels
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewbinding.ViewBinding
+import coil3.ImageLoader
+import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import app.kuroha.R
+import app.kuroha.core.exceptions.resolve.SnackbarErrorObserver
 import app.kuroha.core.model.LocalMangaSource
-import app.kuroha.core.model.getSummary
 import app.kuroha.core.model.getTitle
+import app.kuroha.core.model.homeUrl
 import app.kuroha.core.nav.router
-import app.kuroha.core.parser.external.ExternalMangaSource
-import app.kuroha.core.parser.favicon.faviconUri
-import app.kuroha.core.ui.dialog.BigButtonsAlertDialog
+import app.kuroha.core.ui.BaseFragment
+import app.kuroha.core.ui.compose.MovingContainerComposeHost
+import app.kuroha.core.ui.dialog.DialogAction
+import app.kuroha.core.ui.dialog.showActionChoiceDialog
+import app.kuroha.core.ui.dialog.showComposeDialog
+import app.kuroha.core.ui.dialog.showMultiChoiceDialog
+import app.kuroha.core.ui.list.ListSelectionController
+import app.kuroha.core.ui.list.decor.AbstractSelectionItemDecoration
+import app.kuroha.core.ui.menu.MenuPopup
+import app.kuroha.core.ui.util.ReversibleActionObserver
+import app.kuroha.core.ui.util.anchorAboveNav
+import app.kuroha.core.util.ext.HapticEffect
 import app.kuroha.core.util.ext.addMenuProvider
-import app.kuroha.core.util.ext.getDisplayMessage
-import app.kuroha.core.util.ext.mangaSourceExtra
+import app.kuroha.core.util.ext.consumeAll
+import app.kuroha.core.util.ext.findAppCompatDelegate
+import app.kuroha.core.util.ext.hapticFeedback
+import app.kuroha.core.util.ext.observe
 import app.kuroha.core.util.ext.observeEvent
-import app.kuroha.explore.ui.model.ExploreButtons
+import app.kuroha.core.util.ext.systemBarsInsets
+import app.kuroha.core.util.ext.toSet
 import app.kuroha.explore.ui.model.MangaSourceItem
-import app.kuroha.explore.ui.model.RecommendationsItem
-import app.kuroha.explore.ui.preset.SourcePresetListActivity
-import app.kuroha.list.ui.model.EmptyHint
-import app.kuroha.list.ui.model.ListHeader
-import app.kuroha.list.ui.model.LoadingState
-import app.kuroha.settings.compose.KurohaTheme
+import app.kuroha.list.ui.model.TipModel
+import app.kuroha.main.ui.BottomBlurFactorProvider
+import app.kuroha.main.ui.blurFactorForContentBottom
+import app.kuroha.main.ui.owners.AppBarOwner
 import org.koitharu.kotatsu.parsers.model.Manga
-import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import app.kuroha.settings.compose.ChoiceDialogCard
+import app.kuroha.settings.compose.KurohaTheme
+import javax.inject.Inject
+
+class ExploreHostBinding(
+	val host: MovingContainerComposeHost,
+) : ViewBinding {
+	override fun getRoot(): View = host
+}
 
 @AndroidEntryPoint
-class ExploreFragment : Fragment() {
+class ExploreFragment :
+	BaseFragment<ExploreHostBinding>(),
+	ExploreActions,
+	ListSelectionController.Callback,
+	BottomBlurFactorProvider {
+
+	@Inject
+	lateinit var imageLoader: ImageLoader
 
 	private val viewModel by viewModels<ExploreViewModel>()
+	private var selectionController: ListSelectionController? = null
+	private var scrollState: ScrollState? = null
+	private var composeScope: CoroutineScope? = null
+	private var contentHeightPx: Int = 0
 
-	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-		super.onViewCreated(view, savedInstanceState)
-		addMenuProvider(ExploreMenuProvider(requireContext(), router))
-		viewModel.onError.observeEvent(viewLifecycleOwner) { e ->
-			Toast.makeText(requireContext(), e.getDisplayMessage(resources), Toast.LENGTH_SHORT).show()
-		}
-		viewModel.onOpenManga.observeEvent(viewLifecycleOwner) { manga ->
-			router.openDetails(manga)
-		}
-		viewModel.onShowSuggestionsTip.observeEvent(viewLifecycleOwner) {
-			showSuggestionsTip()
-		}
+	private val selectedIds = mutableStateOf(emptySet<Long>())
+	private val leftInsetPx = mutableIntStateOf(0)
+	private val rightInsetPx = mutableIntStateOf(0)
+	private val bottomInsetPx = mutableIntStateOf(0)
+
+	override fun onCreateViewBinding(inflater: LayoutInflater, container: ViewGroup?): ExploreHostBinding {
+		return ExploreHostBinding(MovingContainerComposeHost(inflater.context))
 	}
 
-	override fun onCreateView(
-		inflater: LayoutInflater,
-		container: ViewGroup?,
-		savedInstanceState: Bundle?,
-	): View {
-		return ComposeView(requireContext()).apply {
-			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-			setContent {
-				KurohaTheme {
-					ExploreScreen(
-						viewModel = viewModel,
-						onOpenLocal = { router.openList(LocalMangaSource, null, null) },
-						onOpenDownloads = { router.openDownloads() },
-						onOpenPresets = { startActivity(Intent(requireContext(), SourcePresetListActivity::class.java)) },
-						onOpenSuggestions = { router.openSuggestions() },
-						onOpenManageSources = { router.openManageSources() },
-						onOpenCatalog = { router.openSourcesCatalog() },
-						onOpenSource = { router.openList(it.source, null, null) },
-						onOpenManga = { router.openDetails(it) },
-						onOpenSourceSettings = { router.openSourceSettings(it) },
-						onUninstallExternal = ::uninstallExternalSource,
-					)
+	override fun getBottomBlurFactor(screenBottomInContainer: Float, barOverlap: Float): Float {
+		val state = scrollState ?: return 0f
+		val height = contentHeightPx
+		if (height <= 0) return 0f
+		return blurFactorForContentBottom(
+			contentBottomInContainer = (height - state.value).toFloat(),
+			screenBottomInContainer = screenBottomInContainer,
+			barOverlap = barOverlap,
+		)
+	}
+
+	override fun onViewBindingCreated(binding: ExploreHostBinding, savedInstanceState: Bundle?) {
+		super.onViewBindingCreated(binding, savedInstanceState)
+		selectionController = ListSelectionController(
+			appCompatDelegate = checkNotNull(findAppCompatDelegate()),
+			// Only holds the checked ids: the Compose items draw their own selected look
+			decoration = object : AbstractSelectionItemDecoration() {
+				override fun getItemId(parent: RecyclerView, child: View) = RecyclerView.NO_ID
+			},
+			registryOwner = this,
+			callback = this,
+		)
+		binding.host.composeView.setContent {
+			val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+			val sources by viewModel.sources.collectAsStateWithLifecycle()
+			val layout by viewModel.layout.collectAsStateWithLifecycle()
+			val gridColumns by viewModel.gridColumns.collectAsStateWithLifecycle()
+			val isNovelFirst by viewModel.novelTabFirst.collectAsStateWithLifecycle()
+			val isSingleKind by viewModel.singleKind.collectAsStateWithLifecycle()
+			val hasUpdates by viewModel.hasExtensionUpdates.collectAsStateWithLifecycle()
+			val state = rememberScrollState().also { scrollState = it }
+			val scope = rememberCoroutineScope().also { composeScope = it }
+			DisposableEffect(scope) {
+				onDispose {
+					if (composeScope === scope) composeScope = null
 				}
 			}
-		}
-	}
 
-	private fun showSuggestionsTip() {
-		val listener = DialogInterface.OnClickListener { _, which ->
-			viewModel.respondSuggestionTip(which == DialogInterface.BUTTON_POSITIVE)
-		}
-		BigButtonsAlertDialog.Builder(requireContext())
-			.setIcon(R.drawable.ic_suggestion)
-			.setTitle(R.string.suggestions_enable_prompt)
-			.setPositiveButton(R.string.enable, listener)
-			.setNegativeButton(R.string.no_thanks, listener)
-			.create()
-			.show()
-	}
+			val density = LocalDensity.current
+			val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+			val leftDp = with(density) { leftInsetPx.intValue.toDp() }
+			val rightDp = with(density) { rightInsetPx.intValue.toDp() }
+			val bottomDp = with(density) { bottomInsetPx.intValue.toDp() }
 
-	private fun uninstallExternalSource(source: ExternalMangaSource) {
-		val uri = Uri.fromParts("package", source.packageName, null)
-		val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			Intent.ACTION_DELETE
-		} else {
-			@Suppress("DEPRECATION")
-			Intent.ACTION_UNINSTALL_PACKAGE
-		}
-		context?.startActivity(Intent(action, uri))
-	}
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ExploreScreen(
-	viewModel: ExploreViewModel,
-	onOpenLocal: () -> Unit,
-	onOpenDownloads: () -> Unit,
-	onOpenPresets: () -> Unit,
-	onOpenSuggestions: () -> Unit,
-	onOpenManageSources: () -> Unit,
-	onOpenCatalog: () -> Unit,
-	onOpenSource: (MangaSourceItem) -> Unit,
-	onOpenManga: (Manga) -> Unit,
-	onOpenSourceSettings: (app.kuroha.core.model.MangaSourceInfo) -> Unit,
-	onUninstallExternal: (ExternalMangaSource) -> Unit,
-) {
-	val context = LocalContext.current
-	val cs = MaterialTheme.colorScheme
-	val content by viewModel.content.collectAsState()
-	val isGrid by viewModel.isGrid.collectAsState()
-	val isAllEnabled by viewModel.isAllSourcesEnabled.collectAsState()
-	var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
-
-	Column(
-		modifier = Modifier
-			.fillMaxSize()
-			.navigationBarsPadding(),
-	) {
-		if (selectedIds.isNotEmpty()) {
-			val longSet = MutableLongSet(selectedIds.size).apply { selectedIds.forEach { add(it) } }
-			val selectedSources = viewModel.sourcesSnapshot(longSet)
-			val isSingle = selectedSources.size == 1
-			val allUnpinned = selectedSources.all { !it.isPinned }
-			val canDisable = !isAllEnabled && selectedSources.all { it.mangaSource is ParserMangaSource }
-			val canUninstall = selectedSources.all { it.mangaSource is ExternalMangaSource }
-
-			Surface(
-				color = cs.secondaryContainer,
-				modifier = Modifier.fillMaxWidth(),
-			) {
-				Row(
-					modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-					verticalAlignment = Alignment.CenterVertically,
-				) {
-					IconButton(onClick = { selectedIds = emptySet() }) {
-						Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close))
-					}
-					Text(
-						text = selectedIds.size.toString(),
-						style = MaterialTheme.typography.titleMedium,
-						modifier = Modifier.weight(1f),
-					)
-					IconButton(onClick = {
-						viewModel.setSourcesPinned(selectedSources, isPinned = allUnpinned)
-						selectedIds = emptySet()
-					}) {
-						Icon(painter = painterResource(R.drawable.ic_pin), contentDescription = null)
-					}
-					if (isSingle) {
-						IconButton(onClick = {
-							selectedSources.singleOrNull()?.let(onOpenSourceSettings)
-							selectedIds = emptySet()
-						}) {
-							Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
+			KurohaTheme {
+				ExploreScreen(
+					host = binding.host,
+					scrollState = state,
+					suggestions = suggestions,
+					sources = sources,
+					layout = layout,
+					gridColumns = gridColumns,
+					isNovelFirst = isNovelFirst,
+					isSingleKind = isSingleKind,
+					hasExtensionUpdates = hasUpdates,
+					selectedIds = selectedIds.value,
+					startInset = if (isRtl) rightDp else leftDp,
+					endInset = if (isRtl) leftDp else rightDp,
+					bottomInset = bottomDp,
+					imageLoader = imageLoader,
+					actions = this,
+					onContentHeightChanged = { height ->
+						if (contentHeightPx != height) {
+							contentHeightPx = height
+							viewBinding?.host?.invalidate()
 						}
-					}
-					if (canDisable) {
-						IconButton(onClick = {
-							viewModel.disableSources(selectedSources)
-							selectedIds = emptySet()
-						}) {
-							Icon(painterResource(R.drawable.ic_visibility_off), contentDescription = stringResource(R.string.hide))
-						}
-					}
-					if (canUninstall) {
-						IconButton(onClick = {
-							selectedSources.forEach { (it.mangaSource as? ExternalMangaSource)?.let(onUninstallExternal) }
-							selectedIds = emptySet()
-						}) {
-							Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.remove))
-						}
-					}
-				}
-			}
-		}
-
-		LazyVerticalGrid(
-			columns = if (isGrid) GridCells.Adaptive(minSize = 96.dp) else GridCells.Fixed(1),
-			contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
-			verticalArrangement = Arrangement.spacedBy(8.dp),
-			modifier = Modifier.fillMaxSize(),
-		) {
-			items(
-				items = content,
-				key = { item ->
-					when (item) {
-						is MangaSourceItem -> "src_${item.id}"
-						is ListHeader -> "hdr_${item.hashCode()}"
-						is ExploreButtons -> "btns"
-						is RecommendationsItem -> "recs"
-						else -> item.javaClass.simpleName
-					}
-				},
-				span = { item ->
-					if (isGrid && item is MangaSourceItem) GridItemSpan(1) else GridItemSpan(maxLineSpan)
-				},
-			) { item ->
-				when (item) {
-					is ExploreButtons -> {
-						Row(
-							modifier = Modifier
-								.fillMaxWidth()
-								.padding(bottom = 6.dp),
-							horizontalArrangement = Arrangement.spacedBy(8.dp),
-						) {
-							ExploreActionCard(
-								iconRes = R.drawable.ic_storage,
-								label = stringResource(R.string.local_storage),
-								onClick = onOpenLocal,
-								modifier = Modifier.weight(1f),
-							)
-							ExploreActionCard(
-								iconRes = R.drawable.ic_list_group,
-								label = item.activePresetName ?: stringResource(R.string.tap_grid_presets),
-								onClick = onOpenPresets,
-								modifier = Modifier.weight(1f),
-							)
-							ExploreActionCard(
-								iconRes = R.drawable.ic_download,
-								label = stringResource(R.string.downloads),
-								onClick = onOpenDownloads,
-								modifier = Modifier.weight(1f),
-							)
-							ExploreActionCard(
-								iconRes = R.drawable.ic_dice,
-								label = stringResource(R.string.random),
-								isLoading = item.isRandomLoading,
-								onClick = { viewModel.openRandom() },
-								modifier = Modifier.weight(1f),
-							)
-						}
-					}
-
-					is RecommendationsItem -> {
-						LazyRow(
-							horizontalArrangement = Arrangement.spacedBy(10.dp),
-							modifier = Modifier.fillMaxWidth(),
-						) {
-							items(item.manga, key = { it.id }) { m ->
-								Column(
-									modifier = Modifier
-										.width(96.dp)
-										.clickable { onOpenManga(m.manga) },
-								) {
-									AsyncImage(
-										model = ImageRequest.Builder(context)
-											.data(m.coverUrl)
-											.mangaSourceExtra(m.manga.source)
-											.build(),
-										contentDescription = null,
-										contentScale = ContentScale.Crop,
-										modifier = Modifier
-											.fillMaxWidth()
-											.aspectRatio(2f / 3f)
-											.clip(RoundedCornerShape(12.dp))
-											.background(cs.surfaceContainerHigh),
-									)
-									Spacer(modifier = Modifier.height(4.dp))
-									Text(
-										text = m.title,
-										style = MaterialTheme.typography.bodySmall,
-										maxLines = 2,
-										overflow = TextOverflow.Ellipsis,
-									)
-								}
-							}
-						}
-					}
-
-					is ListHeader -> {
-						Row(
-							modifier = Modifier
-								.fillMaxWidth()
-								.padding(top = 6.dp),
-							verticalAlignment = Alignment.CenterVertically,
-						) {
-							Text(
-								text = item.getText(context)?.toString().orEmpty(),
-								style = MaterialTheme.typography.titleMedium,
-								fontWeight = FontWeight.SemiBold,
-								modifier = Modifier.weight(1f),
-							)
-							if (item.secondaryButtonTextRes != 0) {
-								TextButton(onClick = onOpenCatalog) {
-									Text(stringResource(item.secondaryButtonTextRes))
-								}
-							}
-							if (item.buttonTextRes != 0) {
-								TextButton(onClick = {
-									if (item.payload == R.id.nav_suggestions) onOpenSuggestions()
-									else onOpenManageSources()
-								}) {
-									Text(stringResource(item.buttonTextRes))
-								}
-							}
-						}
-					}
-
-					is MangaSourceItem -> {
-						val isSelected = item.id in selectedIds
-						Surface(
-							shape = RoundedCornerShape(16.dp),
-							color = if (isSelected) cs.secondaryContainer else cs.surfaceContainer,
-							border = if (isSelected) BorderStroke(2.dp, cs.primary) else null,
-							modifier = Modifier
-								.fillMaxWidth()
-								.combinedClickable(
-									onClick = {
-										if (selectedIds.isNotEmpty()) {
-											selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
-										} else {
-											onOpenSource(item)
-										}
-									},
-									onLongClick = {
-										selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
-									},
-								),
-						) {
-							if (isGrid) {
-								Column(
-									modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-									horizontalAlignment = Alignment.CenterHorizontally,
-								) {
-									AsyncImage(
-										model = ImageRequest.Builder(context)
-											.data(item.source.mangaSource.faviconUri())
-											.build(),
-										contentDescription = null,
-										contentScale = ContentScale.Fit,
-										modifier = Modifier
-											.size(48.dp)
-											.clip(RoundedCornerShape(12.dp))
-											.background(cs.surfaceContainerHigh),
-									)
-									Spacer(modifier = Modifier.height(8.dp))
-									Row(
-										verticalAlignment = Alignment.CenterVertically,
-										horizontalArrangement = Arrangement.Center,
-									) {
-										if (item.source.isPinned) {
-											Icon(
-												painter = painterResource(R.drawable.ic_pin_small),
-												contentDescription = null,
-												tint = cs.primary,
-												modifier = Modifier.size(12.dp),
-											)
-											Spacer(modifier = Modifier.width(2.dp))
-										}
-										Text(
-											text = item.source.getTitle(context),
-											style = MaterialTheme.typography.labelMedium,
-											textAlign = TextAlign.Center,
-											maxLines = 2,
-											overflow = TextOverflow.Ellipsis,
-										)
-									}
-								}
-							} else {
-								Row(
-									modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-									verticalAlignment = Alignment.CenterVertically,
-								) {
-									AsyncImage(
-										model = ImageRequest.Builder(context)
-											.data(item.source.mangaSource.faviconUri())
-											.build(),
-										contentDescription = null,
-										contentScale = ContentScale.Crop,
-										modifier = Modifier
-											.size(40.dp)
-											.clip(RoundedCornerShape(10.dp))
-											.background(cs.surfaceContainerHigh),
-									)
-									Spacer(modifier = Modifier.width(14.dp))
-									Column(modifier = Modifier.weight(1f)) {
-										Row(verticalAlignment = Alignment.CenterVertically) {
-											if (item.source.isPinned) {
-												Icon(
-													painter = painterResource(R.drawable.ic_pin_small),
-													contentDescription = null,
-													tint = cs.primary,
-													modifier = Modifier.size(14.dp),
-												)
-												Spacer(modifier = Modifier.width(4.dp))
-											}
-											Text(
-												text = item.source.getTitle(context),
-												style = MaterialTheme.typography.titleSmall,
-												maxLines = 1,
-												overflow = TextOverflow.Ellipsis,
-											)
-										}
-										val summary = item.source.getSummary(context)
-										if (!summary.isNullOrBlank()) {
-											Spacer(modifier = Modifier.height(2.dp))
-											Text(
-												text = summary,
-												style = MaterialTheme.typography.bodySmall,
-												color = cs.onSurfaceVariant,
-												maxLines = 1,
-												overflow = TextOverflow.Ellipsis,
-											)
-										}
-									}
-								}
-							}
-						}
-					}
-
-					is EmptyHint -> {
-						Column(
-							modifier = Modifier
-								.fillMaxWidth()
-								.padding(24.dp),
-							horizontalAlignment = Alignment.CenterHorizontally,
-						) {
-							if (item.icon != 0) {
-								Icon(
-									painter = painterResource(item.icon),
-									contentDescription = null,
-									tint = cs.onSurfaceVariant,
-									modifier = Modifier.size(44.dp),
-								)
-								Spacer(modifier = Modifier.height(10.dp))
-							}
-							Text(
-								text = stringResource(item.textPrimary),
-								style = MaterialTheme.typography.titleMedium,
-								textAlign = TextAlign.Center,
-							)
-							if (item.textSecondary != 0) {
-								Spacer(modifier = Modifier.height(4.dp))
-								Text(
-									text = stringResource(item.textSecondary),
-									style = MaterialTheme.typography.bodyMedium,
-									color = cs.onSurfaceVariant,
-									textAlign = TextAlign.Center,
-								)
-							}
-							if (item.actionStringRes != 0) {
-								Spacer(modifier = Modifier.height(12.dp))
-								Button(onClick = onOpenCatalog, shape = RoundedCornerShape(50)) {
-									Text(stringResource(item.actionStringRes))
-								}
-							}
-						}
-					}
-
-					is LoadingState -> {
-						Box(
-							modifier = Modifier
-								.fillMaxWidth()
-								.padding(32.dp),
-							contentAlignment = Alignment.Center,
-						) {
-							CircularProgressIndicator()
-						}
-					}
-
-					else -> Unit
-				}
-			}
-		}
-	}
-}
-
-@Composable
-private fun ExploreActionCard(
-	@DrawableRes iconRes: Int,
-	label: String,
-	onClick: () -> Unit,
-	modifier: Modifier = Modifier,
-	isLoading: Boolean = false,
-) {
-	val cs = MaterialTheme.colorScheme
-	Surface(
-		shape = RoundedCornerShape(16.dp),
-		color = cs.surfaceContainer,
-		modifier = modifier
-			.defaultMinSize(minHeight = 68.dp)
-			.clip(RoundedCornerShape(16.dp))
-			.clickable(enabled = !isLoading, onClick = onClick),
-	) {
-		Column(
-			modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-			horizontalAlignment = Alignment.CenterHorizontally,
-			verticalArrangement = Arrangement.Center,
-		) {
-			if (isLoading) {
-				CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-			} else {
-				Icon(
-					painter = painterResource(iconRes),
-					contentDescription = label,
-					tint = cs.onSurface,
-					modifier = Modifier.size(22.dp),
+					},
 				)
 			}
-			Spacer(modifier = Modifier.height(4.dp))
-			Text(
-				text = label,
-				style = MaterialTheme.typography.labelMedium,
-				color = cs.onSurface,
-				maxLines = 1,
-				overflow = TextOverflow.Ellipsis,
-				textAlign = TextAlign.Center,
+		}
+		addMenuProvider(ExploreMenuProvider(router, ::showLanguageFilterDialog))
+		var seenIds = emptySet<Long>()
+		viewModel.sources.observe(viewLifecycleOwner, Lifecycle.State.STARTED) { content ->
+			val validIds = buildSet {
+				for (item in content.manga) if (item is MangaSourceItem) add(item.id)
+				for (item in content.novel) if (item is MangaSourceItem) add(item.id)
+			}
+			// Only drops extensions that were listed and went away: a selection restored after the app was
+			// closed in the background can arrive before the extensions finish loading.
+			val controller = selectionController ?: return@observe
+			controller.retainAll(validIds + controller.snapshot().filterNot { it in seenIds })
+			seenIds = seenIds + validIds
+		}
+		viewModel.onError.observeEvent(viewLifecycleOwner, SnackbarErrorObserver(binding.host.composeView, this))
+		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.host.composeView))
+		viewModel.onShowSuggestionsTip.observeEvent(viewLifecycleOwner) { showSuggestionsTip() }
+	}
+
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+		val bars = insets.systemBarsInsets
+		val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+		leftInsetPx.intValue = maxOf(bars.left, cutout.left)
+		rightInsetPx.intValue = maxOf(bars.right, cutout.right)
+		bottomInsetPx.intValue = bars.bottom
+		return insets.consumeAll(
+			WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+		)
+	}
+
+	/** Back to the top of Explore (and re-expands a hidden top bar), for tab switches and reselecting its nav item. */
+	fun scrollToTop(smooth: Boolean) {
+		(activity as? AppBarOwner)?.appBar?.setExpanded(true, smooth)
+		val state = scrollState ?: return
+		val scope = composeScope ?: return
+		scope.launch {
+			if (smooth) state.animateScrollTo(0) else state.scrollTo(0)
+		}
+	}
+
+	override fun onDestroyView() {
+		selectionController = null
+		scrollState = null
+		composeScope = null
+		super.onDestroyView()
+	}
+
+	// region ExploreActions
+
+	override fun onLocalClick() {
+		router.openList(LocalMangaSource, null, null)
+	}
+
+	override fun onBookmarksClick() {
+		router.openBookmarks()
+	}
+
+	override fun onDownloadsClick() {
+		router.openDownloads()
+	}
+
+	override fun onSuggestionsMoreClick() {
+		router.openSuggestions()
+	}
+
+	override fun onMangaClick(manga: Manga) {
+		router.openDetails(manga)
+	}
+
+	override fun onMangaLongClick(manga: Manga, anchorBounds: Rect) {
+		val hostView = viewBinding?.host?.composeView ?: return
+		hostView.hapticFeedback(HapticEffect.LONG_PRESS)
+		val popup = MenuPopup(hostView, anchorBounds)
+		popup.menu.add(R.string.dont_suggest_again).setIcon(R.drawable.ic_dont_suggest)
+		popup.setForceShowIcon(true)
+		popup.setOnMenuItemClickListener {
+			viewModel.hideSuggestion(manga)
+			true
+		}
+		popup.show()
+	}
+
+	override fun onManageClick() {
+		actionModeDelegate.finishActionMode()
+		router.openSourcesCatalog()
+	}
+
+	override fun onCycleLayoutClick() {
+		view?.hapticFeedback(HapticEffect.LIGHT_CLICK)
+		viewModel.cycleLayout()
+	}
+
+	override fun onSourceClick(item: MangaSourceItem) {
+		val controller = selectionController ?: return
+		if (controller.onItemClick(null, item.id)) {
+			val isChecked = item.id in controller.peekCheckedIds()
+			view?.hapticFeedback(if (isChecked) HapticEffect.LIGHT_CLICK else HapticEffect.DESELECT)
+		} else {
+			router.openList(item.source, null, null)
+		}
+	}
+
+	override fun onSourceLongClick(item: MangaSourceItem) {
+		if (selectionController?.onItemLongClick(null, item.id) == true) {
+			view?.hapticFeedback(HapticEffect.LONG_PRESS)
+		}
+	}
+
+	override fun onSourceSettingsClick(item: MangaSourceItem) {
+		if ((selectionController?.count ?: 0) > 0) {
+			onSourceClick(item)
+			return
+		}
+		router.openSourceSettings(item.source)
+	}
+
+	override fun onSourceWebsiteClick(item: MangaSourceItem) {
+		if ((selectionController?.count ?: 0) > 0) {
+			onSourceClick(item)
+			return
+		}
+		val url = item.source.homeUrl
+		if (url == null) {
+			Snackbar.make(requireViewBinding().host.composeView, R.string.operation_not_supported, Snackbar.LENGTH_SHORT).anchorAboveNav().show()
+			return
+		}
+		router.openBrowser(url = url, source = item.source, title = item.source.getTitle(requireContext()))
+	}
+
+	override fun onTipClose(tip: TipModel) {
+		viewModel.dismissLanguageTip()
+	}
+
+	/**
+	 * Holding the Manga / Novels switch picks which kind leads (and so opens first), or shows just one.
+	 * Both pages already exist, so this only swaps which list each page shows.
+	 */
+	override fun onKindLongClick() {
+		view?.hapticFeedback(HapticEffect.LONG_PRESS)
+		showComposeDialog(requireContext()) { dismiss ->
+			ChoiceDialogCard(
+				title = stringResource(R.string.explore_tabs),
+				entries = listOf(
+					stringResource(R.string.manga_first),
+					stringResource(R.string.novels_first),
+					stringResource(R.string.manga_only),
+					stringResource(R.string.novels_only),
+				),
+				selectedIndex = (if (viewModel.isNovelTabFirst) 1 else 0) + (if (viewModel.isSingleKind) 2 else 0),
+				onSelect = { index ->
+					viewModel.isNovelTabFirst = index % 2 == 1
+					viewModel.isSingleKind = index >= 2
+				},
+				onDismiss = dismiss,
+				icon = R.drawable.ic_swap,
 			)
 		}
+	}
+
+	// endregion
+
+	/**
+	 * Multi-select of the languages spoken by the installed sources. Unchecking one hides every
+	 * source in that language from Explore; the set is stored globally, so it survives installs.
+	 */
+	private fun showLanguageFilterDialog() {
+		val languages = viewModel.sourceLanguages()
+		if (languages.isEmpty()) {
+			Snackbar.make(requireViewBinding().host.composeView, R.string.no_extensions_installed, Snackbar.LENGTH_SHORT).anchorAboveNav().show()
+			return
+		}
+		// The same tick-box picker as "merge scanlators"; the count is the number of sources in that language
+		showMultiChoiceDialog(
+			context = requireContext(),
+			icon = R.drawable.ic_language_filter,
+			title = getString(R.string.filter_by_language),
+			options = languages.map { it.displayName },
+			counts = languages.map { it.sourceCount.toString() },
+			selectedIndices = languages.indices.filterTo(HashSet()) { languages[it].isEnabled },
+			confirmLabel = getString(android.R.string.ok),
+			onConfirm = { selected ->
+				viewModel.setHiddenLanguages(
+					languages.filterIndexed { index, _ -> index !in selected }
+						.mapTo(HashSet()) { it.code },
+				)
+			},
+		)
+	}
+
+	// region Selection
+
+	override fun onSelectionChanged(controller: ListSelectionController, count: Int) {
+		selectedIds.value = controller.peekCheckedIds().toSet()
+	}
+
+	override fun onCreateActionMode(
+		controller: ListSelectionController,
+		menuInflater: MenuInflater,
+		menu: Menu,
+	): Boolean {
+		menuInflater.inflate(R.menu.mode_source, menu)
+		return true
+	}
+
+	override fun onPrepareActionMode(controller: ListSelectionController, mode: ActionMode?, menu: Menu): Boolean {
+		val selectedSources = viewModel.sourcesSnapshot(controller.peekCheckedIds())
+		val isSingleSelection = selectedSources.size == 1
+		menu.findItem(R.id.action_settings)?.isVisible = isSingleSelection
+		menu.findItem(R.id.action_shortcut)?.isVisible = isSingleSelection
+		menu.findItem(R.id.action_pin)?.isVisible = selectedSources.all { !it.isPinned }
+		menu.findItem(R.id.action_unpin)?.isVisible = selectedSources.all { it.isPinned }
+		menu.findItem(R.id.action_disable)?.isVisible = false
+		menu.findItem(R.id.action_delete)?.isVisible = false
+		return super.onPrepareActionMode(controller, mode, menu)
+	}
+
+	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
+		val selectedSources = viewModel.sourcesSnapshot(controller.peekCheckedIds())
+		if (selectedSources.isEmpty()) {
+			return false
+		}
+		when (item.itemId) {
+			R.id.action_settings -> {
+				val source = selectedSources.singleOrNull() ?: return false
+				router.openSourceSettings(source)
+				mode?.finish()
+			}
+
+			R.id.action_shortcut -> {
+				val source = selectedSources.singleOrNull() ?: return false
+				viewModel.requestPinShortcut(source)
+				mode?.finish()
+			}
+
+			R.id.action_pin -> {
+				viewModel.setSourcesPinned(selectedSources, isPinned = true)
+				mode?.finish()
+			}
+
+			R.id.action_unpin -> {
+				viewModel.setSourcesPinned(selectedSources, isPinned = false)
+				mode?.finish()
+			}
+
+			R.id.action_hide -> {
+				viewModel.hideSources(selectedSources)
+				mode?.finish()
+			}
+
+			else -> return false
+		}
+		return true
+	}
+
+	// endregion
+
+	private fun showSuggestionsTip() {
+		val context = requireContext()
+		showActionChoiceDialog(
+			context = context,
+			icon = R.drawable.ic_suggestion,
+			title = context.getString(R.string.suggestions),
+			message = context.getString(R.string.suggestions_enable_prompt),
+			actions = listOf(
+				DialogAction(context.getString(R.string.enable)) {
+					viewModel.respondSuggestionTip(true)
+				},
+				DialogAction(context.getString(R.string.no_thanks)) {
+					viewModel.respondSuggestionTip(false)
+				},
+			),
+			dismissLabel = context.getString(R.string.close),
+		)
 	}
 }

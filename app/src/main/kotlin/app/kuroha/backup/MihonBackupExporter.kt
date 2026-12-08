@@ -5,7 +5,6 @@ import android.net.Uri
 import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
@@ -23,6 +22,7 @@ import app.kuroha.core.db.entity.MangaEntity
 import app.kuroha.core.db.entity.TagEntity
 import app.kuroha.history.data.HistoryEntity
 import app.kuroha.mihon.MihonExtensionManager
+import app.kuroha.reader.ui.ReaderState
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,11 +49,6 @@ class MihonBackupExporter @Inject constructor(
 		val skippedCount: Int,
 	)
 
-	suspend fun exportProtoBytes(): ByteArray = withContext(Dispatchers.IO) {
-		val (backup, _) = buildBackup()
-		ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
-	}
-
 	suspend fun export(uri: Uri): Report = withContext(Dispatchers.IO) {
 		val (backup, skipped) = buildBackup()
 		val payload = ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
@@ -77,8 +72,8 @@ class MihonBackupExporter @Inject constructor(
 			.toMap()
 
 		val records = HashMap<Long, Record>()
-		db.getFavouritesDao().dump().toList().forEach { favourite ->
-			if (favourite.favourite.deletedAt != 0L) return@forEach
+		db.getFavouritesDao().dump().collect { favourite ->
+			if (favourite.favourite.deletedAt != 0L) return@collect
 			val record = records.getOrPut(favourite.manga.id) { Record(favourite.manga, favourite.tags) }
 			record.isFavourite = true
 			val createdAt = favourite.favourite.createdAt
@@ -90,7 +85,7 @@ class MihonBackupExporter @Inject constructor(
 				record.categories.add(categoryOrder)
 			}
 		}
-		db.getHistoryDao().dump().toList().forEach { entry ->
+		db.getHistoryDao().dump().collect { entry ->
 			val record = records.getOrPut(entry.history.mangaId) { Record(entry.manga, entry.tags) }
 			record.history = entry.history
 		}
@@ -122,19 +117,23 @@ class MihonBackupExporter @Inject constructor(
 
 	private suspend fun toBackupManga(record: Record, sourceId: Long): MihonBackupManga {
 		val manga = record.manga
-		val allChapters = db.getChaptersDao().findAll(manga.id)
-		val currentIndex = record.history?.let { history ->
+		val history = record.history
+		val allChapters = if (history != null) db.getChaptersDao().findAll(manga.id) else emptyList()
+		val currentIndex = if (history != null) {
 			allChapters.indexOfFirst { it.chapterId == history.chapterId }
-		} ?: -1
+		} else {
+			-1
+		}
 		val readChapters = if (currentIndex >= 0) allChapters.take(currentIndex + 1) else emptyList()
-		val lastRead = record.history?.updatedAt ?: 0L
+		val lastRead = history?.updatedAt ?: 0L
+		val lastPage = history?.page?.toLong() ?: 0L
 
 		return MihonBackupManga(
 			source = sourceId,
 			url = manga.url,
 			title = manga.title,
 			author = manga.authors,
-			description = null,
+			description = manga.description,
 			genre = record.tags.map { it.title },
 			thumbnailUrl = manga.coverUrl,
 			dateAdded = record.dateAdded,
@@ -143,7 +142,7 @@ class MihonBackupExporter @Inject constructor(
 					// Mihon numbers chapters newest-first, Kotatsu oldest-first.
 					sourceOrder = (allChapters.size - 1 - index).toLong(),
 					isRead = index < currentIndex,
-					lastPageRead = if (index == currentIndex) record.history?.page?.toLong() ?: 0L else 0L,
+					lastPageRead = if (index == currentIndex) lastPage else 0L,
 					lastRead = if (index == currentIndex) lastRead else 0L,
 				)
 			},
@@ -188,8 +187,13 @@ class MihonBackupExporter @Inject constructor(
 
 		const val MIME_TYPE = "application/octet-stream"
 
-		fun generateFileName(): String = "dropsauce_" +
+		fun generateFileName(): String = "kuroha_" +
 			SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date()) +
 			".tachibk"
+	}
+
+	suspend fun exportProtoBytes(): ByteArray = withContext(Dispatchers.IO) {
+		val (backup, _) = buildBackup()
+		ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
 	}
 }

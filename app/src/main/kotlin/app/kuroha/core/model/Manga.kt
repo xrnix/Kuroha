@@ -12,6 +12,9 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.strikeThrough
 import app.kuroha.BuildConfig
 import app.kuroha.R
+import app.kuroha.core.util.ext.sortedWithSafe
+import app.kuroha.core.util.AlphanumComparator
+import app.kuroha.core.prefs.ChaptersSortOrder
 import app.kuroha.core.ui.model.MangaOverride
 import app.kuroha.core.util.ext.iterator
 import app.kuroha.details.ui.model.ChapterListItem
@@ -254,3 +257,76 @@ fun Manga.withOverride(override: MangaOverride?) = if (override != null) {
 } else {
 	this
 }
+
+sealed interface ScanlatorMerge {
+
+	data object None : ScanlatorMerge
+
+	/** Every branch, including ones a source adds later. */
+	data object All : ScanlatorMerge
+
+	/** Just these branches (two or more); the rest stay separate. */
+	data class Some(val branches: Set<String?>) : ScanlatorMerge
+}
+
+/**
+ * Fold the [merge]d branches into a single one, Mihon-style: they behave as one entity with one
+ * combined chapter list.
+ */
+fun Manga.withMergedBranches(merge: ScanlatorMerge): Manga {
+	val merged = chapters?.mergedBranches(merge) ?: return this
+	return if (merged === chapters) this else copy(chapters = merged)
+}
+
+fun List<MangaChapter>.mergedBranches(merge: ScanlatorMerge): List<MangaChapter> {
+	val selected = when (merge) {
+		ScanlatorMerge.None -> return this
+		ScanlatorMerge.All -> null
+		is ScanlatorMerge.Some -> merge.branches
+	}
+	if (isEmpty() || all { it.branch == null }) {
+		return this
+	}
+	val picked = if (selected == null) this else filter { it.branch in selected }
+	val rest = if (selected == null) emptyList() else filter { it.branch !in selected }
+	val pickedBranches = picked.mapTo(LinkedHashSet()) { it.branch }
+	if (selected != null && pickedBranches.size < 2) {
+		return this // the source no longer has two of them, nothing to fold
+	}
+	// Everything folded -> one nameless branch, so the branch chips disappear. Otherwise the folded
+	// group shows as one more branch, named after its members.
+	val name = if (rest.isEmpty()) null else pickedBranches.filterNotNull().joinToString(" + ")
+	val merged = picked.map { it.copy(branch = name) }
+	// sort only when every chapter carries a number; otherwise keep the concatenated order
+	val sorted = if (merged.all { it.number > 0f }) {
+		merged.sortedWith(compareBy({ it.volume }, { it.number }))
+	} else {
+		merged
+	}
+	return rest + sorted
+}
+
+fun Manga.withSortedChapters(order: ChaptersSortOrder): Manga {
+	val sorted = chapters?.sortedChapters(order) ?: return this
+	return if (sorted === chapters) this else copy(chapters = sorted)
+}
+
+fun List<MangaChapter>.sortedChapters(order: ChaptersSortOrder): List<MangaChapter> = when (order) {
+	ChaptersSortOrder.SOURCE -> this
+	ChaptersSortOrder.NAME -> sortedWithSafe(CHAPTER_NAME_COMPARATOR)
+	ChaptersSortOrder.DATE -> sortedWithSafe(CHAPTER_DATE_COMPARATOR)
+}
+
+/**
+ * "Sort by name": natural order on the name the row actually shows ("Chapter 9" before "Chapter 10"),
+ * falling back to the chapter number for sources that ship untitled chapters, with volume/number as
+ * the tiebreaker.
+ */
+private val CHAPTER_NAME_COMPARATOR: Comparator<MangaChapter> =
+	compareBy(AlphanumComparator()) { it: MangaChapter -> it.title?.takeIf { t -> t.isNotBlank() } ?: it.numberString().orEmpty() }
+		.thenBy { it.volume }
+		.thenBy { it.number }
+
+// Stable sort: chapters sharing a date keep the source's order between them
+private val CHAPTER_DATE_COMPARATOR: Comparator<MangaChapter> =
+	compareBy { it: MangaChapter -> it.uploadDate.takeIf { d -> d > 0L } ?: Long.MAX_VALUE }

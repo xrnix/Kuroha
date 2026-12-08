@@ -140,5 +140,5 @@ class OverrideConfigViewModel @Inject constructor(
 		}
 	}
 
-	private fun emptyOverride() = MangaOverride(null, null, null)
+	private fun emptyOverride() = MangaOverride(null, null, null, null)
 }

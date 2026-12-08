@@ -185,7 +185,7 @@ class ChaptersLoader @Inject constructor(
 			source = chapter.source,
 			mayStartVerification = mayStartVerification,
 		) {
-			manga?.let { repo.getPages(it, chapter) } ?: repo.getPages(chapter)
+			manga?.let { repo.getPages(it, chapter) } ?: emptyList()
 		}
 		return pages.mapIndexed { index, page ->
 			ReaderPage(page, index, chapterId)

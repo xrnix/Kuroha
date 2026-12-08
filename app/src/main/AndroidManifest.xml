@@ -112,6 +112,42 @@
 				android:value="app.kuroha.search.ui.multi.MultiSearchActivity" />
 		</activity>
 		<!-- The phone launcher entry: one alias per app icon, exactly one enabled (AppIconManager). -->
+				<activity-alias
+			android:name="org.koitharu.kotatsu.icon.THEME_ERZA_LIGHT"
+			android:enabled="false"
+			android:exported="true"
+			android:icon="@mipmap/ic_launcher_erza_light"
+			android:roundIcon="@mipmap/ic_launcher_erza_light"
+			android:targetActivity="app.kuroha.main.ui.MainActivity">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity-alias>
+		<activity-alias
+			android:name="org.koitharu.kotatsu.icon.THEME_ERZA_DARK"
+			android:enabled="false"
+			android:exported="true"
+			android:icon="@mipmap/ic_launcher_erza_dark"
+			android:roundIcon="@mipmap/ic_launcher_erza_dark"
+			android:targetActivity="app.kuroha.main.ui.MainActivity">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity-alias>
+		<activity-alias
+			android:name="org.koitharu.kotatsu.icon.THEME_ERZA_OLED"
+			android:enabled="false"
+			android:exported="true"
+			android:icon="@mipmap/ic_launcher_erza_oled"
+			android:roundIcon="@mipmap/ic_launcher_erza_oled"
+			android:targetActivity="app.kuroha.main.ui.MainActivity">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity-alias>
 		<activity-alias
 			android:name="org.koitharu.kotatsu.icon.DEFAULT"
 			android:enabled="true"

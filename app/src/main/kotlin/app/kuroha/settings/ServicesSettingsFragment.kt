@@ -1,10 +1,6 @@
 package app.kuroha.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
-import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -14,17 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
-import androidx.fragment.app.viewModels
-import app.kuroha.core.util.ext.observeEvent
 import app.kuroha.settings.compose.SettingsSwitch
-import app.kuroha.sync.ui.SyncEvent
-import app.kuroha.sync.ui.SyncSettingsViewModel
-import app.kuroha.sync.ui.SyncUiState
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,12 +39,16 @@ import app.kuroha.core.prefs.AppSettings
 import app.kuroha.core.ui.dialog.showConfirmDialog
 import app.kuroha.core.util.ext.getDisplayMessage
 import app.kuroha.core.util.ext.printStackTraceDebug
+import app.kuroha.reader.ui.eyeReminderDuration
+import app.kuroha.scrobbling.bulk.BulkTrackFragment
 import app.kuroha.scrobbling.common.domain.model.ScrobblerService
+import app.kuroha.scrobbling.common.domain.model.TrackerTitleLanguage
 import app.kuroha.scrobbling.common.ui.ScrobblerAuthHelper
 import app.kuroha.settings.compose.ActionSettingsItem
 import app.kuroha.settings.compose.ChoiceDialog
 import app.kuroha.settings.compose.BaseComposeSettingsFragment
 import app.kuroha.settings.compose.KurohaTheme
+import app.kuroha.settings.compose.ListSettingsItem
 import app.kuroha.settings.compose.NavigationSettingsItem
 import app.kuroha.settings.compose.SettingsGroup
 import app.kuroha.settings.compose.SettingsItem
@@ -65,6 +56,7 @@ import app.kuroha.settings.compose.SettingsScaffold
 import app.kuroha.settings.compose.SwitchSettingsItem
 import app.kuroha.settings.compose.rememberBooleanPref
 import app.kuroha.settings.compose.rememberIntPref
+import app.kuroha.settings.compose.rememberStringPref
 import app.kuroha.settings.discord.DiscordSettingsFragment
 import javax.inject.Inject
 
@@ -77,7 +69,6 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 	@Inject
 	lateinit var scrobblerAuthHelper: ScrobblerAuthHelper
 
-	private val syncViewModel by viewModels<SyncSettingsViewModel>()
 	private val scrobblerSummary = MutableStateFlow<Map<ScrobblerService, String?>>(emptyMap())
 
 	override fun onCreateView(
@@ -89,15 +80,15 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 		setContent {
 			KurohaTheme {
 				val summaries by scrobblerSummary.asStateFlow().collectAsState()
-				val syncState by syncViewModel.uiState.collectAsState()
-				val isSyncing by syncViewModel.isSyncing.collectAsState(initial = false)
 				ServicesScreen(
 					scrobblerSummaries = summaries,
-					syncState = syncState,
-					isSyncing = isSyncing,
-					onConfigureSyncYomi = syncViewModel::configureSyncYomi,
-					onSyncYomiNow = syncViewModel::syncYomiNow,
-					onDisconnectSyncYomi = syncViewModel::disconnectSyncYomi,
+					onOpenBulkTrack = {
+						(activity as? SettingsActivity)?.openFragment(
+							BulkTrackFragment::class.java,
+							null,
+							isFromRoot = false,
+						)
+					},
 					onOpenSuggestions = {
 						(activity as? SettingsActivity)?.openFragment(
 							SuggestionsSettingsFragment::class.java,
@@ -115,35 +106,6 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 						)
 					},
 				)
-			}
-		}
-	}
-
-	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-		super.onViewCreated(view, savedInstanceState)
-		syncViewModel.events.observeEvent(viewLifecycleOwner) { event ->
-			when (event) {
-				is SyncEvent.Message ->
-					Snackbar.make(requireView(), event.resId, Snackbar.LENGTH_SHORT).show()
-
-				is SyncEvent.Error -> {
-					val message = event.message ?: getString(R.string.sync_error)
-					showConfirmDialog(
-						context = requireContext(),
-						icon = R.drawable.ic_sync_problem,
-						title = getString(R.string.sync_error),
-						message = message,
-						secondaryLabel = "Copy",
-						onSecondary = {
-							val clipboard = requireContext()
-								.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-							clipboard.setPrimaryClip(ClipData.newPlainText("sync error", message))
-						},
-						onConfirm = {},
-					)
-				}
-
-				else -> Unit
 			}
 		}
 	}
@@ -198,7 +160,8 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 		val context = context ?: return
 		showConfirmDialog(
 			context = context,
-			icon = service.iconResId,
+			// The popup tints its icon, which would flatten a bitmap logo into a blob.
+			icon = if (service.isBitmapIcon) R.drawable.ic_sync else service.iconResId,
 			title = context.getString(service.titleResId),
 			message = context.getString(R.string.scrobbler_auth_intro, context.getString(service.titleResId)),
 			confirmLabel = context.getString(R.string.sign_in),
@@ -217,22 +180,21 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 @Composable
 private fun ServicesScreen(
 	scrobblerSummaries: Map<ScrobblerService, String?>,
-	syncState: SyncUiState,
-	isSyncing: Boolean,
-	onConfigureSyncYomi: (String, String) -> Unit,
-	onSyncYomiNow: () -> Unit,
-	onDisconnectSyncYomi: () -> Unit,
+	onOpenBulkTrack: () -> Unit,
 	onOpenSuggestions: () -> Unit,
 	onOpenStatistics: () -> Unit,
 	onScrobblerClick: (ScrobblerService) -> Unit,
 	onOpenDiscord: () -> Unit,
 ) {
-	var showSyncYomiDialog by remember { mutableStateOf(false) }
 	var suggestionsEnabled by rememberBooleanPref(AppSettings.KEY_SUGGESTIONS, false)
 	var relatedManga by rememberBooleanPref(AppSettings.KEY_RELATED_MANGA, true)
 	var statsEnabled by rememberBooleanPref(AppSettings.KEY_STATS_ENABLED, true)
 	var readingTime by rememberBooleanPref(AppSettings.KEY_READING_TIME, true)
 	var syncTrackingProgress by rememberBooleanPref(AppSettings.KEY_SCROBBLING_PROGRESS_SYNC, true)
+	var trackerTitleLanguage by rememberStringPref(
+		AppSettings.KEY_TRACKER_TITLE_LANGUAGE,
+		TrackerTitleLanguage.ENGLISH.name,
+	)
 
 	var eyeReminder by rememberBooleanPref(AppSettings.KEY_EYE_REMINDER, false)
 	var eyeReminderInterval by rememberIntPref(
@@ -358,12 +320,37 @@ private fun ServicesScreen(
 					}
 				}
 				Spacer(Modifier.height(8.dp).fillMaxWidth())
+				SettingsGroup {
+					item { pos ->
+						NavigationSettingsItem(
+							title = stringResource(R.string.bulk_track),
+							subtitle = stringResource(R.string.bulk_track_summary),
+							icon = R.drawable.ic_bulk_track,
+							shape = pos.shape,
+							onClick = onOpenBulkTrack,
+						)
+					}
+					item { pos ->
+						val languages = TrackerTitleLanguage.entries
+						ListSettingsItem(
+							title = stringResource(R.string.tracker_title_language),
+							entries = languages.map { stringResource(it.titleResId) },
+							entryValues = languages.map { it.name },
+							selectedValue = trackerTitleLanguage,
+							onValueChange = { trackerTitleLanguage = it },
+							icon = R.drawable.ic_tracker_language,
+							shape = pos.shape,
+						)
+					}
+				}
+				Spacer(Modifier.height(8.dp).fillMaxWidth())
 				val services = listOf(
 					ScrobblerService.ANILIST to R.drawable.ic_anilist,
+					ScrobblerService.COMICK to R.drawable.ic_comick,
 					ScrobblerService.KITSU to R.drawable.ic_kitsu,
 					ScrobblerService.MAL to R.drawable.ic_mal,
-					ScrobblerService.SHIKIMORI to R.drawable.ic_shikimori,
 					ScrobblerService.MANGABAKA to R.drawable.ic_mangabaka,
+					ScrobblerService.SHIKIMORI to R.drawable.ic_shikimori,
 				)
 				SettingsGroup {
 					services.forEach { (svc, icon) ->
@@ -372,58 +359,11 @@ private fun ServicesScreen(
 								title = stringResource(svc.titleResId),
 								subtitle = scrobblerSummaries[svc],
 								icon = icon,
+								tintIcon = !svc.isBitmapIcon,
 								shape = pos.shape,
 								onClick = { onScrobblerClick(svc) },
 							)
 						}
-					}
-				}
-			}
-		}
-		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
-		item {
-			SettingsGroup(title = stringResource(R.string.syncyomi)) {
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.syncyomi_configure),
-						subtitle = if (syncState.isSyncYomiConfigured) {
-							syncState.syncYomiServerUrl
-						} else {
-							stringResource(R.string.syncyomi_summary)
-						},
-						icon = R.drawable.ic_sync,
-						shape = pos.shape,
-						onClick = { showSyncYomiDialog = true },
-					)
-				}
-				if (syncState.isSyncYomiConfigured) {
-					item { pos ->
-						val yomiSubtitle = when {
-							isSyncing -> stringResource(R.string.sync_syncing)
-							!syncState.syncYomiLastError.isNullOrBlank() -> syncState.syncYomiLastError
-							syncState.syncYomiLastSync > 0L -> stringResource(
-								R.string.sync_last,
-								DateUtils.getRelativeTimeSpanString(syncState.syncYomiLastSync).toString(),
-							)
-							else -> stringResource(R.string.sync_never)
-						}
-						ActionSettingsItem(
-							title = stringResource(R.string.sync_now),
-							subtitle = yomiSubtitle,
-							icon = R.drawable.ic_sync_alt,
-							shape = pos.shape,
-							enabled = !isSyncing,
-							onClick = onSyncYomiNow,
-						)
-					}
-					item { pos ->
-						ActionSettingsItem(
-							title = stringResource(R.string.syncyomi_disconnect),
-							icon = R.drawable.ic_delete,
-							shape = pos.shape,
-							enabled = !isSyncing,
-							onClick = onDisconnectSyncYomi,
-						)
 					}
 				}
 			}
@@ -445,54 +385,4 @@ private fun ServicesScreen(
 		}
 		item { Spacer(Modifier.height(24.dp).fillMaxWidth()) }
 	}
-
-	if (showSyncYomiDialog) {
-		var urlInput by remember { mutableStateOf(syncState.syncYomiServerUrl) }
-		var keyInput by remember { mutableStateOf(syncState.syncYomiApiKey) }
-		AlertDialog(
-			onDismissRequest = { showSyncYomiDialog = false },
-			title = { Text(stringResource(R.string.syncyomi)) },
-			text = {
-				Column {
-					OutlinedTextField(
-						value = urlInput,
-						onValueChange = { urlInput = it },
-						label = { Text(stringResource(R.string.syncyomi_server_url)) },
-						placeholder = { Text(stringResource(R.string.syncyomi_server_url_hint)) },
-						singleLine = true,
-						modifier = Modifier.fillMaxWidth(),
-					)
-					Spacer(Modifier.height(12.dp))
-					OutlinedTextField(
-						value = keyInput,
-						onValueChange = { keyInput = it },
-						label = { Text(stringResource(R.string.syncyomi_api_key)) },
-						singleLine = true,
-						modifier = Modifier.fillMaxWidth(),
-					)
-				}
-			},
-			confirmButton = {
-				TextButton(
-					onClick = {
-						showSyncYomiDialog = false
-						onConfigureSyncYomi(urlInput, keyInput)
-					},
-					enabled = urlInput.isNotBlank() && keyInput.isNotBlank(),
-				) {
-					Text(stringResource(R.string.save))
-				}
-			},
-			dismissButton = {
-				TextButton(onClick = { showSyncYomiDialog = false }) {
-					Text(stringResource(android.R.string.cancel))
-				}
-			},
-		)
-	}
-}
-
-private fun eyeReminderDuration(resources: android.content.res.Resources, seconds: Int): String {
-	val minutes = seconds / 60
-	return if (minutes >= 60) "${minutes / 60}h" else "${minutes}m"
 }

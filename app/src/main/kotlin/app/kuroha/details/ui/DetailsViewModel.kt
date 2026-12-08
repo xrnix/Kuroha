@@ -86,6 +86,8 @@ class DetailsViewModel @Inject constructor(
 	private val dismisser: MangaDismisser,
 	dismissals: DiscoverDismissals,
 	private val favouritesRepository: FavouritesRepository,
+	mangaDataRepository: app.kuroha.core.parser.MangaDataRepository,
+	mangaRepositoryFactory: app.kuroha.core.parser.MangaRepository.Factory,
 ) : ChaptersPagesViewModel(
 	settings = settings,
 	interactor = interactor,
@@ -94,6 +96,8 @@ class DetailsViewModel @Inject constructor(
 	downloadScheduler = downloadScheduler,
 	deleteLocalMangaUseCase = deleteLocalMangaUseCase,
 	localStorageChanges = localStorageChanges,
+	mangaDataRepository = mangaDataRepository,
+	mangaRepositoryFactory = mangaRepositoryFactory,
 ) {
 
 	private val intent = MangaIntent(savedStateHandle)
@@ -128,7 +132,7 @@ class DetailsViewModel @Inject constructor(
 		.map { it?.sourceManga?.title }
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
 
-	fun getSourceMangaOrNull() = mangaDetails.value?.sourceManga ?: getMangaOrNull()
+	override fun getSourceMangaOrNull() = mangaDetails.value?.sourceManga ?: getMangaOrNull()
 
 	val historyInfo: StateFlow<HistoryInfo> = combine(
 		mangaDetails,
@@ -250,7 +254,7 @@ class DetailsViewModel @Inject constructor(
 		}
 	}
 
-	fun reload() {
+	override fun reload() {
 		loadingJob.cancel()
 		loadingJob = doLoad(force = true)
 		loadedRelated = null

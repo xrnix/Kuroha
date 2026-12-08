@@ -60,10 +60,8 @@ fun FavouritesCategoryEditScreen(
 			ListSortOrder.NEWEST to R.string.order_added,
 			ListSortOrder.ALPHABETIC to R.string.by_name,
 			ListSortOrder.LAST_READ to R.string.last_read,
-			ListSortOrder.REMAINING_CHAPTERS to R.string.remaining_chapters,
 			ListSortOrder.TOTAL_CHAPTERS to R.string.total_chapters,
-			ListSortOrder.UPDATED to R.string.updated,
-			ListSortOrder.RATING to R.string.by_rating,
+			ListSortOrder.LATEST_CHAPTER to R.string.updated,
 		)
 	}
 

@@ -102,6 +102,8 @@ class ScrobblerConfigActivity : BaseComposeActivity() {
 	}
 
 	companion object {
+		fun serviceOf(uri: android.net.Uri): app.kuroha.scrobbling.common.domain.model.ScrobblerService? =
+			app.kuroha.scrobbling.common.domain.model.ScrobblerService.entries.firstOrNull { uri.host?.contains(it.name, ignoreCase = true) == true }
 		const val HOST_SHIKIMORI_AUTH = "shikimori-auth"
 		const val HOST_ANILIST_AUTH = "anilist-auth"
 		const val HOST_MAL_AUTH = "mal-auth"

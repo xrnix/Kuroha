@@ -8,7 +8,10 @@ import android.view.ViewGroup
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +81,6 @@ import app.kuroha.details.ui.FavouriteButton
 import app.kuroha.details.ui.Pill
 import app.kuroha.details.ui.SCREEN_PADDING
 import app.kuroha.details.ui.SectionCard
-import app.kuroha.details.ui.dockGlow
 import app.kuroha.details.ui.luminanceIsLight
 import org.koitharu.kotatsu.parsers.model.MangaState
 import app.kuroha.settings.compose.BaseComposeSettingsFragment
@@ -242,6 +245,7 @@ private fun DetailsStyleOption(
 	modifier: Modifier = Modifier,
 ) {
 	val scheme = MaterialTheme.colorScheme
+	val interactionSource = remember { MutableInteractionSource() }
 	val borderColor by animateColorAsState(
 		targetValue = if (selected) scheme.primary else scheme.outline.copy(alpha = 0.3f),
 		label = "detailsStyleBorder",
@@ -251,7 +255,7 @@ private fun DetailsStyleOption(
 			selected = selected,
 			onClick = onClick,
 			role = Role.RadioButton,
-			interactionSource = null,
+			interactionSource = interactionSource,
 			indication = null,
 		),
 		horizontalAlignment = Alignment.CenterHorizontally,
@@ -259,9 +263,13 @@ private fun DetailsStyleOption(
 		BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
 			val screenWidth = min(maxWidth - BEZEL * 2, 200.dp)
 			val scale = screenWidth / PHONE_WIDTH
+			val bezelShape = RoundedCornerShape(26.dp)
 			Surface(
-				modifier = Modifier.size(screenWidth + BEZEL * 2, PHONE_HEIGHT * scale + BEZEL * 2),
-				shape = RoundedCornerShape(26.dp),
+				modifier = Modifier
+					.size(screenWidth + BEZEL * 2, PHONE_HEIGHT * scale + BEZEL * 2)
+					.clip(bezelShape)
+					.indication(interactionSource, LocalIndication.current),
+				shape = bezelShape,
 				color = scheme.surfaceContainerHighest,
 				border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
 			) {
@@ -344,8 +352,7 @@ private fun PreviewScreen(centered: Boolean, backdrop: Boolean, blurAmount: Int)
 		Column(
 			modifier = Modifier
 				.align(Alignment.BottomEnd)
-				.padding(end = SCREEN_PADDING, bottom = NAV_BAR + 16.dp)
-				.dockGlow(scheme.surface),
+				.padding(end = SCREEN_PADDING, bottom = NAV_BAR + 16.dp),
 			horizontalAlignment = Alignment.End,
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
@@ -556,7 +563,7 @@ private fun PreviewSourcePill(modifier: Modifier = Modifier) {
 	val content = MaterialTheme.colorScheme.onSurfaceVariant
 	Surface(
 		shape = RoundedCornerShape(50),
-		color = MaterialTheme.colorScheme.surfaceContainerHigh,
+		color = MaterialTheme.colorScheme.surfaceContainer,
 		modifier = modifier,
 	) {
 		Row(

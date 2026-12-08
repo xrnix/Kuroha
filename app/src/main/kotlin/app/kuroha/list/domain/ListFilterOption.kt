@@ -6,15 +6,15 @@ import app.kuroha.R
 import app.kuroha.core.db.entity.toEntity
 import app.kuroha.core.model.FavouriteCategory
 import app.kuroha.core.model.LocalMangaSource
-import app.kuroha.core.model.titleResId
+import app.kuroha.core.model.MissingMangaSource
+import app.kuroha.core.model.getStoredTitleOrNull
 import app.kuroha.core.model.unwrap
-import app.kuroha.core.parser.external.ExternalMangaSource
+import app.kuroha.core.model.iconResId
+import app.kuroha.core.model.titleResId
 import app.kuroha.core.parser.favicon.faviconUri
-import org.koitharu.kotatsu.parsers.model.ContentType as MangaContentType
-import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.MangaSource
+import org.koitharu.kotatsu.parsers.model.MangaState
 import org.koitharu.kotatsu.parsers.model.MangaTag
-import app.kuroha.scrobbling.common.domain.model.ScrobblingStatus
 
 sealed interface ListFilterOption {
 
@@ -29,21 +29,6 @@ sealed interface ListFilterOption {
 	val groupKey: String
 
 	fun getIconData(): Any? = null
-
-	data object All : ListFilterOption {
-
-		override val titleResId: Int
-			get() = R.string.download_filter_all
-
-		override val iconResId: Int
-			get() = 0
-
-		override val titleText: CharSequence?
-			get() = null
-
-		override val groupKey: String
-			get() = "_all"
-	}
 
 	data object Downloaded : ListFilterOption {
 
@@ -60,14 +45,28 @@ sealed interface ListFilterOption {
 			get() = "_downloaded"
 	}
 
+	/** Updates feed only: entries still marked new. */
+	data object Unread : ListFilterOption {
+
+		override val titleResId: Int
+			get() = R.string.unread
+
+		override val iconResId: Int
+			get() = R.drawable.ic_unread
+
+		override val titleText: CharSequence?
+			get() = null
+
+		override val groupKey: String
+			get() = "_unread"
+	}
+
 	enum class Macro(
 		@StringRes override val titleResId: Int,
 		@DrawableRes override val iconResId: Int,
 	) : ListFilterOption {
 
 		COMPLETED(R.string.status_completed, R.drawable.ic_state_finished),
-		ONGOING(R.string.state_ongoing, R.drawable.ic_state_ongoing),
-		UNREAD(R.string.unread, R.drawable.ic_unread),
 		NEW_CHAPTERS(R.string.new_chapters, R.drawable.ic_updated),
 		FAVORITE(R.string.favourites, R.drawable.ic_heart_outline),
 		NSFW(R.string.nsfw, R.drawable.ic_nsfw),
@@ -95,6 +94,71 @@ sealed interface ListFilterOption {
 			get() = "_branch"
 	}
 
+	/**
+	 * Publication status as reported by the source. Shown as a single chip that cycles through
+	 * [CYCLE] on each tap, so [state] is null only for the "nothing picked yet" chip — an option
+	 * with a null state is never applied and never reaches SQL.
+	 */
+	data class State(
+		val state: MangaState?,
+	) : ListFilterOption {
+
+		override val titleResId: Int
+			get() = state?.titleResId ?: R.string.status
+
+		override val iconResId: Int
+			get() = state?.iconResId ?: R.drawable.ic_status
+
+		override val titleText: CharSequence?
+			get() = null
+
+		override val groupKey: String
+			get() = "_state"
+
+		companion object {
+
+			val CYCLE = listOf(
+				MangaState.ONGOING,
+				MangaState.FINISHED,
+				MangaState.PAUSED,
+			)
+		}
+	}
+
+	/**
+	 * Cycles through Off → Novel → Manga → Off as a single chip (like [State]).
+	 * [kind] is null only for the neutral inactive chip and never reaches SQL.
+	 */
+	data class ContentKind(
+		val kind: Kind?,
+	) : ListFilterOption {
+
+		enum class Kind(
+			@StringRes val titleResId: Int,
+			@DrawableRes val iconResId: Int,
+		) {
+			NOVEL(R.string.content_type_novel, R.drawable.ic_feed),
+			MANGA(R.string.content_type_manga, R.drawable.ic_feed_manga),
+		}
+
+		override val titleResId: Int
+			get() = kind?.titleResId ?: R.string.type
+
+		override val iconResId: Int
+			get() = kind?.iconResId ?: R.drawable.ic_feed_type
+
+		override val titleText: CharSequence?
+			get() = null
+
+		override val groupKey: String
+			get() = "_content_kind"
+
+		companion object {
+
+			val CYCLE = listOf(Kind.NOVEL, Kind.MANGA)
+		}
+	}
+
 	data class Tag(
 		val tag: MangaTag
 	) : ListFilterOption {
@@ -109,20 +173,6 @@ sealed interface ListFilterOption {
 
 		override val titleText: String
 			get() = tag.title
-
-		override val groupKey: String
-			get() = "_tag"
-	}
-
-	data class TagTitle(
-		override val titleText: String,
-	) : ListFilterOption {
-
-		override val titleResId: Int
-			get() = 0
-
-		override val iconResId: Int
-			get() = R.drawable.ic_tag
 
 		override val groupKey: String
 			get() = "_tag"
@@ -150,7 +200,6 @@ sealed interface ListFilterOption {
 	) : ListFilterOption {
 		override val titleResId: Int
 			get() = when (mangaSource.unwrap()) {
-				is ExternalMangaSource -> R.string.external_source
 				LocalMangaSource -> R.string.local_storage
 				else -> 0
 			}
@@ -159,8 +208,10 @@ sealed interface ListFilterOption {
 			get() = R.drawable.ic_web
 
 		override val titleText: CharSequence?
-			get() = when (val source = mangaSource.unwrap()) {
-				is ParserMangaSource -> source.title
+			get() = mangaSource.getStoredTitleOrNull() ?: when (val source = mangaSource.unwrap()) {
+				// For missing Mihon sources where the display name isn't yet known, show
+				// only the favicon icon rather than the raw "MIHON_<id>" internal name.
+				is MissingMangaSource -> if (source.name.startsWith("MIHON_")) null else source.name.ifBlank { null }
 				else -> null
 			}
 
@@ -170,45 +221,22 @@ sealed interface ListFilterOption {
 		override fun getIconData() = mangaSource.faviconUri()
 	}
 
-	data class ContentType(
-		val contentType: MangaContentType,
+	/** Internal SQL-only filter excluding specific sources (e.g. Mixed extensions in "SFW only" mode). */
+	data class ExcludeSources(
+		val sourceNames: Set<String>,
 	) : ListFilterOption {
 
 		override val titleResId: Int
-			get() = contentType.titleResId
+			get() = 0
 
 		override val iconResId: Int
-			get() = R.drawable.ic_book_page
+			get() = 0
 
 		override val titleText: CharSequence?
 			get() = null
 
 		override val groupKey: String
-			get() = "_content_type"
-	}
-
-	data class TrackingStatus(
-		val status: ScrobblingStatus,
-	) : ListFilterOption {
-
-		override val titleResId: Int
-			get() = when (status) {
-				ScrobblingStatus.PLANNED -> R.string.status_planned
-				ScrobblingStatus.READING -> R.string.status_reading
-				ScrobblingStatus.RE_READING -> R.string.status_re_reading
-				ScrobblingStatus.COMPLETED -> R.string.status_completed
-				ScrobblingStatus.ON_HOLD -> R.string.status_on_hold
-				ScrobblingStatus.DROPPED -> R.string.status_dropped
-			}
-
-		override val iconResId: Int
-			get() = R.drawable.ic_eye_tracking
-
-		override val titleText: CharSequence?
-			get() = null
-
-		override val groupKey: String
-			get() = "_tracking_status"
+			get() = "_exclude_sources"
 	}
 
 	data class Inverted(
@@ -237,6 +265,14 @@ sealed interface ListFilterOption {
 				option = Macro.FAVORITE,
 				iconResId = R.drawable.ic_heart_off,
 				titleResId = R.string.not_in_favorites,
+				titleText = null,
+			)
+
+		val NOT_COMPLETED
+			get() = Inverted(
+				option = Macro.COMPLETED,
+				iconResId = R.drawable.ic_not_completed,
+				titleResId = R.string.not_completed,
 				titleText = null,
 			)
 	}

@@ -72,7 +72,6 @@ open class RemoteListViewModel @Inject constructor(
 	settings = settings,
 	mangaDataRepository = mangaDataRepository,
 	localStorageChanges = localStorageChanges,
-	useFavoritesListMode = savedStateHandle.get<Boolean>(app.kuroha.local.ui.LocalListFragment.ARG_IN_LIBRARY) == true,
 ), FilterCoordinator.Owner {
 
 	val source = MangaSource(savedStateHandle[RemoteListFragment.ARG_SOURCE])
@@ -102,7 +101,7 @@ open class RemoteListViewModel @Inject constructor(
 				// While the silent CAPTCHA solve is in progress, suppress the error state and keep showing
 				// the loading spinner with the "Solving captcha automatically…" text instead.
 				resolvingCaptcha && list.isNullOrEmpty() ->
-					add(LoadingState(R.string.captcha_solving))
+					add(LoadingState)
 
 				list.isNullOrEmpty() && error != null -> add(
 					error.toErrorState(

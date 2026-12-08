@@ -47,14 +47,14 @@ class FavouritesCategoriesViewModel @Inject constructor(
 	}
 
 	val content = combine(
-		repository.observeCategoriesWithCovers(),
+		repository.observeCategoriesWithCovers(3),
 		observeAllCategories(),
 		specialVisibility,
 		isActionsEnabled,
 	) { cats, all, visibility, hasActions ->
-		cats.toUiList(all, visibility, hasActions)
+		cats.associate { it.category to it.covers }.toUiList(all, visibility, hasActions)
 	}.withErrorHandling()
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState))
 
 	fun deleteCategories(ids: Set<Long>) {
 		launchJob(Dispatchers.Default) {

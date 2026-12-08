@@ -16,8 +16,10 @@ import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.request.bitmapConfig
+import coil3.request.crossfade
 import coil3.toBitmap
 import okio.buffer
+import app.kuroha.R
 import app.kuroha.bookmarks.domain.Bookmark
 import app.kuroha.core.image.RegionBitmapDecoder
 import app.kuroha.core.prefs.AppSettings
@@ -59,6 +61,18 @@ fun ImageRequest.Builder.mangaExtra(manga: Manga?): ImageRequest.Builder = apply
 	extras[mangaKey] = manga
 	mangaSourceExtra(manga?.source)
 }
+
+/**
+ * Mirrors [app.kuroha.core.image.CoilImageView]'s graceful fade-in over the placeholder
+ * when covers decode from disk or network (Coil automatically skips crossfade for memory cache hits).
+ */
+fun ImageRequest.Builder.coverCrossfade(context: Context): ImageRequest.Builder = crossfade(
+	if (context.isAnimationsEnabled) {
+		context.getAnimationDuration(R.integer.config_defaultAnimTime).toInt()
+	} else {
+		0
+	},
+)
 
 /**
  * Pins a cover's disk-cache entry to a stable key derived from the manga id instead of the

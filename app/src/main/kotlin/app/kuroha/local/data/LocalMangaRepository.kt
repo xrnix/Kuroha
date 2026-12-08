@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.toCollection
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import app.kuroha.core.model.LocalMangaSource
+import app.kuroha.core.model.isBroken
 import app.kuroha.core.model.isLocal
 import app.kuroha.core.model.isNsfw
 import app.kuroha.core.parser.MangaRepository
@@ -22,10 +23,12 @@ import app.kuroha.core.util.ext.takeIfWriteable
 import app.kuroha.core.util.ext.withChildren
 import app.kuroha.local.data.index.LocalMangaIndex
 import app.kuroha.local.data.input.LocalMangaParser
+import app.kuroha.local.data.input.PdfPages
 import app.kuroha.local.data.output.LocalMangaOutput
 import app.kuroha.local.data.output.LocalMangaUtil
 import app.kuroha.local.domain.MangaLock
 import app.kuroha.local.domain.model.LocalManga
+import org.koitharu.kotatsu.parsers.InternalParsersApi
 import org.koitharu.kotatsu.parsers.model.ContentRating
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
@@ -47,6 +50,7 @@ private const val MAX_PARALLELISM = 4
 private const val FILENAME_SKIP = ".notamanga"
 
 @Singleton
+@OptIn(InternalParsersApi::class)
 class LocalMangaRepository @Inject constructor(
 	private val storageManager: LocalStorageManager,
 	private val localMangaIndex: LocalMangaIndex,
@@ -95,7 +99,7 @@ class LocalMangaRepository @Inject constructor(
 		}
 		val list = getRawList()
 		if (settings.isNsfwContentDisabled) {
-			list.removeAll { it.manga.isNsfw() }
+			list.removeAll { settings.isHiddenByContentFilter(it.manga) }
 		}
 		if (filter != null) {
 			val query = filter.query
@@ -135,12 +139,13 @@ class LocalMangaRepository @Inject constructor(
 		else -> LocalMangaParser(manga.url.toUri()).getManga(withDetails = true).manga
 	}
 
-	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> {
+	override suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> {
 		return LocalMangaParser(chapter.url.toUri()).getPages(chapter)
 	}
 
 	suspend fun delete(manga: Manga): Boolean {
 		val file = manga.url.toUri().toFile()
+		if (file.isPdfFile) PdfPages.release()
 		val result = file.deleteAwait()
 		if (result) {
 			localMangaIndex.delete(manga.id)
@@ -149,37 +154,69 @@ class LocalMangaRepository @Inject constructor(
 		return result
 	}
 
-	suspend fun deleteChapters(manga: Manga, ids: Set<Long>) = lock.withLock(manga) {
+	/** False when nothing could be deleted: some, but not all, chapters of a PDF split by its contents. */
+	suspend fun deleteChapters(manga: Manga, ids: Set<Long>): Boolean = lock.withLock(manga) {
 		val subject = if (manga.isLocal) manga else checkNotNull(findSavedManga(manga, withDetails = false)) {
 			"Manga is not stored on local storage"
 		}.manga
-		LocalMangaUtil(subject).deleteChapters(ids)
-		val updated = getDetails(subject)
-		localStorageChanges.emit(LocalManga(updated))
+		// A lone PDF's chapters are parts of one file: it goes once all of them are deleted, never page by page
+		val isPdf = subject.url.toUri().toFile().isPdfFile
+		if (isPdf && getDetails(subject).chapters.orEmpty().any { it.id !in ids }) return@withLock false
+		if (!isPdf) LocalMangaUtil(subject).deleteChapters(ids)
+		val updated = if (isPdf) null else getDetails(subject).takeUnless { it.chapters.isNullOrEmpty() }
+		if (updated == null) {
+			// Like Mihon, a download with no chapters left is removed outright. The empty archive used
+			// to stay on disk and in the index, so the "downloaded" badge never went away.
+			delete(subject)
+		} else {
+			localStorageChanges.emit(LocalManga(updated))
+		}
+		true
 	}
 
 	suspend fun getRemoteManga(localManga: Manga): Manga? {
 		return runCatchingCancellable {
-			LocalMangaParser(localManga.url.toUri()).getMangaInfo()?.takeUnless { it.isLocal }
+			// A broken source has no repository to load from, so there is no remote counterpart to
+			// offer - an imported folder would otherwise show up as a title from an "Unknown" source
+			LocalMangaParser(localManga.url.toUri()).getMangaInfo()?.takeUnless { it.isLocal || it.isBroken }
 		}.onFailure {
 			it.printStackTraceDebug()
 		}.getOrNull()
 	}
 
-	suspend fun findSavedManga(remoteManga: Manga, withDetails: Boolean = true): LocalManga? = runCatchingCancellable {
+	/**
+	 * Index-only lookup of a downloaded copy. Unlike [findSavedManga] this never falls back to
+	 * scanning storage, so it costs a single indexed query when nothing is downloaded and is cheap
+	 * enough to run before showing anything.
+	 */
+	suspend fun findSavedMangaIndexed(remoteManga: Manga): LocalManga? = runCatchingCancellable {
+		localMangaIndex.get(remoteManga.id, withDetails = true)
+	}.onFailure {
+		it.printStackTraceDebug()
+	}.getOrNull()
+
+	suspend fun findSavedManga(
+		remoteManga: Manga,
+		withDetails: Boolean = true,
+		skipIndex: Boolean = false,
+	): LocalManga? = runCatchingCancellable {
 		// very fast path
-		localMangaIndex.get(remoteManga.id, withDetails)?.let { cached ->
-			return@runCatchingCancellable cached
+		if (!skipIndex) {
+			localMangaIndex.get(remoteManga.id, withDetails)?.let { cached ->
+				return@runCatchingCancellable cached
+			}
 		}
+		val dirs = storageManager.getReadableDirs()
 		// fast path
-		LocalMangaParser.find(storageManager.getReadableDirs(), remoteManga)?.let {
-			return it.getManga(withDetails)
+		LocalMangaParser.find(dirs, remoteManga)?.let {
+			return@runCatchingCancellable it.getManga(withDetails)
 		}
 		// slow path
-		val files = getAllFiles()
-		return channelFlow {
+		val files = getAllFiles(dirs).toList()
+		val dispatcher = Dispatchers.IO.limitedParallelism(MAX_PARALLELISM)
+		channelFlow {
 			for (file in files) {
-				launch {
+				launch(dispatcher) {
 					val mangaInput = LocalMangaParser.getOrNull(file)
 					runCatchingCancellable {
 						val mangaInfo = mangaInput?.getMangaInfo()
@@ -236,7 +273,7 @@ class LocalMangaRepository @Inject constructor(
 	}
 
 	fun getRawListAsFlow(): Flow<LocalManga> = channelFlow {
-		val files = getAllFiles()
+		val files = getAllFiles(storageManager.getReadableDirs())
 		val dispatcher = Dispatchers.IO.limitedParallelism(MAX_PARALLELISM)
 		for (file in files) {
 			launch(dispatcher) {
@@ -253,11 +290,12 @@ class LocalMangaRepository @Inject constructor(
 
 	private suspend fun getRawList(): ArrayList<LocalManga> = getRawListAsFlow().toCollection(ArrayList())
 
-	private suspend fun getAllFiles() = storageManager.getReadableDirs()
+	private suspend fun getAllFiles(dirs: List<File>) = dirs
 		.asSequence()
 		.flatMap { dir ->
 			dir.withChildren { children -> children.filterNot { it.isHidden || it.shouldSkip() }.toList() }
 		}
+
 
 	private fun Collection<LocalManga>.unwrap(): List<Manga> = map { it.manga }
 

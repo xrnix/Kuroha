@@ -75,8 +75,6 @@ class LazyMihonMangaRepository(
 
 	override suspend fun getFreshDetails(manga: Manga): Manga = resolve(manga).getFreshDetails(manga)
 
-	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> = resolve().getPages(chapter)
-
 	override suspend fun getPages(manga: Manga, chapter: MangaChapter): List<MangaPage> = resolve().getPages(manga, chapter)
 
 	override suspend fun getPageUrl(page: MangaPage): String = resolve().getPageUrl(page)

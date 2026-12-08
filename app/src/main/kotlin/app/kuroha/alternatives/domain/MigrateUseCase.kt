@@ -31,6 +31,7 @@ constructor(
 	suspend operator fun invoke(
 		oldManga: Manga,
 		newManga: Manga,
+		@Suppress("UNUSED_PARAMETER") migrateProgress: Boolean = true,
 	) {
 		Log.i(TAG, "Migration started: ${oldManga.debugRef()} -> ${newManga.debugRef()}")
 		try {
@@ -124,7 +125,7 @@ constructor(
 				}
 				val prevInfo = scrobbler.getScrobblingInfoOrNull(oldDetails.id) ?: continue
 				scrobbler.unregisterScrobbling(oldDetails.id)
-				scrobbler.linkManga(newDetails.id, prevInfo.targetId)
+				scrobbler.linkManga(newDetails.id, prevInfo.targetId, fallbackStatus = prevInfo.status ?: ScrobblingStatus.READING)
 				scrobbler.updateScrobblingInfo(
 					mangaId = newDetails.id,
 					rating = prevInfo.rating,
