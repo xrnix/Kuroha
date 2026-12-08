@@ -156,6 +156,78 @@ class MainNavigationDelegate(
 			}
 			onNavigationItemSelected(itemId)
 		}
+		scheduleTabPrewarm(lifecycleOwner)
+	}
+
+	/**
+	 * Pre-instantiates inactive bottom-nav tabs one per main-thread idle turn (after the initial
+	 * tab has drawn) in HIDDEN + STARTED state so the very first switch to any section is instant
+	 * without slowing down cold start or leaking hidden menu providers.
+	 */
+	private fun scheduleTabPrewarm(lifecycleOwner: LifecycleOwner) {
+		val pending = ArrayDeque<Class<out Fragment>>()
+		for (item in settings.mainNavItems) {
+			val cls = fragmentClassForItemId(item.id) ?: continue
+			if (fragmentManager.findFragmentByTag(cls.name) == null) {
+				pending.addLast(cls)
+			}
+		}
+		if (pending.isEmpty()) return
+
+		var idleHandler: android.os.MessageQueue.IdleHandler? = null
+		val cancelPrewarm = {
+			idleHandler?.let { android.os.Looper.myQueue().removeIdleHandler(it) }
+			idleHandler = null
+			pending.clear()
+		}
+		lifecycleOwner.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+			override fun onDestroy(owner: LifecycleOwner) {
+				cancelPrewarm()
+			}
+		})
+
+		navBar.postDelayed({
+			if (fragmentManager.isDestroyed || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+				return@postDelayed
+			}
+			val handler = android.os.MessageQueue.IdleHandler {
+				if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) {
+					idleHandler = null
+					return@IdleHandler false
+				}
+				while (pending.isNotEmpty()) {
+					val cls = pending.removeFirst()
+					val tag = cls.name
+					if (fragmentManager.findFragmentByTag(tag) != null) continue
+					val fragment = fragmentManager.fragmentFactory.instantiate(cls.classLoader!!, cls.name)
+					fragmentManager.beginTransaction()
+						.setReorderingAllowed(true)
+						.add(R.id.container, fragment, tag)
+						.hide(fragment)
+						.setMaxLifecycle(fragment, Lifecycle.State.STARTED)
+						.commitAllowingStateLoss()
+					break
+				}
+				val hasMore = pending.isNotEmpty()
+				if (!hasMore) idleHandler = null
+				hasMore
+			}
+			idleHandler = handler
+			android.os.Looper.myQueue().addIdleHandler(handler)
+		}, 350L)
+	}
+
+	private fun fragmentClassForItemId(@IdRes itemId: Int): Class<out Fragment>? = when (itemId) {
+		R.id.nav_history -> HistoryListFragment::class.java
+		R.id.nav_favorites -> FavouritesContainerFragment::class.java
+		R.id.nav_explore -> DiscoverFragment::class.java
+		R.id.nav_sources -> ExploreFragment::class.java
+		R.id.nav_feed -> FeedFragment::class.java
+		R.id.nav_local -> LocalListFragment::class.java
+		R.id.nav_suggestions -> SuggestionsFragment::class.java
+		R.id.nav_bookmarks -> AllBookmarksFragment::class.java
+		R.id.nav_updated -> UpdatesFragment::class.java
+		else -> null
 	}
 
 	fun observeTitle() = callbackFlow {
