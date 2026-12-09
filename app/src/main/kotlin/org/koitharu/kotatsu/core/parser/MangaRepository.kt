@@ -15,8 +15,6 @@ import org.koitharu.kotatsu.core.model.MissingMangaSource
 import org.koitharu.kotatsu.core.model.TestMangaSource
 import org.koitharu.kotatsu.core.model.UnknownMangaSource
 import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
-import org.koitharu.kotatsu.core.parser.bundle.LiveMangaParser
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
 import org.koitharu.kotatsu.core.parser.external.ExternalMangaRepository
 import org.koitharu.kotatsu.core.parser.external.ExternalMangaSource
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
@@ -106,7 +104,6 @@ interface MangaRepository {
 		private val loaderContext: MangaLoaderContext,
 		private val contentCache: MemoryContentCache,
 		private val mirrorSwitcher: MirrorSwitcher,
-		private val parsersUpdater: ParsersUpdater,
 		private val mihonExtensionManager: MihonExtensionManager,
 	) {
 
@@ -168,14 +165,17 @@ interface MangaRepository {
 		}
 
 		private fun createRepository(source: MangaSource): MangaRepository? = when (source) {
-			is ParserMangaSource -> if (ActiveParsers.findSource(source.name) != null) {
-				ParserMangaRepository(
-					parser = LiveMangaParser(source.name, loaderContext, parsersUpdater),
-					cache = contentCache,
-					mirrorSwitcher = mirrorSwitcher,
-				)
-			} else {
-				null
+			is ParserMangaSource -> {
+				val resolved = ActiveParsers.findSource(source.name)
+				if (resolved != null) {
+					ParserMangaRepository(
+						parser = ActiveParsers.bundle.newParser(resolved, loaderContext),
+						cache = contentCache,
+						mirrorSwitcher = mirrorSwitcher,
+					)
+				} else {
+					null
+				}
 			}
 
 			is MihonMangaSource -> MihonMangaRepository(

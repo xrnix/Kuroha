@@ -7,6 +7,7 @@ import org.koitharu.kotatsu.core.cache.MemoryContentCache
 import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.core.exceptions.InteractiveActionRequiredException
 import org.koitharu.kotatsu.core.exceptions.ProxyConfigException
+import org.koitharu.kotatsu.core.parser.rust.RustMangaParser
 import org.koitharu.kotatsu.core.prefs.SourceSettings
 import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.MangaParserAuthProvider
@@ -78,6 +79,16 @@ class ParserMangaRepository(
 		parser.getPageUrl(page).also { result ->
 			check(result.isNotEmpty()) { "Page url is empty" }
 		}
+	}
+
+	override suspend fun getImageStream(pageUrl: String, page: MangaPage): Response? {
+		val rustParser = parser as? RustMangaParser ?: return null
+		return rustParser.fetchImageResponse(pageUrl, page)
+	}
+
+	override suspend fun getCoverStream(url: String): Response? {
+		val rustParser = parser as? RustMangaParser ?: return null
+		return rustParser.fetchImageResponse(url, null)
 	}
 
 	override suspend fun getFilterOptions(): MangaListFilterOptions = filterOptionsLazy.get()

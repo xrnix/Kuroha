@@ -25,7 +25,7 @@ import org.koitharu.kotatsu.sourcescore.domain.DismissalConsent
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.os.AppValidator
 import org.koitharu.kotatsu.core.os.RomCompat
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
+import org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.CrashReportActivity
 import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
@@ -66,7 +66,7 @@ open class BaseApp : Application(), Configuration.Provider {
 	lateinit var workScheduleManager: WorkScheduleManager
 
 	@Inject
-	lateinit var parsersUpdater: ParsersUpdater
+	lateinit var kurohaSourcesManager: KurohaSourcesManager
 
 	@Inject
 	lateinit var appLogger: org.koitharu.kotatsu.core.logs.AppLogger
@@ -89,8 +89,8 @@ open class BaseApp : Application(), Configuration.Provider {
 		if (ACRA.isACRASenderServiceProcess()) {
 			return
 		}
-		// Before anything gets to ask which sources there are: the answer is in the parsers kept from the last run
-		parsersUpdater.start(this)
+		// Re-verify and activate any cached Ed25519-signed external source repository
+		kurohaSourcesManager.start()
 		appLogger.setEnabled(settings.isVerboseLoggingEnabled)
 		AppCompatDelegate.setDefaultNightMode(settings.theme)
 		// TLS 1.3 support for Android < 10
