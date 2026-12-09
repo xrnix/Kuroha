@@ -39,9 +39,6 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
-
       - name: Cache Cargo registry and Rust build
         uses: actions/cache@v4
         with:
@@ -54,6 +51,12 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/**/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
+
+      - name: Install cargo-ndk
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
 
       - name: Build Rust kuroha-sources JNI libraries
         working-directory: rust
