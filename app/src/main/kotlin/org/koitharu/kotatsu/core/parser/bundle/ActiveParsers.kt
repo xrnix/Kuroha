@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 object ActiveParsers {
 
 	/** What is waited for the parsers kept from the last run, by whoever needs the sources before they are loaded. */
-	private const val STARTUP_TIMEOUT_MS = 1_000L
+	private const val STARTUP_TIMEOUT_MS = 3_000L
 
 	/** The app ships with zero built-in manga sources; all sources are loaded from verified external repositories. */
 	val builtIn: ParsersBundle = EmptyParsersBundle

@@ -109,8 +109,24 @@ interface MangaRepository {
 
 		private val cache = ArrayMap<MangaSource, WeakReference<MangaRepository>>()
 
+		@Volatile
+		private var cachedGeneration: Int = -1
+
+		private fun ensureGenerationFresh() {
+			val gen = ActiveParsers.generation
+			if (cachedGeneration != gen) {
+				synchronized(cache) {
+					if (cachedGeneration != gen) {
+						cache.clear()
+						cachedGeneration = gen
+					}
+				}
+			}
+		}
+
 		@AnyThread
 		fun create(source: MangaSource): MangaRepository {
+			ensureGenerationFresh()
 			val unwrapped = resolveFreshSource(unwrap(source))
 			val isExternalMissing = unwrapped is MissingMangaSource && unwrapped.name.startsWith("MIHON_")
 			when (unwrapped) {
@@ -136,17 +152,19 @@ interface MangaRepository {
 					lazyRepo
 				}
 			}
-			cache[unwrapped]?.get()?.let { return it }
+			cache[unwrapped]?.get()?.let { cached ->
+				if (cached !is EmptyMangaRepository) return cached
+			}
 			return synchronized(cache) {
-				cache[unwrapped]?.get()?.let { return it }
+				cache[unwrapped]?.get()?.let { cached ->
+					if (cached !is EmptyMangaRepository) return cached
+				}
 				val repository = createRepository(unwrapped)
-				if (repository != null) {
+				if (repository != null && repository !is EmptyMangaRepository) {
 					cache[unwrapped] = WeakReference(repository)
 					repository
 				} else {
-					EmptyMangaRepository(unwrapped).also {
-						cache[unwrapped] = WeakReference(it)
-					}
+					EmptyMangaRepository(unwrapped)
 				}
 			}
 		}
@@ -157,9 +175,15 @@ interface MangaRepository {
 		}
 
 		private fun resolveFreshSource(source: MangaSource): MangaSource {
-			if (source is MissingMangaSource && source.name.startsWith("MIHON_")) {
-				mihonExtensionManager.initialize()
-				return ResolveMangaSource(source.name)
+			if (source is MissingMangaSource) {
+				if (source.name.startsWith("MIHON_")) {
+					mihonExtensionManager.initialize()
+					return ResolveMangaSource(source.name)
+				}
+				ActiveParsers.findSource(source.name)?.let { return it }
+			}
+			if (source is ParserMangaSource) {
+				ActiveParsers.findSource(source.name)?.let { return it }
 			}
 			return source
 		}

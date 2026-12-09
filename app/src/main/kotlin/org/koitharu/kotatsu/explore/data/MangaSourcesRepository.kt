@@ -170,7 +170,9 @@ class MangaSourcesRepository @Inject constructor(
 			mapNotNullTo(ArrayList(size)) { it.mangaSource as? ParserMangaSource }
 		}
 		if (locale != null) {
-			sources.retainAll { it.locale == locale }
+			sources.retainAll {
+				it.locale == locale || (locale.isNotEmpty() && it.availableLanguages.any { l -> l.equals(locale, ignoreCase = true) })
+			}
 		}
 		if (excludeBroken) {
 			sources.removeAll { it.isBroken }
@@ -697,5 +699,6 @@ class MangaSourcesRepository @Inject constructor(
 		return ResolvedSource(active, active.languageDisplayName)
 	}
 
-	private fun String.toMangaSourceOrNull(): ParserMangaSource? = ActiveParsers.findSource(this)
+	private fun String.toMangaSourceOrNull(): ParserMangaSource? =
+		ActiveParsers.findSource(this)?.takeIf { it.name == this }
 }

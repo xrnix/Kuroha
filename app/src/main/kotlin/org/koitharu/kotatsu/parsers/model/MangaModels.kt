@@ -12,6 +12,21 @@ interface MangaSource {
 	val name: String
 }
 
+data class SourceVariant(
+	val id: String,
+	val lang: String,
+	val baseUrl: String,
+	val domain: String,
+	val nsfw: Boolean = false,
+	val requiresWebview: Boolean = false,
+	val engine: String? = null,
+	val headers: Map<String, String> = emptyMap(),
+) : Serializable {
+	companion object {
+		private const val serialVersionUID: Long = 1L
+	}
+}
+
 open class ParserMangaSource(
 	override val name: String,
 	val title: String,
@@ -22,7 +37,17 @@ open class ParserMangaSource(
 	val requiresWebview: Boolean = false,
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),
+	val variants: List<SourceVariant> = emptyList(),
 ) : MangaSource, Serializable {
+
+	val availableLanguages: List<String>
+		get() = variants.map { it.lang }.filter { it.isNotEmpty() }.distinct()
+
+	val availableDomains: List<String>
+		get() = variants.map { it.domain }.filter { it.isNotEmpty() }.distinct()
+
+	val isMultiLanguage: Boolean
+		get() = availableLanguages.size > 1
 
 	override fun equals(other: Any?): Boolean {
 		if (this === other) return true

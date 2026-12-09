@@ -750,26 +750,54 @@ private fun ConfigKeyItem(
 	shape: Shape,
 ) {
 	when (key) {
-		is ConfigKey.Domain -> {
-			var domain by rememberPrefString(prefs, key.key, "")
-			var showDialog by remember { mutableStateOf(false) }
-			SettingsItem(
-				title = stringResource(R.string.domain),
-				subtitle = domain.ifEmpty { stringResource(R.string.default_s, key.defaultValue) },
+		is ConfigKey.Language -> {
+			var selected by rememberPrefString(prefs, key.key, key.defaultValue)
+			val entries = remember(key) { key.presetValues.values.toList() }
+			val entryValues = remember(key) { key.presetValues.keys.toList() }
+			ListSettingsItem(
+				title = stringResource(R.string.language),
+				entries = entries,
+				entryValues = entryValues,
+				selectedValue = selected.ifEmpty { key.defaultValue },
+				onValueChange = { selected = it },
 				icon = R.drawable.ic_language,
 				shape = shape,
-				onClick = { showDialog = true },
 			)
-			if (showDialog) {
-				TextInputDialog(
+		}
+
+		is ConfigKey.Domain -> {
+			var domain by rememberPrefString(prefs, key.key, "")
+			if (key.presetValues.size > 1) {
+				val presets = remember(key) { key.presetValues.toList() }
+				ListSettingsItem(
 					title = stringResource(R.string.domain),
-					initialValue = domain,
-					hint = key.defaultValue,
-					keyboardType = KeyboardType.Uri,
-					isValid = { it.trim().isEmpty() || DomainValidator.isValidDomain(it.trim()) },
-					onConfirm = { domain = it.trim() },
-					onDismiss = { showDialog = false },
+					entries = presets,
+					entryValues = presets,
+					selectedValue = domain.ifEmpty { key.defaultValue },
+					onValueChange = { domain = it },
+					icon = R.drawable.ic_language,
+					shape = shape,
 				)
+			} else {
+				var showDialog by remember { mutableStateOf(false) }
+				SettingsItem(
+					title = stringResource(R.string.domain),
+					subtitle = domain.ifEmpty { stringResource(R.string.default_s, key.defaultValue) },
+					icon = R.drawable.ic_language,
+					shape = shape,
+					onClick = { showDialog = true },
+				)
+				if (showDialog) {
+					TextInputDialog(
+						title = stringResource(R.string.domain),
+						initialValue = domain,
+						hint = key.defaultValue,
+						keyboardType = KeyboardType.Uri,
+						isValid = { it.trim().isEmpty() || DomainValidator.isValidDomain(it.trim()) },
+						onConfirm = { domain = it.trim() },
+						onDismiss = { showDialog = false },
+					)
+				}
 			}
 		}
 

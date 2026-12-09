@@ -12,6 +12,11 @@ sealed class ConfigKey<T>(
 			get() = presetValues.firstOrNull().orEmpty()
 	}
 
+	class Language(
+		val presetValues: Map<String, String>,
+		override val defaultValue: String,
+	) : ConfigKey<String>("language")
+
 	class ShowSuspiciousContent(
 		override val defaultValue: Boolean,
 	) : ConfigKey<Boolean>("show_suspicious")

@@ -17,6 +17,7 @@ object KurohaRustBridge {
 		ignoreUnknownKeys = true
 		isLenient = true
 		coerceInputValues = true
+		encodeDefaults = true
 	}
 
 	@Volatile
@@ -91,7 +92,7 @@ object KurohaRustBridge {
 	): List<RustSourceSummary> {
 		requireLoaded()
 		val raw = nativeLoadSignedIndex(signedJson, publicKeyB64, timeoutSecs)
-		return decodeEnvelope(raw, source = null, headers = Headers.EMPTY)
+		return decodeEnvelope(raw, source = null, headers = Headers.EMPTY, fallbackUrl = "")
 	}
 
 	fun clearIndex() {
@@ -106,48 +107,79 @@ object KurohaRustBridge {
 		}
 	}
 
-	fun popular(source: MangaSource, page: Int, headers: Headers): List<RustManga> {
+	fun popular(
+		source: MangaSource,
+		sourceId: String,
+		page: Int,
+		headers: Headers,
+		fallbackUrl: String = "",
+	): List<RustManga> {
 		requireLoaded()
-		val raw = nativePopular(source.name, page.coerceAtLeast(1))
-		return decodeEnvelope(raw, source, headers)
+		val raw = nativePopular(sourceId, page.coerceAtLeast(1))
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
 	fun search(
 		source: MangaSource,
+		sourceId: String,
 		query: String,
 		page: Int,
 		filters: RustSearchFilters,
 		headers: Headers,
+		fallbackUrl: String = "",
 	): List<RustManga> {
 		requireLoaded()
 		val filtersJson = json.encodeToString(filters)
-		val raw = nativeSearch(source.name, query, page.coerceAtLeast(1), filtersJson)
-		return decodeEnvelope(raw, source, headers)
+		val raw = nativeSearch(sourceId, query, page.coerceAtLeast(1), filtersJson)
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
-	fun details(source: MangaSource, url: String, headers: Headers): RustManga {
+	fun details(
+		source: MangaSource,
+		sourceId: String,
+		url: String,
+		headers: Headers,
+		fallbackUrl: String = url,
+	): RustManga {
 		requireLoaded()
-		val raw = nativeDetails(source.name, url)
-		return decodeEnvelope(raw, source, headers)
+		val raw = nativeDetails(sourceId, url)
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
-	fun chapters(source: MangaSource, url: String, headers: Headers): List<RustChapter> {
+	fun chapters(
+		source: MangaSource,
+		sourceId: String,
+		url: String,
+		headers: Headers,
+		fallbackUrl: String = url,
+	): List<RustChapter> {
 		requireLoaded()
-		val raw = nativeChapters(source.name, url)
-		return decodeEnvelope(raw, source, headers)
+		val raw = nativeChapters(sourceId, url)
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
-	fun pages(source: MangaSource, url: String, headers: Headers): List<RustPage> {
+	fun pages(
+		source: MangaSource,
+		sourceId: String,
+		url: String,
+		headers: Headers,
+		fallbackUrl: String = url,
+	): List<RustPage> {
 		requireLoaded()
-		val raw = nativePages(source.name, url)
-		return decodeEnvelope(raw, source, headers)
+		val raw = nativePages(sourceId, url)
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
-	fun fetchImage(source: MangaSource, page: RustPage, headers: Headers): ByteArray {
+	fun fetchImage(
+		source: MangaSource,
+		sourceId: String,
+		page: RustPage,
+		headers: Headers,
+	): ByteArray {
 		requireLoaded()
 		val pageJson = json.encodeToString(page)
 		return try {
-			nativeFetchImage(source.name, pageJson)
+			nativeFetchImage(sourceId, pageJson)
 		} catch (e: IOException) {
 			val msg = e.message.orEmpty()
 			if (msg.startsWith("CLOUDFLARE|")) {
@@ -174,13 +206,14 @@ object KurohaRustBridge {
 		raw: String,
 		source: MangaSource?,
 		headers: Headers,
+		fallbackUrl: String,
 	): T {
 		val env = json.decodeFromString<RustEnvelope<T>>(raw)
 		if (env.ok && env.data != null) {
 			return env.data
 		}
 		val errMsg = env.error ?: "Unknown Rust engine error"
-		val errUrl = env.url.orEmpty()
+		val errUrl = env.url.orEmpty().ifEmpty { fallbackUrl }
 		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked" || env.status == 403)) {
 			throw CloudFlareProtectedException(errUrl, source, headers)
 		}

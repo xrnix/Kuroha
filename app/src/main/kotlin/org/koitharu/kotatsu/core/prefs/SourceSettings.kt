@@ -66,6 +66,11 @@ class SourceSettings(context: Context, source: MangaSource) : MangaSourceConfig 
 				?.nullIfEmpty()
 				?: key.defaultValue
 
+			is ConfigKey.Language -> prefs.getString(key.key, key.defaultValue)
+				?.trim()
+				?.takeIf { it in key.presetValues }
+				?: key.defaultValue
+
 			is ConfigKey.ShowSuspiciousContent -> prefs.getBoolean(key.key, key.defaultValue)
 			is ConfigKey.SplitByTranslations -> prefs.getBoolean(key.key, key.defaultValue)
 			is ConfigKey.PreferredImageServer -> prefs.getString(key.key, key.defaultValue)?.nullIfEmpty()
@@ -77,6 +82,7 @@ class SourceSettings(context: Context, source: MangaSource) : MangaSourceConfig 
 	operator fun <T> set(key: ConfigKey<T>, value: T) = prefs.edit {
 		when (key) {
 			is ConfigKey.Domain -> putString(key.key, value as String?)
+			is ConfigKey.Language -> putString(key.key, value as String?)
 			is ConfigKey.ShowSuspiciousContent -> putBoolean(key.key, value as Boolean)
 			is ConfigKey.UserAgent -> putString(key.key, (value as String?)?.sanitizeHeaderValue())
 			is ConfigKey.SplitByTranslations -> putBoolean(key.key, value as Boolean)
@@ -100,6 +106,7 @@ class SourceSettings(context: Context, source: MangaSource) : MangaSourceConfig 
 
 		const val KEY_INTERCEPT_CLOUDFLARE = "intercept_cloudflare"
 		const val KEY_DOMAIN = "domain"
+		const val KEY_LANGUAGE = "language"
 		const val KEY_NO_CAPTCHA = "no_captcha"
 		const val KEY_NO_AUTO_CAPTCHA = "no_auto_captcha"
 		const val KEY_SLOWDOWN = "slowdown"

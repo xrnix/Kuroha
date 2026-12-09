@@ -90,7 +90,7 @@ class SourceSettingsViewModel @Inject constructor(
 			}
 		}
 		if (repository is ParserMangaRepository) {
-			if (key == SourceSettings.KEY_DOMAIN) {
+			if (key == SourceSettings.KEY_DOMAIN || key == SourceSettings.KEY_LANGUAGE) {
 				browserUrl.value = "https://${repository.domain}"
 			}
 		}

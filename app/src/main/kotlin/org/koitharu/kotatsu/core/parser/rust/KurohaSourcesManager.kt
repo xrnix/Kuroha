@@ -72,17 +72,16 @@ class KurohaSourcesManager @Inject constructor(
 						timeoutSecs = DEFAULT_TIMEOUT_SECS,
 					)
 					val updatedMs = prefs.getLong(KEY_UPDATED_MS, indexFile.lastModified())
-					ActiveParsers.activate(
-						RustParsersBundle(
-							summaries = summaries,
-							version = updatedMs / 1000L,
-							revision = "${summaries.size} sources",
-						),
+					val bundle = RustParsersBundle(
+						summaries = summaries,
+						version = updatedMs / 1000L,
+						revision = "kuroha-sources",
 					)
+					ActiveParsers.activate(bundle)
 					_status.value = KurohaRepoStatus(
-						isActivated = summaries.isNotEmpty(),
+						isActivated = bundle.sources.isNotEmpty(),
 						repoUrl = savedRepoUrl(),
-						sourceCount = summaries.size,
+						sourceCount = bundle.sources.size,
 						lastUpdatedMs = updatedMs,
 						isLoading = false,
 						lastError = null,
@@ -136,22 +135,21 @@ class KurohaSourcesManager @Inject constructor(
 					.putString(KEY_REPO_URL, cleanUrl)
 					.putLong(KEY_UPDATED_MS, now)
 					.apply()
-				ActiveParsers.activate(
-					RustParsersBundle(
-						summaries = summaries,
-						version = now / 1000L,
-						revision = "${summaries.size} sources",
-					),
+				val bundle = RustParsersBundle(
+					summaries = summaries,
+					version = now / 1000L,
+					revision = "kuroha-sources",
 				)
+				ActiveParsers.activate(bundle)
 				_status.value = KurohaRepoStatus(
-					isActivated = summaries.isNotEmpty(),
+					isActivated = bundle.sources.isNotEmpty(),
 					repoUrl = cleanUrl,
-					sourceCount = summaries.size,
+					sourceCount = bundle.sources.size,
 					lastUpdatedMs = now,
 					isLoading = false,
 					lastError = null,
 				)
-				summaries.size
+				bundle.sources.size
 			}
 		}
 		result.onFailure { err ->
