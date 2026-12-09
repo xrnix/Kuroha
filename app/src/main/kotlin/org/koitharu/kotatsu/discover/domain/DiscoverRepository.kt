@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.discover.domain
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -124,13 +126,13 @@ class DiscoverRepository @Inject constructor(
 			DiscoverWindow.MONTH -> "SCORE_DESC"
 		}
 		val genres = listOfNotNull(filter.genre)
-		val items = anilist.fetchMedia(
+		val items = anilist.fetchMediaPages(
 			sort = sort,
 			type = filter.type,
 			genres = genres,
-			perPage = TOP_SIZE,
+			count = TOP_SIZE,
 			force = force,
-		).applyReaderFilters()
+		).applyReaderFilters(excludeKnown = false)
 		emit(DiscoverSection(items, isFinal = true))
 	}
 
@@ -147,25 +149,47 @@ class DiscoverRepository @Inject constructor(
 	}
 
 	suspend fun getForYou(filter: DiscoverFilter): List<Manga> {
-		val genres = if (filter.genre != null) {
-			listOf(filter.genre)
-		} else {
-			val own = runCatchingCancellable { profiles.get().taste }.getOrDefault(emptyMap())
-			own.entries
-				.sortedByDescending { it.value }
-				.mapNotNull { entry ->
-					AniListDiscoverClient.STANDARD_GENRES.firstOrNull {
-						it.equals(entry.key, ignoreCase = true)
-					}
-				}
-				.take(1)
+		if (filter.genre != null) {
+			return anilist.fetchMedia(
+				sort = "TRENDING_DESC",
+				type = filter.type,
+				genres = listOf(filter.genre),
+				perPage = ROW_SIZE,
+			).applyReaderFilters()
 		}
-		return anilist.fetchMedia(
-			sort = "TRENDING_DESC",
-			type = filter.type,
-			genres = genres,
-			perPage = ROW_SIZE,
-		).applyReaderFilters()
+		val own = runCatchingCancellable { profiles.get().taste }.getOrDefault(emptyMap())
+		val topGenres = own.entries
+			.sortedByDescending { it.value }
+			.mapNotNull { entry ->
+				AniListDiscoverClient.STANDARD_GENRES.firstOrNull {
+					it.equals(entry.key, ignoreCase = true)
+				}
+			}
+			.distinct()
+			.take(FOR_YOU_GENRES)
+		if (topGenres.size <= 1) {
+			return anilist.fetchMedia(
+				sort = "TRENDING_DESC",
+				type = filter.type,
+				genres = topGenres,
+				perPage = ROW_SIZE,
+			).applyReaderFilters()
+		}
+		val lists = coroutineScope {
+			topGenres.map { genre ->
+				async {
+					anilist.fetchMedia(
+						sort = "TRENDING_DESC",
+						type = filter.type,
+						genres = listOf(genre),
+						perPage = FOR_YOU_PER_GENRE,
+					)
+				}
+			}.awaitAll()
+		}
+		return DiscoverRanking.interleave(lists)
+			.distinctBy { DiscoverRanking.titleKey(it.title) }
+			.applyReaderFilters()
 	}
 
 	/**
@@ -237,20 +261,28 @@ class DiscoverRepository @Inject constructor(
 		.lowercase()
 		.replace(NON_ALNUM_REGEX, "")
 
-	private suspend fun List<Manga>.applyReaderFilters(): List<Manga> {
+	private suspend fun List<Manga>.applyReaderFilters(excludeKnown: Boolean = true): List<Manga> {
 		val bl = blacklist
 		val dismissed = dismissals.get()
+		val known = if (excludeKnown) {
+			runCatchingCancellable { profiles.get().knownTitles }.getOrDefault(emptySet())
+		} else {
+			emptySet()
+		}
 		return filter { manga ->
 			!manga.isNsfw() &&
 				manga !in bl &&
-				!dismissed.matches(manga)
+				!dismissed.matches(manga) &&
+				(!excludeKnown || !DiscoverRanking.isKnown(manga, known))
 		}
 	}
 
 	companion object {
 		private const val TAG_MATCH_THRESHOLD = 0.8f
-		private const val ROW_SIZE = 20
-		private const val TOP_SIZE = 30
+		private const val ROW_SIZE = 30
+		private const val TOP_SIZE = 100
+		private const val FOR_YOU_GENRES = 3
+		private const val FOR_YOU_PER_GENRE = 20
 		private const val LIKE_SEEDS_LIMIT = 8
 		private const val MAX_LIKE_SEEDS = 3
 		private const val RESOLVE_CONCURRENCY = 8

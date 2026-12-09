@@ -1,5 +1,8 @@
 package org.koitharu.kotatsu.discover.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,6 +39,44 @@ class AniListDiscoverClient @Inject constructor(
 		pageCache.clear()
 	}
 
+	suspend fun fetchMediaPages(
+		sort: String,
+		type: ContentType? = null,
+		genres: List<String> = emptyList(),
+		count: Int = 100,
+		force: Boolean = false,
+	): List<Manga> {
+		val target = count.coerceAtLeast(1)
+		if (target <= MAX_PER_PAGE) {
+			return fetchMedia(
+				sort = sort,
+				type = type,
+				genres = genres,
+				perPage = target,
+				page = 1,
+				force = force,
+			)
+		}
+		val pageCount = (target + MAX_PER_PAGE - 1) / MAX_PER_PAGE
+		val pages = coroutineScope {
+			(1..pageCount).map { pageNum ->
+				async {
+					fetchMedia(
+						sort = sort,
+						type = type,
+						genres = genres,
+						perPage = MAX_PER_PAGE,
+						page = pageNum,
+						force = force,
+					)
+				}
+			}.awaitAll()
+		}
+		return pages.flatten()
+			.distinctBy { it.id }
+			.take(target)
+	}
+
 	suspend fun fetchMedia(
 		sort: String,
 		type: ContentType? = null,
@@ -44,13 +85,14 @@ class AniListDiscoverClient @Inject constructor(
 		page: Int = 1,
 		force: Boolean = false,
 	): List<Manga> {
-		val key = "$sort|${type?.name}|${genres.joinToString(",")}|$page|$perPage"
+		val clampedPerPage = perPage.coerceIn(1, MAX_PER_PAGE)
+		val key = "$sort|${type?.name}|${genres.joinToString(",")}|$page|$clampedPerPage"
 		if (!force) {
 			pageCache[key]?.takeIf { it.isFresh() }?.let { return it.items }
 		}
 		val variables = JSONObject().apply {
 			put("page", page)
-			put("perPage", perPage)
+			put("perPage", clampedPerPage)
 			put("sort", JSONArray().put(sort))
 			when (type) {
 				ContentType.MANGA -> put("country", "JP")
@@ -211,6 +253,7 @@ class AniListDiscoverClient @Inject constructor(
 		private const val ENDPOINT = "https://graphql.anilist.co"
 		private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 		private const val CACHE_TTL_MS = 15 * 60_000L
+		private const val MAX_PER_PAGE = 50
 		private const val ANILIST_ID_OFFSET = 9_100_000_000L
 		private val HTML_TAG_REGEX = Regex("<[^>]+>")
 
