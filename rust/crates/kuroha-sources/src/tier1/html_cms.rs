@@ -1,8 +1,8 @@
 use crate::error::{Result, SourceError};
 use crate::html::{
-    collect_chapter_links, collect_manga_links, collect_page_images, doc_first_text,
-    extract_chapter_number, extract_image_attr, first_attr, first_text, looks_like_chapter_url,
-    meta_title, parse_html, resolve_url, select, select_in,
+    collect_chapter_links, collect_manga_cards, collect_page_images, doc_first_text,
+    extract_chapter_number, extract_image_attr, first_attr, first_content_image, first_text,
+    looks_like_chapter_url, meta_image, meta_title, parse_html, resolve_url, select, select_in,
 };
 use crate::http::HttpClient;
 use crate::model::{Chapter, CmsEngine, Manga, Page, SourceConfig};
@@ -194,7 +194,7 @@ fn profile(engine: CmsEngine) -> CmsProfile {
         },
         // MangaReader family (mangakakalot / mangahub / mangapanda / mangahere clones)
         CmsEngine::MangaHub | CmsEngine::MangaCatalog => CmsProfile {
-            popular_path: "/popular?page={page}",
+            popular_path: "/popular/page/{page}",
             search_path: "/search?q={query}",
             item_sel: "div.media-manga, div.list-item, div.manga-item",
             link_sel: "h4.media-heading a, div.media-left a, a",
@@ -264,13 +264,13 @@ pub async fn popular(
     if items.is_empty() && page == 1 {
         if let Ok(home_html) = http.get_text(&cfg.base_url, &cfg.headers, Some(&cfg.base_url)).await {
             let doc = parse_html(&home_html);
-            items = collect_manga_links(&doc, &cfg.base_url, &cfg.base_url)
+            items = collect_manga_cards(&doc, &cfg.base_url, &cfg.base_url, &cfg.image_attrs)
                 .into_iter()
-                .map(|(u, title)| Manga {
+                .map(|(u, title, cover_url)| Manga {
                     id: u.clone(),
                     title,
                     url: u,
-                    cover_url: None,
+                    cover_url,
                     author: None,
                     description: None,
                     genres: vec![],
@@ -297,6 +297,20 @@ pub async fn search(
     query: &str,
     page: u32,
 ) -> Result<Vec<Manga>> {
+    // MangaCatalog sites have no server-side search endpoint (Mihon filters popular client-side).
+    if matches!(engine, CmsEngine::MangaCatalog) {
+        let all = popular(http, cfg, engine, 1).await?;
+        let q = query.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            return Ok(all);
+        }
+        let filtered: Vec<Manga> = all
+            .iter()
+            .filter(|m| m.title.to_ascii_lowercase().contains(&q))
+            .cloned()
+            .collect();
+        return Ok(if filtered.is_empty() { all } else { filtered });
+    }
     let p = profile(engine);
     let base = cfg.base_url.trim_end_matches('/');
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
@@ -312,8 +326,38 @@ pub async fn search(
                 .replace("{page}", &page.to_string())
         )
     };
-    let html = http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await?;
-    Ok(parse_listing(&html, cfg, &p))
+    let html = match http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await {
+        Ok(h) => h,
+        Err(SourceError::HttpStatus { status: 404, .. }) => {
+            let all = popular(http, cfg, engine, 1).await?;
+            let q = query.trim().to_ascii_lowercase();
+            let filtered: Vec<Manga> = all
+                .iter()
+                .filter(|m| q.is_empty() || m.title.to_ascii_lowercase().contains(&q))
+                .cloned()
+                .collect();
+            return Ok(filtered);
+        }
+        Err(e) => return Err(e),
+    };
+    let mut items = parse_listing(&html, cfg, &p);
+    if items.is_empty() {
+        let doc = parse_html(&html);
+        items = collect_manga_cards(&doc, &cfg.base_url, &url, &cfg.image_attrs)
+            .into_iter()
+            .map(|(u, title, cover_url)| Manga {
+                id: u.clone(),
+                title,
+                url: u,
+                cover_url,
+                author: None,
+                description: None,
+                genres: vec![],
+                status: None,
+            })
+            .collect();
+    }
+    Ok(items)
 }
 
 fn parse_listing(html: &str, cfg: &SourceConfig, p: &CmsProfile) -> Vec<Manga> {
@@ -345,8 +389,16 @@ fn parse_listing(html: &str, cfg: &SourceConfig, p: &CmsProfile) -> Vec<Manga> {
         }
         let cover_url = select_in(el, cover_sel)
             .into_iter()
-            .next()
-            .and_then(|img| extract_image_attr(img, &cfg.image_attrs, &cfg.base_url));
+            .find_map(|img| {
+                extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                    .filter(|u| !crate::html::is_junk_cover_image(u))
+            })
+            .or_else(|| {
+                select_in(el, "img").into_iter().find_map(|img| {
+                    extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                        .filter(|u| !crate::html::is_junk_cover_image(u))
+                })
+            });
         out.push(Manga {
             id: url.clone(),
             title,
@@ -386,11 +438,13 @@ pub async fn details(
             .as_deref()
             .unwrap_or(p.details_desc_sel),
     );
+    let cover_url = meta_image(&doc, &cfg.base_url)
+        .or_else(|| first_content_image(&doc, &cfg.base_url, &cfg.image_attrs));
     Ok(Manga {
         id: url.to_string(),
         title,
         url: url.to_string(),
-        cover_url: None,
+        cover_url,
         author: None,
         description,
         genres: vec![],
@@ -406,6 +460,71 @@ pub async fn chapters(
 ) -> Result<Vec<Chapter>> {
     let p = profile(engine);
     let html = http.get_text(url, &cfg.headers, Some(&cfg.base_url)).await?;
+    if engine == CmsEngine::MangaBox {
+        let api_info = {
+            let doc = parse_html(&html);
+            select(&doc, "[data-api-url][data-chapter-url-template]")
+                .into_iter()
+                .next()
+                .and_then(|container| {
+                    let slug = container.value().attr("data-comic-slug").map(str::trim).filter(|s| !s.is_empty())?.to_string();
+                    let api_tpl = container.value().attr("data-api-url").map(str::trim).filter(|s| !s.is_empty())?.to_string();
+                    let ch_tpl = container.value().attr("data-chapter-url-template").unwrap_or("").to_string();
+                    let raw_api = resolve_url(&cfg.base_url, &api_tpl.replace("__SLUG__", &slug))?;
+                    let abs_api = if raw_api.contains("limit=") {
+                        raw_api
+                    } else if raw_api.contains('?') {
+                        format!("{raw_api}&limit=-1")
+                    } else {
+                        format!("{raw_api}?limit=-1")
+                    };
+                    Some((slug, ch_tpl, abs_api))
+                })
+        };
+        if let Some((slug, ch_tpl, abs_api)) = api_info {
+            match http.get_json::<serde_json::Value>(&abs_api, &cfg.headers, Some(&cfg.base_url)).await {
+                Ok(val) => {
+                    if let Some(arr) = val.pointer("/data/chapters").and_then(|v| v.as_array()) {
+                        let base = cfg.base_url.trim_end_matches('/');
+                        let mut api_out = Vec::with_capacity(arr.len());
+                        for o in arr {
+                            let Some(ch_slug) = o.get("chapter_slug").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                                continue;
+                            };
+                            let ch_url = if !ch_tpl.is_empty() {
+                                let rel = ch_tpl
+                                    .replace("__SLUG__", &slug)
+                                    .replace("__MANGA__", &slug)
+                                    .replace("__CHAPTER__", ch_slug);
+                                resolve_url(base, &rel).unwrap_or_else(|| format!("{base}/manga/{slug}/{ch_slug}"))
+                            } else {
+                                format!("{base}/manga/{slug}/{ch_slug}")
+                            };
+                            let name = o.get("chapter_name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(ch_slug).to_string();
+                            let number = o.get("chapter_num").and_then(|v| v.as_f64()).map(|n| n as f32).or_else(|| extract_chapter_number(&name));
+                            let date_upload = o.get("updated_at").and_then(|v| v.as_str()).map(str::to_string);
+                            api_out.push(Chapter {
+                                id: ch_url.clone(),
+                                number,
+                                name,
+                                url: ch_url,
+                                date_upload,
+                            });
+                        }
+                        if !api_out.is_empty() {
+                            return Ok(api_out);
+                        }
+                    }
+                }
+                Err(err @ SourceError::HttpStatus { status, cloudflare, .. })
+                    if cloudflare || status == 403 || status == 503 =>
+                {
+                    return Err(err);
+                }
+                Err(_) => {}
+            }
+        }
+    }
     let doc = parse_html(&html);
     let item_sel = cfg
         .selectors

@@ -84,6 +84,7 @@ impl HostGate {
 pub struct HttpClient {
     client: Client,
     fallback_client: Client,
+    firefox_client: Client,
     insecure_client: Client,
     /// Per-host `(cookie_header, user_agent)` injected by cfsolve / external CF solver.
     clearance: Arc<RwLock<HashMap<String, (String, String)>>>,
@@ -113,6 +114,15 @@ impl HttpClient {
             .build()
             .map_err(|e| SourceError::Config(format!("failed to build fallback wreq client: {e}")))?;
 
+        let firefox_client = Client::builder()
+            .emulation(Emulation::Firefox139)
+            .cookie_store(true)
+            .timeout(Duration::from_secs(timeout_secs))
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(wreq::redirect::Policy::limited(8))
+            .build()
+            .map_err(|e| SourceError::Config(format!("failed to build firefox wreq client: {e}")))?;
+
         let insecure_client = Client::builder()
             .emulation(Emulation::Chrome137)
             .cookie_store(true)
@@ -128,6 +138,7 @@ impl HttpClient {
         Ok(Self {
             client,
             fallback_client,
+            firefox_client,
             insecure_client,
             clearance: Arc::new(RwLock::new(HashMap::new())),
             cf_attempted: Arc::new(RwLock::new(HashSet::new())),
@@ -141,9 +152,36 @@ impl HttpClient {
         if normalized.is_empty() || cookie.trim().is_empty() {
             return;
         }
-        if let Ok(mut guard) = self.clearance.write() {
-            guard.insert(normalized, (cookie, user_agent));
+        self.set_domain_clearance(&normalized, cookie, user_agent);
+    }
+
+    fn lookup_clearance<'a>(
+        guard: &'a HashMap<String, (String, String)>,
+        host: &str,
+    ) -> Option<&'a (String, String)> {
+        if let Some(found) = guard.get(host) {
+            return Some(found);
         }
+        if let Some(stripped) = host.strip_prefix("www.") {
+            if let Some(found) = guard.get(stripped) {
+                return Some(found);
+            }
+        } else {
+            let www = format!("www.{host}");
+            if let Some(found) = guard.get(&www) {
+                return Some(found);
+            }
+        }
+        let mut candidate = host;
+        while let Some((_, parent)) = candidate.split_once('.') {
+            if parent.contains('.') {
+                if let Some(found) = guard.get(parent) {
+                    return Some(found);
+                }
+            }
+            candidate = parent;
+        }
+        None
     }
 
     fn has_clearance(&self, url: &str) -> bool {
@@ -156,34 +194,33 @@ impl HttpClient {
         let Ok(guard) = self.clearance.read() else {
             return false;
         };
-        if guard.contains_key(&host) {
-            return true;
-        }
-        let mut candidate = host.as_str();
-        while let Some((_, parent)) = candidate.split_once('.') {
-            if parent.contains('.') && guard.contains_key(parent) {
-                return true;
-            }
-            candidate = parent;
-        }
-        false
+        Self::lookup_clearance(&guard, &host).is_some()
     }
 
     fn active_client(&self, url: &str) -> &Client {
-        if self.has_clearance(url) {
-            &self.fallback_client
-        } else {
-            &self.client
+        if let Some(host) = Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
+        {
+            if let Ok(guard) = self.clearance.read() {
+                if let Some((_cookie, ua)) = Self::lookup_clearance(&guard, &host) {
+                    if ua.contains("iPhone") || ua.contains("iPad") {
+                        return &self.fallback_client;
+                    }
+                    if ua.contains("Firefox") {
+                        return &self.firefox_client;
+                    }
+                    return &self.client;
+                }
+            }
         }
+        &self.client
     }
 
     async fn try_solve_cloudflare(&self, url: &str) -> bool {
         if std::env::var("KUROHA_DISABLE_CFSOLVE").is_ok() {
             return false;
         }
-        let Some((bin, prof)) = cfsolve_paths() else {
-            return false;
-        };
         let Some(host) = Url::parse(url)
             .ok()
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
@@ -213,35 +250,93 @@ impl HttpClient {
         let Ok(_permit) = sem.acquire().await else {
             return false;
         };
-        let id = CF_SOLVE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let work_dir = std::env::temp_dir().join(format!("kuroha_cfsolve_{}_{}", std::process::id(), id));
-        let _ = std::fs::remove_dir_all(&work_dir);
-        let target_url = url.to_string();
-        let output = tokio::time::timeout(
-            Duration::from_secs(18),
-            tokio::process::Command::new(&bin)
-                .arg("--page")
-                .arg(&target_url)
-                .arg(&work_dir)
-                .arg("--solve")
-                .arg("--fingerprint")
-                .arg(&prof)
-                .output(),
-        )
-        .await;
-        let _ = std::fs::remove_dir_all(&work_dir);
-        let Ok(Ok(out)) = output else {
-            return false;
-        };
-        if !out.status.success() {
-            return false;
+        if let Some((bin, prof)) = cfsolve_paths() {
+            let id = CF_SOLVE_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let work_dir = std::env::temp_dir().join(format!("kuroha_cfsolve_{}_{}", std::process::id(), id));
+            let _ = std::fs::remove_dir_all(&work_dir);
+            let target_url = url.to_string();
+            let output = tokio::time::timeout(
+                Duration::from_secs(18),
+                tokio::process::Command::new(&bin)
+                    .arg("--page")
+                    .arg(&target_url)
+                    .arg(&work_dir)
+                    .arg("--solve")
+                    .arg("--fingerprint")
+                    .arg(&prof)
+                    .output(),
+            )
+            .await;
+            let _ = std::fs::remove_dir_all(&work_dir);
+            if let Ok(Ok(out)) = output {
+                if out.status.success() {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    for line in stdout.lines() {
+                        let trimmed = line.trim();
+                        if trimmed.starts_with("cf_clearance=") {
+                            self.set_domain_clearance(&host, trimmed.to_string(), CFSOLVE_SAFARI_UA.to_string());
+                            return true;
+                        }
+                    }
+                }
+            }
         }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("cf_clearance=") {
-                self.set_domain_clearance(&host, trimmed.to_string(), CFSOLVE_SAFARI_UA.to_string());
-                return true;
+        // Fallback: headless kuroha-wry WebView solver when KUROHA_WRY_BIN or KUROHA_USE_WRY=1 is set
+        if let Some(wry_bin) = std::env::var_os("KUROHA_WRY_BIN")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                if std::env::var_os("KUROHA_USE_WRY").is_some() {
+                    std::env::var_os("HOME")
+                        .map(|h| PathBuf::from(h).join(".local/opt/kuroha-reader/bin/kuroha-wry"))
+                        .filter(|p| p.is_file())
+                } else {
+                    None
+                }
+            })
+        {
+            let target_url = if let Ok(p) = Url::parse(url) {
+                format!("{}://{}/", p.scheme(), p.host_str().unwrap_or(&host))
+            } else {
+                url.to_string()
+            };
+            let mut cmd = tokio::process::Command::new(&wry_bin);
+            cmd.env("GDK_BACKEND", "x11")
+                .arg("--mode")
+                .arg("cf_solve")
+                .arg("--url")
+                .arg(&target_url)
+                .arg("--timeout-ms")
+                .arg("25000")
+                .arg("--headless");
+            if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(32), cmd.output()).await {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                for line in stdout.lines() {
+                    if let Some(json_str) = line.trim().strip_prefix("KUROHA_WRY_JSON:") {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(json_str) {
+                            if v.get("ok").and_then(|b| b.as_bool()) == Some(true) {
+                                let ua = v.get("userAgent").and_then(|u| u.as_str()).unwrap_or("").to_string();
+                                let cookie_hdr = v.get("cookies")
+                                    .and_then(|c| c.as_array())
+                                    .map(|arr| {
+                                        arr.iter()
+                                            .filter_map(|c| {
+                                                let n = c.get("name")?.as_str()?;
+                                                let val = c.get("value")?.as_str()?;
+                                                Some(format!("{n}={val}"))
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join("; ")
+                                    })
+                                    .unwrap_or_default();
+                                if !cookie_hdr.is_empty() {
+                                    self.set_domain_clearance(&host, cookie_hdr, ua);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         false
@@ -252,7 +347,7 @@ impl HttpClient {
         let host = url::Url::parse(url_or_host)
             .ok()
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
-            .unwrap_or_else(|| url_or_host.to_ascii_lowercase());
+            .unwrap_or_else(|| url_or_host.trim_start_matches('.').to_ascii_lowercase());
         if let Ok(mut guard) = self.clearance.write() {
             guard.insert(host, (cookie_header, user_agent));
         }
@@ -282,22 +377,7 @@ impl HttpClient {
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
         {
             if let Ok(guard) = self.clearance.read() {
-                let mut lookup = guard.get(&host);
-                if lookup.is_none() {
-                    // Cloudflare clearance cookies are normally scoped to the
-                    // registrable domain; reuse a parent-host clearance for CDNs.
-                    let mut candidate = host.as_str();
-                    while let Some((_, parent)) = candidate.split_once('.') {
-                        if parent.contains('.') {
-                            if let Some(found) = guard.get(parent) {
-                                lookup = Some(found);
-                                break;
-                            }
-                        }
-                        candidate = parent;
-                    }
-                }
-                if let Some((cookie, ua)) = lookup {
+                if let Some((cookie, ua)) = Self::lookup_clearance(&guard, &host) {
                     if let Ok(hv) = HeaderValue::from_str(cookie) {
                         map.insert(COOKIE, hv);
                     }
@@ -306,13 +386,15 @@ impl HttpClient {
                     {
                         map.insert(USER_AGENT, hv);
                     }
-                    // Match iOS Safari document Accept header when using cfsolve clearance
-                    map.insert(
-                        ACCEPT,
-                        HeaderValue::from_static(
-                            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                        ),
-                    );
+                    // Match iOS Safari document Accept header only when using iOS/cfsolve clearance
+                    if ua.contains("iPhone") || ua.contains("iPad") {
+                        map.insert(
+                            ACCEPT,
+                            HeaderValue::from_static(
+                                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -358,6 +440,31 @@ impl HttpClient {
             })
     }
 
+    pub async fn get_bytes_and_header(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        referer: Option<&str>,
+        header_name: &str,
+    ) -> Result<(Vec<u8>, Option<String>)> {
+        let resp = self.send_get(url, headers, referer).await?;
+        let hdr_val = resp
+            .headers()
+            .get(header_name)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        let bytes = resp
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| SourceError::Network {
+                url: url.to_string(),
+                message: e.to_string(),
+                is_dns: false,
+            })?;
+        Ok((bytes, hdr_val))
+    }
+
     pub async fn get_json<T: serde::de::DeserializeOwned>(
         &self,
         url: &str,
@@ -367,6 +474,18 @@ impl HttpClient {
         let mut hdrs = headers.clone();
         hdrs.entry("Accept".to_string())
             .or_insert_with(|| "application/json, text/plain, */*".to_string());
+        let same_site = referer
+            .and_then(|r| url::Url::parse(r).ok())
+            .zip(url::Url::parse(url).ok())
+            .map(|(r, u)| r.host_str() == u.host_str())
+            .unwrap_or(true);
+        hdrs.entry("Sec-Fetch-Site".to_string()).or_insert_with(|| {
+            if same_site { "same-origin" } else { "cross-site" }.to_string()
+        });
+        hdrs.entry("Sec-Fetch-Mode".to_string())
+            .or_insert_with(|| "cors".to_string());
+        hdrs.entry("Sec-Fetch-Dest".to_string())
+            .or_insert_with(|| "empty".to_string());
         let text = self.get_text(url, &hdrs, referer).await?;
         serde_json::from_str(&text).map_err(|e| {
             let preview: String = text.chars().take(120).collect();
@@ -524,6 +643,23 @@ impl HttpClient {
         hdrs.insert(
             ACCEPT,
             HeaderValue::from_static("image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"),
+        );
+        let img_same_host = referer
+            .and_then(|r| Url::parse(r).ok())
+            .zip(Url::parse(&req_url).ok())
+            .map(|(r, u)| r.host_str() == u.host_str())
+            .unwrap_or(false);
+        hdrs.insert(
+            HeaderName::from_static("sec-fetch-site"),
+            HeaderValue::from_static(if img_same_host { "same-origin" } else { "cross-site" }),
+        );
+        hdrs.insert(
+            HeaderName::from_static("sec-fetch-mode"),
+            HeaderValue::from_static("no-cors"),
+        );
+        hdrs.insert(
+            HeaderName::from_static("sec-fetch-dest"),
+            HeaderValue::from_static("image"),
         );
 
         let mut resp = match self.active_client(&req_url).get(&req_url).headers(hdrs.clone()).send().await {
@@ -698,18 +834,51 @@ impl HttpClient {
                             .and_then(|v| v.to_str().ok())
                             .is_some_and(|s| s.to_ascii_lowercase().contains("cloudflare"));
                     if !self.has_clearance(url) {
-                        // First try Safari26_2 fallback client (fast, often passes soft CF rules)
-                        let mut fb_hdrs = hdrs.clone();
-                        fb_hdrs.remove(REFERER);
-                        if let Ok(r2) = self.fallback_client.get(url).headers(fb_hdrs).send().await {
+                        // Try 1: origin Referer on Chrome137 (fixes same-origin API/hotlink 403s like ailurascans)
+                        if let Ok(parsed) = Url::parse(url) {
+                            if let (Some(scheme), Some(host)) = (Some(parsed.scheme()), parsed.host_str()) {
+                                let origin_ref = format!("{scheme}://{host}/");
+                                let mut ref_hdrs = hdrs.clone();
+                                if let Ok(hv) = HeaderValue::from_str(&origin_ref) {
+                                    ref_hdrs.insert(REFERER, hv);
+                                    if let Ok(r_ref) = self.client.get(url).headers(ref_hdrs.clone()).send().await {
+                                        if r_ref.status().is_success() {
+                                            return Ok(r_ref);
+                                        }
+                                    }
+                                    if let Ok(r_fb_ref) = self.fallback_client.get(url).headers(ref_hdrs).send().await {
+                                        if r_fb_ref.status().is_success() {
+                                            return Ok(r_fb_ref);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Try 2: Chrome137 without Referer
+                        let mut no_ref_hdrs = hdrs.clone();
+                        no_ref_hdrs.remove(REFERER);
+                        if referer.is_some() {
+                            if let Ok(r_noref) = self.client.get(url).headers(no_ref_hdrs.clone()).send().await {
+                                if r_noref.status().is_success() {
+                                    return Ok(r_noref);
+                                }
+                            }
+                        }
+                        // Try 3: Safari26_2 and Firefox139 fallback clients without Referer (often pass soft CF rules)
+                        if let Ok(r2) = self.fallback_client.get(url).headers(no_ref_hdrs.clone()).send().await {
                             if r2.status().is_success() {
                                 return Ok(r2);
                             }
                         }
-                        // If Cloudflare challenge, invoke native pure-Rust cfsolve solver
+                        if let Ok(r_ff) = self.firefox_client.get(url).headers(no_ref_hdrs).send().await {
+                            if r_ff.status().is_success() {
+                                return Ok(r_ff);
+                            }
+                        }
+                        // Try 4: If Cloudflare challenge, invoke native pure-Rust cfsolve solver
                         if is_cf_hdr && self.try_solve_cloudflare(url).await {
                             let solved_hdrs = self.build_headers(url, headers, referer);
-                            if let Ok(r3) = self.fallback_client.get(url).headers(solved_hdrs).send().await {
+                            if let Ok(r3) = self.active_client(url).get(url).headers(solved_hdrs).send().await {
                                 return check_response(url, r3).await;
                             }
                         }

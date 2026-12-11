@@ -165,7 +165,7 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         .get_text(&chapters_url, &cfg.headers, Some(&full))
         .await?;
     let doc = Html::parse_document(&html);
-    let sel = Selector::parse("ul.chapter-list a.hover-underline[href*='/chapter/']").ok();
+    let sel = Selector::parse("ul.chapter-list a[href*='/chapter/']").ok();
     let name = Selector::parse("span.chp-title").ok();
     let date = Selector::parse("span.chp-time").ok();
     let mut out = Vec::new();

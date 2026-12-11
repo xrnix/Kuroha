@@ -140,14 +140,24 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
             parse_json_manga_list(&json, s, cfg)
         }
         DeclarativeMode::Html => {
+            let mut orig_cf_err: Option<SourceError> = None;
             let mut res = match http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await {
                 Ok(html) => parse_html_manga_list(&html, s, cfg),
-                Err(_) if page == 1 && url != cfg.base_url => Err(SourceError::ParseMismatch("fallback".into())),
+                Err(e) if page == 1 && url != cfg.base_url => {
+                    if matches!(e, SourceError::HttpStatus { cloudflare: true, .. }) {
+                        orig_cf_err = Some(e);
+                    }
+                    Err(SourceError::ParseMismatch("fallback".into()))
+                }
                 Err(e) => return Err(e),
             };
             if res.is_err() && page == 1 && url.trim_end_matches('/') != cfg.base_url.trim_end_matches('/') {
-                if let Ok(home_html) = http.get_text(&cfg.base_url, &cfg.headers, Some(&cfg.base_url)).await {
-                    res = parse_html_manga_list(&home_html, s, cfg);
+                match http.get_text(&cfg.base_url, &cfg.headers, Some(&cfg.base_url)).await {
+                    Ok(home_html) => res = parse_html_manga_list(&home_html, s, cfg),
+                    Err(e) if orig_cf_err.is_none() && matches!(e, SourceError::HttpStatus { cloudflare: true, .. }) => {
+                        orig_cf_err = Some(e);
+                    }
+                    Err(_) => {}
                 }
             }
             if res.as_ref().map(|v| v.is_empty()).unwrap_or(true) && page == 1 {
@@ -167,6 +177,11 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
                 let sm = sitemap_mangas(http, cfg).await;
                 if !sm.is_empty() {
                     res = Ok(sm);
+                }
+            }
+            if res.is_err() {
+                if let Some(cf) = orig_cf_err {
+                    return Err(cf);
                 }
             }
             res
@@ -632,6 +647,28 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
                 headers: Default::default(),
             })
             .collect();
+    }
+    if out.is_empty() {
+        let unescaped = html.replace("\\/", "/");
+        if let Ok(re) = Regex::new(r#"(?i)(?:https?:)?//[^"'\s<>\\]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\s<>\\]*)?"#) {
+            let mut seen = std::collections::HashSet::new();
+            for cap in re.find_iter(&unescaped) {
+                let raw = cap.as_str();
+                let u = if raw.starts_with("//") { format!("https:{raw}") } else { raw.to_string() };
+                let low = u.to_ascii_lowercase();
+                if low.contains("logo") || low.contains("icon") || low.contains("avatar") || low.contains("banner") || low.contains("favicon") {
+                    continue;
+                }
+                if seen.insert(u.clone()) {
+                    out.push(Page {
+                        index: out.len(),
+                        image_url: u,
+                        referer: Some(url.to_string()),
+                        headers: Default::default(),
+                    });
+                }
+            }
+        }
     }
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(

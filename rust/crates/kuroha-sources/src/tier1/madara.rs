@@ -1,8 +1,9 @@
 use crate::error::{Result, SourceError};
 use crate::html::{
-    collect_chapter_links, collect_manga_links, collect_page_images, doc_first_text,
-    extract_chapter_number, extract_image_attr, first_attr, first_text, looks_like_chapter_url,
-    meta_title, parse_html, resolve_url, select, select_in,
+    collect_chapter_links, collect_manga_cards, collect_page_images, doc_first_text,
+    extract_chapter_number, extract_image_attr, first_attr, first_text, is_junk_cover_image,
+    looks_like_chapter_url, meta_description, meta_image, meta_title, parse_html, resolve_url,
+    select, select_in,
 };
 use crate::http::HttpClient;
 use crate::model::{Chapter, Manga, Page, SearchFilters, SourceConfig};
@@ -14,6 +15,7 @@ fn base(cfg: &SourceConfig) -> &str {
 pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
     let url = if let Some(tmpl) = &cfg.selectors.popular_url {
         tmpl.replace("{base_url}", base(cfg))
+            .replace("{base}", base(cfg))
             .replace("{page}", &page.to_string())
     } else {
         format!("{}/manga/page/{page}/?m_orderby=views", base(cfg))
@@ -103,13 +105,13 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
 
 fn generic_manga_links(html: &str, cfg: &SourceConfig) -> Vec<Manga> {
     let doc = parse_html(html);
-    collect_manga_links(&doc, &cfg.base_url, &cfg.base_url)
+    collect_manga_cards(&doc, &cfg.base_url, &cfg.base_url, &cfg.image_attrs)
         .into_iter()
-        .map(|(url, title)| Manga {
+        .map(|(url, title, cover_url)| Manga {
             id: url.clone(),
             title,
             url,
-            cover_url: None,
+            cover_url,
             author: None,
             description: None,
             genres: vec![],
@@ -126,9 +128,26 @@ pub async fn search(
     _filters: &SearchFilters,
 ) -> Result<Vec<Manga>> {
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    let url = format!("{}/page/{page}/?s={encoded}&post_type=wp-manga", base(cfg));
+    let url = if page > 1 {
+        format!("{}/page/{page}/?s={encoded}&post_type=wp-manga", base(cfg))
+    } else {
+        format!("{}/?s={encoded}&post_type=wp-manga", base(cfg))
+    };
     let html = http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await?;
-    Ok(parse_listing(&html, cfg))
+    let mut items = parse_listing(&html, cfg);
+    if items.is_empty() {
+        items = generic_manga_links(&html, cfg);
+    }
+    if items.is_empty() {
+        let fb_url = format!("{}/?s={encoded}", base(cfg));
+        if let Ok(fb_html) = http.get_text(&fb_url, &cfg.headers, Some(&cfg.base_url)).await {
+            items = parse_listing(&fb_html, cfg);
+            if items.is_empty() {
+                items = generic_manga_links(&fb_html, cfg);
+            }
+        }
+    }
+    Ok(items)
 }
 
 fn parse_listing(html: &str, cfg: &SourceConfig) -> Vec<Manga> {
@@ -173,8 +192,10 @@ fn parse_listing(html: &str, cfg: &SourceConfig) -> Vec<Manga> {
         }
         let cover_url = select_in(el, cover_sel)
             .into_iter()
-            .next()
-            .and_then(|img| extract_image_attr(img, &cfg.image_attrs, &cfg.base_url));
+            .find_map(|img| {
+                extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                    .filter(|u| !is_junk_cover_image(u))
+            });
         out.push(Manga {
             id: url.clone(),
             title,
@@ -214,7 +235,8 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
             .details_desc
             .as_deref()
             .unwrap_or("div.description-summary div.summary__content, div.summary__content"),
-    );
+    )
+    .or_else(|| meta_description(&doc));
     let cover_url = select(
         &doc,
         cfg.selectors
@@ -223,8 +245,11 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
             .unwrap_or("div.summary_image img"),
     )
     .into_iter()
-    .next()
-    .and_then(|img| extract_image_attr(img, &cfg.image_attrs, &cfg.base_url));
+    .find_map(|img| {
+        extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+            .filter(|u| !is_junk_cover_image(u))
+    })
+    .or_else(|| meta_image(&doc, &cfg.base_url));
     let genres = select(
         &doc,
         cfg.selectors
@@ -260,28 +285,45 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
 
     // Modern Madara sites load chapters via POST <manga_url>/ajax/chapters/ (or ?t=1)
     if list.is_empty() || cfg.selectors.use_new_chapter_endpoint.unwrap_or(false) {
+        let mut cf_err: Option<SourceError> = None;
         for suffix in ["/ajax/chapters/", "/ajax/chapters/?t=1"] {
             let ajax_url = format!("{}{suffix}", url.trim_end_matches('/'));
-            if let Ok(ajax_html) = http.post_form_text(&ajax_url, &[], &ajax_hdrs, Some(url)).await {
-                let mut ajax_list = parse_chapters_html(&ajax_html, cfg);
-                if ajax_list.is_empty() {
-                    let doc = parse_html(&ajax_html);
-                    for (ch_url, name) in collect_chapter_links(&doc, &cfg.base_url, url) {
-                        let name = if name.is_empty() { ch_url.clone() } else { name };
-                        ajax_list.push(Chapter {
-                            id: ch_url.clone(),
-                            number: extract_chapter_number(&name),
-                            name,
-                            url: ch_url,
-                            date_upload: None,
-                        });
+            match http.post_form_text(&ajax_url, &[], &ajax_hdrs, Some(url)).await {
+                Ok(ajax_html) => {
+                    let mut ajax_list = parse_chapters_html(&ajax_html, cfg);
+                    if ajax_list.is_empty() {
+                        let doc = parse_html(&ajax_html);
+                        for (ch_url, name) in collect_chapter_links(&doc, &cfg.base_url, url) {
+                            let name = if name.is_empty() { ch_url.clone() } else { name };
+                            ajax_list.push(Chapter {
+                                id: ch_url.clone(),
+                                number: extract_chapter_number(&name),
+                                name,
+                                url: ch_url,
+                                date_upload: None,
+                            });
+                        }
+                    }
+                    if !ajax_list.is_empty() {
+                        list = ajax_list;
+                        cf_err = None;
+                        break;
                     }
                 }
-                if !ajax_list.is_empty() {
-                    list = ajax_list;
-                    break;
+                Err(err @ SourceError::HttpStatus { status, cloudflare, .. })
+                    if cloudflare || status == 403 || status == 503 =>
+                {
+                    if cf_err.is_none() {
+                        cf_err = Some(err);
+                    }
                 }
+                Err(_) => {}
             }
+        }
+        if list.is_empty()
+            && let Some(err) = cf_err
+        {
+            return Err(err);
         }
     }
 

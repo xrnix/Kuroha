@@ -120,10 +120,11 @@ class RustParsersBundle(
 		byName = lookup
 	}
 
-	override fun findSource(name: String): ParserMangaSource? = byName[name]
+	override fun findSource(name: String): ParserMangaSource? =
+		byName[name] ?: KotatsuSourceMigrationMap.resolveKurohaId(name)?.let { byName[it] }
 
 	override fun newParser(source: ParserMangaSource, context: MangaLoaderContext): MangaParser {
-		val resolved = byName[source.name] ?: source
+		val resolved = findSource(source.name) ?: source
 		return RustMangaParser(resolved, context)
 	}
 

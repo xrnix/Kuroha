@@ -70,9 +70,7 @@ fun MangaSource(name: String?): MangaSource {
 		}
 		return MihonExtensionManager.getByName(name) ?: MissingMangaSource(name)
 	}
-	ActiveParsers.sources.forEach {
-		if (it.name == name) return it
-	}
+	ActiveParsers.findSource(name)?.let { return it }
 	return MissingMangaSource(name)
 }
 

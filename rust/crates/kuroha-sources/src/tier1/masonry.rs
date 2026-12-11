@@ -31,6 +31,9 @@ fn parse_figures(html: &str, cfg: &SourceConfig) -> Vec<Manga> {
         let Some(href) = a.value().attr("href") else {
             continue;
         };
+        if href.contains("/tag/") {
+            continue;
+        }
         let title = a
             .value()
             .attr("title")
@@ -131,7 +134,7 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
     let b = base(cfg);
     let html = http.get_text(url, &cfg.headers, Some(b)).await?;
     let doc = parse_html(&html);
-    let out: Vec<Page> = select(&doc, ".list-gallery a[href^='https://cdn.']")
+    let mut out: Vec<Page> = select(&doc, ".list-gallery a[href^='https://cdn.']")
         .into_iter()
         .filter_map(|a| a.value().attr("href").map(|s| s.to_string()))
         .enumerate()
@@ -142,6 +145,31 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
             headers: Default::default(),
         })
         .collect();
+    if out.is_empty() {
+        out = select(&doc, ".list-gallery img, div.gallery img")
+            .into_iter()
+            .filter_map(|img| extract_image_attr(img, &cfg.image_attrs, b))
+            .enumerate()
+            .map(|(idx, image_url)| Page {
+                index: idx,
+                image_url,
+                referer: Some(url.to_string()),
+                headers: Default::default(),
+            })
+            .collect();
+    }
+    if out.is_empty() {
+        out = crate::html::collect_page_images(&doc, &html, b, &cfg.image_attrs)
+            .into_iter()
+            .enumerate()
+            .map(|(idx, image_url)| Page {
+                index: idx,
+                image_url,
+                referer: Some(url.to_string()),
+                headers: Default::default(),
+            })
+            .collect();
+    }
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(
             "Masonry returned 0 pages at {url}"

@@ -1121,6 +1121,7 @@ dependencies = [
  "base64",
  "cbc",
  "ed25519-dalek",
+ "flate2",
  "hex",
  "hmac",
  "md-5",
