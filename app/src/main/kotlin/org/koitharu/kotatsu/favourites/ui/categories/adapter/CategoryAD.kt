@@ -8,6 +8,9 @@ import android.view.View.OnLongClickListener
 import android.view.View.OnTouchListener
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.shape.ShapeAppearanceModel
 import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegateViewBinding
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.util.ext.getQuantityStringSafe
@@ -16,6 +19,22 @@ import org.koitharu.kotatsu.databinding.ItemCategoriesAllBinding
 import org.koitharu.kotatsu.databinding.ItemCategoryBinding
 import org.koitharu.kotatsu.favourites.ui.categories.FavouriteCategoriesListListener
 import org.koitharu.kotatsu.list.ui.model.ListModel
+
+private fun MaterialCardView.applyGroupedCardShape(position: Int, totalCount: Int) {
+	val density = resources.displayMetrics.density
+	val outer = 24f * density
+	val inner = 4f * density
+	val isFirst = position <= 0
+	val isLast = totalCount <= 1 || position >= totalCount - 1
+	val top = if (isFirst) outer else inner
+	val bottom = if (isLast) outer else inner
+	shapeAppearanceModel = ShapeAppearanceModel.builder()
+		.setTopLeftCornerSize(top)
+		.setTopRightCornerSize(top)
+		.setBottomLeftCornerSize(bottom)
+		.setBottomRightCornerSize(bottom)
+		.build()
+}
 
 @SuppressLint("ClickableViewAccessibility")
 fun categoryAD(
@@ -40,6 +59,9 @@ fun categoryAD(
 	binding.imageViewHandle.setOnTouchListener(eventListener)
 
 	bind {
+		val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: 0
+		val count = bindingAdapter?.itemCount ?: 1
+		binding.root.applyGroupedCardShape(pos, count)
 		binding.imageViewHandle.isVisible = item.isActionsEnabled
 		binding.imageViewEdit.isVisible = item.isActionsEnabled
 		binding.textViewTitle.text = item.category.title
@@ -83,6 +105,9 @@ fun allCategoriesAD(
 	binding.imageViewVisible.setOnClickListener(eventListener)
 
 	bind {
+		val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: 0
+		val count = bindingAdapter?.itemCount ?: 1
+		binding.root.applyGroupedCardShape(pos, count)
 		binding.textViewTitle.setText(item.titleResId)
 		binding.textViewSubtitle.text = if (item.mangaCount == 0 && item.id == 0L) {
 			getString(R.string.empty)

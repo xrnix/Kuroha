@@ -248,14 +248,16 @@ fun readerModePreviewOptions(labels: List<String>): List<PreviewOption> {
 	)
 }
 
-/** Follow system / Light / Dark as mini screens; [labels] in that order. */
+/** Follow system / Light / Dark / Black as mini screens; [labels] in that order. */
 @Composable
-fun themePreviewOptions(labels: List<String>, amoled: Boolean): List<PreviewOption> {
+fun themePreviewOptions(labels: List<String>, amoled: Boolean = false): List<PreviewOption> {
 	val accent = MaterialTheme.colorScheme.primary
 	val lightBg = Color(0xFFF5F1F6)
 	val lightInk = Color(0xFF1D1B20)
-	val darkBg = if (amoled) Color.Black else Color(0xFF1D1B20)
+	val darkBg = Color(0xFF1D1B20)
 	val darkInk = Color(0xFFE6E0E9)
+	val blackBg = Color.Black
+	val blackInk = Color(0xFFF2EFF4)
 	fun DrawScope.screen(bg: Color, ink: Color) {
 		drawRect(bg)
 		block(ink.copy(alpha = 0.85f), 0.16f, 0.14f, 0.34f, 0.07f)
@@ -264,21 +266,26 @@ fun themePreviewOptions(labels: List<String>, amoled: Boolean): List<PreviewOpti
 		block(ink.copy(alpha = 0.4f), 0.16f, 0.71f, 0.42f, 0.05f)
 		block(accent, 0.58f, 0.81f, 0.26f, 0.1f, radius = 0.06f)
 	}
-	return listOf(
-		PreviewOption(labels[0]) {
-			screen(lightBg, lightInk)
-			// The dark half sits under a diagonal cut.
-			val half = Path().apply {
-				moveTo(size.width, 0f)
-				lineTo(size.width, size.height)
-				lineTo(0f, size.height)
-				close()
-			}
-			clipPath(half) { screen(darkBg, darkInk) }
-		},
-		PreviewOption(labels[1]) { screen(lightBg, lightInk) },
-		PreviewOption(labels[2]) { screen(darkBg, darkInk) },
-	)
+	return buildList {
+		add(
+			PreviewOption(labels[0]) {
+				screen(lightBg, lightInk)
+				// The dark half sits under a diagonal cut.
+				val half = Path().apply {
+					moveTo(size.width, 0f)
+					lineTo(size.width, size.height)
+					lineTo(0f, size.height)
+					close()
+				}
+				clipPath(half) { screen(if (amoled) blackBg else darkBg, darkInk) }
+			},
+		)
+		add(PreviewOption(labels[1]) { screen(lightBg, lightInk) })
+		add(PreviewOption(labels[2]) { screen(darkBg, darkInk) })
+		if (labels.size > 3) {
+			add(PreviewOption(labels[3]) { screen(blackBg, blackInk) })
+		}
+	}
 }
 
 /** List / Detailed list / Grid / Cover only as mini layouts; [labels] in that order. */

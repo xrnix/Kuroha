@@ -30,8 +30,10 @@
 					android:id="@+id/button_done"
 					android:layout_width="wrap_content"
 					android:layout_height="wrap_content"
-					android:layout_gravity="end"
+					android:layout_gravity="end|center_vertical"
 					android:layout_marginHorizontal="@dimen/toolbar_button_margin"
+					android:gravity="center"
+					android:includeFontPadding="false"
 					android:text="@string/done"
 					android:visibility="gone" />
 
@@ -49,20 +51,19 @@
 		android:orientation="vertical"
 		android:paddingHorizontal="16dp"
 		android:paddingTop="8dp"
-		android:paddingBottom="96dp"
+		android:paddingBottom="88dp"
 		app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
 		app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior"
 		tools:listitem="@layout/item_category" />
 
-	<com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+	<com.google.android.material.floatingactionbutton.FloatingActionButton
 		android:id="@+id/fab_add"
-		style="@style/Widget.Kotatsu.Expressive.ExtendedFab"
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"
 		android:layout_margin="16dp"
 		android:contentDescription="@string/add_new_category"
-		android:text="@string/add_new_category"
-		app:icon="@drawable/ic_add"
+		android:src="@drawable/ic_add"
+		app:fabSize="normal"
 		app:layout_anchor="@id/recyclerView"
 		app:layout_anchorGravity="bottom|end"
 		app:layout_behavior="com.google.android.material.behavior.HideViewOnScrollBehavior"

@@ -83,8 +83,6 @@ import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SettingsScaffold
 import org.koitharu.kotatsu.settings.compose.SliderSettingsItem
 import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
-import org.koitharu.kotatsu.settings.compose.ThemeModeOption
-import org.koitharu.kotatsu.settings.compose.ThemeModeSelectorItem
 import org.koitharu.kotatsu.settings.compose.rememberBooleanPref
 import org.koitharu.kotatsu.settings.compose.rememberIntPref
 import org.koitharu.kotatsu.settings.compose.rememberReadingIndicatorPref
@@ -199,17 +197,23 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 		super.onDestroyView()
 	}
 
-	private fun applyThemeMode(option: ThemeModeOption) {
+	private fun applyThemeMode(index: Int) {
+		val targetNightMode = when (index) {
+			1 -> AppCompatDelegate.MODE_NIGHT_NO
+			2, 3 -> AppCompatDelegate.MODE_NIGHT_YES
+			else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+		}
+		val targetAmoled = index == 3
 		val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
 		val currentNight = settings.theme
 		val currentAmoled = settings.isAmoledTheme
-		if (currentNight == option.nightMode && currentAmoled == option.amoled) return
-		val amoledChanged = currentAmoled != option.amoled
+		if (currentNight == targetNightMode && currentAmoled == targetAmoled) return
+		val amoledChanged = currentAmoled != targetAmoled
 		val writePrefs = {
 			suppressThemePrefListener = true
 			prefs.edit()
-				.putString(AppSettings.KEY_THEME, option.nightMode.toString())
-				.putBoolean(AppSettings.KEY_THEME_AMOLED, option.amoled)
+				.putString(AppSettings.KEY_THEME, targetNightMode.toString())
+				.putBoolean(AppSettings.KEY_THEME_AMOLED, targetAmoled)
 				.apply()
 			suppressThemePrefListener = false
 		}
@@ -219,7 +223,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 		}
 		ThemeSwitchCoverActivity.switchTheme(
 			activity = hostActivity,
-			mode = option.nightMode,
+			mode = targetNightMode,
 			needsRecreate = amoledChanged,
 			onBeforeApply = {
 				writePrefs()
@@ -230,7 +234,10 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 				}
 			},
 			onRecreate = {
-				activityRecreationHandle.recreateAll()
+				activityRecreationHandle.recreateAll(
+					immediateTarget = hostActivity,
+					fadeIn = false,
+				)
 			},
 		)
 	}
@@ -249,7 +256,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 @Composable
 private fun AppearanceScreen(
 	dynamicShortcutsAvailable: Boolean,
-	onSelectThemeMode: (ThemeModeOption) -> Unit,
+	onSelectThemeMode: (Int) -> Unit,
 	onOpenLocaleSettings: () -> Unit,
 	onOpenDetailsAppearance: () -> Unit,
 	onOpenNavConfig: () -> Unit,
@@ -337,17 +344,21 @@ private fun AppearanceScreen(
 		item {
 			SettingsGroup(title = "Theme") {
 				item { pos ->
-					val selectedMode = ThemeModeOption.from(
-						nightMode = theme.toIntOrNull() ?: AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
-						amoled = amoled,
-					)
-					ThemeModeSelectorItem(
-						selectedMode = selectedMode,
-						systemLabel = themeEntries.getOrElse(0) { stringResource(R.string.follow_system) },
-						lightLabel = themeEntries.getOrElse(1) { "Light" },
-						darkLabel = themeEntries.getOrElse(2) { "Dark" },
-						blackLabel = stringResource(R.string.black_dark_theme),
-						onSelectMode = onSelectThemeMode,
+					val modeLabels = remember(themeEntries) {
+						themeEntries + ctx.getString(R.string.black_dark_theme)
+					}
+					val selectedModeIndex = when {
+						amoled && theme.toIntOrNull() != AppCompatDelegate.MODE_NIGHT_NO -> 3
+						theme.toIntOrNull() == AppCompatDelegate.MODE_NIGHT_NO -> 1
+						theme.toIntOrNull() == AppCompatDelegate.MODE_NIGHT_YES -> 2
+						else -> 0
+					}
+					PreviewChoiceSettingsItem(
+						title = stringResource(R.string.theme),
+						options = themePreviewOptions(modeLabels, amoled = false),
+						selectedIndex = selectedModeIndex,
+						onSelected = onSelectThemeMode,
+						icon = R.drawable.ic_appearance,
 						shape = pos.shape,
 					)
 				}

@@ -93,7 +93,6 @@ class SearchActivity :
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, true))
 		viewBinding.recyclerView.roundTopCorners(
 			radius = resources.getDimension(R.dimen.tile_corner),
-			extraInset = resources.getDimensionPixelOffset(R.dimen.tile_margin_horizontal),
 		)
 
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)

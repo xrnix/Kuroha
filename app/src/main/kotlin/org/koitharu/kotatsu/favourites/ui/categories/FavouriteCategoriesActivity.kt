@@ -85,7 +85,6 @@ class FavouriteCategoriesActivity :
 		})
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.adapter = adapter
-		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, false))
 		viewBinding.fabAdd.setOnClickListener(this)
 
 		reorderHelper = ItemTouchHelper(ReorderHelperCallback()).apply {
@@ -204,6 +203,7 @@ class FavouriteCategoriesActivity :
 
 	private suspend fun onCategoriesChanged(categories: List<ListModel>) {
 		adapter.emit(categories)
+		adapter.notifyItemRangeChanged(0, adapter.itemCount, Unit)
 		invalidateOptionsMenu()
 	}
 
@@ -254,6 +254,7 @@ class FavouriteCategoriesActivity :
 
 		override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
 			super.clearView(recyclerView, viewHolder)
+			adapter.notifyItemRangeChanged(0, adapter.itemCount, Unit)
 			viewModel.saveOrder(adapter.items ?: return)
 		}
 	}

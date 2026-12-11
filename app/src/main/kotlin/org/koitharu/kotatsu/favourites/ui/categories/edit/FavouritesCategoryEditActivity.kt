@@ -107,11 +107,6 @@ class FavouritesCategoryEditActivity :
 						name.value = it
 						updateDoneButton()
 					},
-					sortOrder = sortOrder.value,
-					onSortOrderChange = {
-						sortOrder.value = it
-						updateDoneButton()
-					},
 					isTrackerSectionVisible = isTrackerSectionVisible,
 					isTrackerEnabled = isTrackerEnabled.value,
 					onTrackerChange = {
