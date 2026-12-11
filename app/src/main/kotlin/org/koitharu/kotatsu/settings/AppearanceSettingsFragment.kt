@@ -78,7 +78,8 @@ import org.koitharu.kotatsu.settings.compose.MultiSelectSettingsItem
 import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
 import org.koitharu.kotatsu.settings.compose.PreviewChoiceSettingsItem
 import org.koitharu.kotatsu.settings.compose.listModePreviewOptions
-import org.koitharu.kotatsu.settings.compose.themePreviewOptions
+import org.koitharu.kotatsu.settings.compose.ThemeModeChoice
+import org.koitharu.kotatsu.settings.compose.ThemeModePickerItem
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SettingsScaffold
 import org.koitharu.kotatsu.settings.compose.SliderSettingsItem
@@ -107,15 +108,10 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 
 	// Mirror the legacy fragment behavior: theme / AMOLED toggles must trigger an activity
 	// recreation so the new color scheme takes effect immediately.
-	private var suppressThemePrefListener = false
+	private var isHandlingThemeSwitch = false
 
 	private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
 		when (key) {
-			AppSettings.KEY_THEME -> {
-				if (suppressThemePrefListener) return@OnSharedPreferenceChangeListener
-				// Expanding circular reveal from the tapped theme tile.
-				activity?.let { ThemeSwitchCoverActivity.switchNightMode(it, settings.theme) }
-			}
 			AppSettings.KEY_APP_ICON,
 			AppSettings.KEY_APP_ICON_STYLE -> {
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -135,16 +131,18 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 					}
 				}
 			}
-			AppSettings.KEY_COLOR_THEME,
 			AppSettings.KEY_THEME_AMOLED -> {
-				if (key == AppSettings.KEY_THEME_AMOLED && suppressThemePrefListener) {
-					return@OnSharedPreferenceChangeListener
+				if (!isHandlingThemeSwitch) {
+					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+						activity?.splashScreen?.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
+					}
+					activityRecreationHandle.recreateAll()
 				}
+			}
+			AppSettings.KEY_COLOR_THEME -> {
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 					activity?.splashScreen?.setSplashScreenTheme(settings.colorScheme.randomSplashStyleResId(settings.appIconStyle))
 				}
-				// Don't force-close the app to swap the launcher icon; BaseApp applies the updated icon
-				// once the app goes to background so it takes effect on the next launch.
 				activityRecreationHandle.recreateAll()
 			}
 			AppSettings.KEY_UI_SCALE -> {
@@ -154,6 +152,49 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 				AppCompatDelegate.setApplicationLocales(settings.appLocales)
 			}
 		}
+	}
+
+	private fun onThemeChoiceSelected(choice: ThemeModeChoice) {
+		val targetMode = when (choice) {
+			ThemeModeChoice.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+			ThemeModeChoice.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+			ThemeModeChoice.DARK, ThemeModeChoice.BLACK -> AppCompatDelegate.MODE_NIGHT_YES
+		}
+		val targetAmoled = choice == ThemeModeChoice.BLACK
+		val modeChanged = settings.theme != targetMode
+		val amoledChanged = settings.isAmoledTheme != targetAmoled
+		if (!modeChanged && !amoledChanged) return
+		val applyPrefs = {
+			isHandlingThemeSwitch = true
+			try {
+				if (amoledChanged) settings.setAmoledTheme(targetAmoled)
+				if (modeChanged) settings.setThemeMode(targetMode)
+			} finally {
+				isHandlingThemeSwitch = false
+			}
+		}
+		val host = activity
+		if (host == null) {
+			applyPrefs()
+			if (amoledChanged) activityRecreationHandle.recreateAll()
+			return
+		}
+		ThemeSwitchCoverActivity.switchTheme(
+			activity = host,
+			mode = targetMode,
+			needsRecreate = amoledChanged,
+			onBeforeApply = {
+				applyPrefs()
+				if (amoledChanged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+					host.splashScreen.setSplashScreenTheme(
+						settings.colorScheme.randomSplashStyleResId(settings.appIconStyle),
+					)
+				}
+			},
+			onRecreate = {
+				activityRecreationHandle.recreateAll(immediateTarget = host, fadeIn = false)
+			},
+		)
 	}
 
 	override fun onCreateView(
@@ -166,7 +207,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 			KurohaTheme {
 				AppearanceScreen(
 					dynamicShortcutsAvailable = appShortcutManager.isDynamicShortcutsAvailable(),
-					onSelectThemeMode = ::applyThemeMode,
+					onThemeChoiceSelected = ::onThemeChoiceSelected,
 					onOpenLocaleSettings = ::openSystemLocaleSettings,
 					onOpenDetailsAppearance = {
 						(activity as? SettingsActivity)?.openFragment(
@@ -197,51 +238,6 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 		super.onDestroyView()
 	}
 
-	private fun applyThemeMode(index: Int) {
-		val targetNightMode = when (index) {
-			1 -> AppCompatDelegate.MODE_NIGHT_NO
-			2, 3 -> AppCompatDelegate.MODE_NIGHT_YES
-			else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-		}
-		val targetAmoled = index == 3
-		val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
-		val currentNight = settings.theme
-		val currentAmoled = settings.isAmoledTheme
-		if (currentNight == targetNightMode && currentAmoled == targetAmoled) return
-		val amoledChanged = currentAmoled != targetAmoled
-		val writePrefs = {
-			suppressThemePrefListener = true
-			prefs.edit()
-				.putString(AppSettings.KEY_THEME, targetNightMode.toString())
-				.putBoolean(AppSettings.KEY_THEME_AMOLED, targetAmoled)
-				.apply()
-			suppressThemePrefListener = false
-		}
-		val hostActivity = activity ?: run {
-			writePrefs()
-			return
-		}
-		ThemeSwitchCoverActivity.switchTheme(
-			activity = hostActivity,
-			mode = targetNightMode,
-			needsRecreate = amoledChanged,
-			onBeforeApply = {
-				writePrefs()
-				if (amoledChanged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-					hostActivity.splashScreen.setSplashScreenTheme(
-						settings.colorScheme.randomSplashStyleResId(settings.appIconStyle),
-					)
-				}
-			},
-			onRecreate = {
-				activityRecreationHandle.recreateAll(
-					immediateTarget = hostActivity,
-					fadeIn = false,
-				)
-			},
-		)
-	}
-
 	private fun openSystemLocaleSettings() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
 			val intent = Intent(
@@ -256,7 +252,7 @@ class AppearanceSettingsFragment : BaseComposeSettingsFragment(R.string.appearan
 @Composable
 private fun AppearanceScreen(
 	dynamicShortcutsAvailable: Boolean,
-	onSelectThemeMode: (Int) -> Unit,
+	onThemeChoiceSelected: (ThemeModeChoice) -> Unit,
 	onOpenLocaleSettings: () -> Unit,
 	onOpenDetailsAppearance: () -> Unit,
 	onOpenNavConfig: () -> Unit,
@@ -342,23 +338,20 @@ private fun AppearanceScreen(
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
+			val selectedThemeChoice = when (theme.toIntOrNull()) {
+				AppCompatDelegate.MODE_NIGHT_NO -> ThemeModeChoice.LIGHT
+				AppCompatDelegate.MODE_NIGHT_YES -> if (amoled) ThemeModeChoice.BLACK else ThemeModeChoice.DARK
+				else -> ThemeModeChoice.SYSTEM
+			}
+			val themeLabels = remember(themeEntries) {
+				themeEntries + ctx.getString(R.string.black_dark_theme)
+			}
 			SettingsGroup(title = "Theme") {
 				item { pos ->
-					val modeLabels = remember(themeEntries) {
-						themeEntries + ctx.getString(R.string.black_dark_theme)
-					}
-					val selectedModeIndex = when {
-						amoled && theme.toIntOrNull() != AppCompatDelegate.MODE_NIGHT_NO -> 3
-						theme.toIntOrNull() == AppCompatDelegate.MODE_NIGHT_NO -> 1
-						theme.toIntOrNull() == AppCompatDelegate.MODE_NIGHT_YES -> 2
-						else -> 0
-					}
-					PreviewChoiceSettingsItem(
-						title = stringResource(R.string.theme),
-						options = themePreviewOptions(modeLabels, amoled = false),
-						selectedIndex = selectedModeIndex,
-						onSelected = onSelectThemeMode,
-						icon = R.drawable.ic_appearance,
+					ThemeModePickerItem(
+						selected = selectedThemeChoice,
+						labels = themeLabels,
+						onSelected = onThemeChoiceSelected,
 						shape = pos.shape,
 					)
 				}

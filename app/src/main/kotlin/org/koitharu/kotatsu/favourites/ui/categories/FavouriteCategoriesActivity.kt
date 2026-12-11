@@ -101,12 +101,13 @@ class FavouriteCategoriesActivity :
 	): WindowInsetsCompat {
 		val barsInsets = insets.systemBarsInsets
 		val baseH = (16 * resources.displayMetrics.density).toInt()
-		val baseBottom = (96 * resources.displayMetrics.density).toInt()
+		val baseBottom = (88 * resources.displayMetrics.density).toInt()
 		viewBinding.recyclerView.updatePadding(
 			left = baseH + barsInsets.left,
 			right = baseH + barsInsets.right,
 			bottom = baseBottom + barsInsets.bottom,
 		)
+		viewBinding.recyclerView.invalidateOutline()
 		viewBinding.appbar.updatePadding(
 			left = barsInsets.left,
 			right = barsInsets.right,

@@ -100,12 +100,15 @@ class ExploreFragment :
 	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
 		val barsInsets = insets.systemBarsInsets
 		val basePadding = v.resources.getDimensionPixelOffset(R.dimen.list_spacing_normal)
-		viewBinding?.recyclerView?.setPadding(
-			/* left = */ barsInsets.left + basePadding,
-			/* top = */ basePadding,
-			/* right = */ barsInsets.right + basePadding,
-			/* bottom = */ barsInsets.bottom + basePadding,
-		)
+		viewBinding?.recyclerView?.apply {
+			setPadding(
+				/* left = */ barsInsets.left + basePadding,
+				/* top = */ basePadding,
+				/* right = */ barsInsets.right + basePadding,
+				/* bottom = */ barsInsets.bottom + basePadding,
+			)
+			invalidateOutline()
+		}
 		return insets.consumeAllSystemBarsInsets()
 	}
 

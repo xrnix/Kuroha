@@ -91,9 +91,7 @@ class SearchActivity :
 		viewBinding.recyclerView.adapter = adapter
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, true))
-		viewBinding.recyclerView.roundTopCorners(
-			radius = resources.getDimension(R.dimen.tile_corner),
-		)
+		viewBinding.recyclerView.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
 		supportActionBar?.setSubtitle(R.string.search_results)

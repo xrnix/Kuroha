@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
-import androidx.core.widget.TextViewCompat
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -109,42 +108,50 @@ fun Toolbar.applyTonalNavigationButtonStyle() {
 private fun Toolbar.applyTonalToolbarTextStyle() {
 	if (titleMarginTop != 0) titleMarginTop = 0
 	if (titleMarginBottom != 0) titleMarginBottom = 0
-	if (getTag(R.id.tag_tonal_navigation_button) == null) {
-		// Hooked via applyTonalNavigationButtonStyle's layout listener + pre-draw below.
-	}
 	doOnPreDraw { applyTonalToolbarTextStyleNow() }
 }
 
 private fun Toolbar.applyTonalToolbarTextStyleNow() {
 	if (titleMarginTop != 0) titleMarginTop = 0
 	if (titleMarginBottom != 0) titleMarginBottom = 0
-	val hasSubtitle = !subtitle.isNullOrBlank()
 	val titleText = title
 	val subtitleText = subtitle
-	val sp = resources.displayMetrics.scaledDensity
+	val hasSubtitle = !subtitleText.isNullOrBlank()
+	var titleView: TextView? = null
+	var subtitleView: TextView? = null
 	for (child in children) {
 		if (child !is TextView || child.id != View.NO_ID) continue
 		if (child.includeFontPadding) {
 			child.includeFontPadding = false
 		}
-		val isSubtitleView = hasSubtitle && child.text == subtitleText && child.text != titleText
-		val isTitleView = !titleText.isNullOrEmpty() && child.text == titleText
-		if (isTitleView) {
-			val targetSizeSp = if (hasSubtitle) 19f else 22f
-			val targetSizePx = targetSizeSp * sp
-			if (kotlin.math.abs(child.textSize - targetSizePx) > 0.5f) {
-				child.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSizeSp)
-			}
-			val targetLineHeight = ((if (hasSubtitle) 22f else 28f) * sp).roundToInt()
-			if (child.lineHeight != targetLineHeight) {
-				TextViewCompat.setLineHeight(child, targetLineHeight)
-			}
-		} else if (isSubtitleView) {
-			val targetLineHeight = (15f * sp).roundToInt()
-			if (child.lineHeight != targetLineHeight) {
-				TextViewCompat.setLineHeight(child, targetLineHeight)
-			}
+		when {
+			hasSubtitle && child.text == subtitleText && child.text != titleText -> subtitleView = child
+			!titleText.isNullOrEmpty() && child.text == titleText -> titleView = child
 		}
+	}
+	val tvTitle = titleView
+	val tvSub = subtitleView
+	if (tvTitle != null && tvSub != null && tvTitle.height > 0 && tvSub.height > 0) {
+		val sp = resources.displayMetrics.scaledDensity
+		val targetTitlePx = 19f * sp
+		if (kotlin.math.abs(tvTitle.textSize - targetTitlePx) > 0.5f) {
+			tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+		}
+		val gapPx = 2f * resources.displayMetrics.density
+		val totalH = tvTitle.height + gapPx + tvSub.height
+		val contentTop = paddingTop.toFloat()
+		val contentH = (height - paddingTop - paddingBottom).toFloat()
+		if (contentH > 0f) {
+			val desiredTitleTop = contentTop + (contentH - totalH) / 2f
+			val desiredSubTop = desiredTitleTop + tvTitle.height + gapPx
+			val dyTitle = desiredTitleTop - tvTitle.top
+			val dySub = desiredSubTop - tvSub.top
+			if (kotlin.math.abs(tvTitle.translationY - dyTitle) > 0.5f) tvTitle.translationY = dyTitle
+			if (kotlin.math.abs(tvSub.translationY - dySub) > 0.5f) tvSub.translationY = dySub
+		}
+	} else {
+		if (tvTitle != null && tvTitle.translationY != 0f) tvTitle.translationY = 0f
+		if (tvSub != null && tvSub.translationY != 0f) tvSub.translationY = 0f
 	}
 }
 

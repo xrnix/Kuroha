@@ -43,11 +43,13 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.ui.ThemeSwitchCoverActivity
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
@@ -248,9 +250,26 @@ fun readerModePreviewOptions(labels: List<String>): List<PreviewOption> {
 	)
 }
 
-/** Follow system / Light / Dark / Black as mini screens; [labels] in that order. */
+/** The four theme modes shown in Appearance settings. */
+enum class ThemeModeChoice {
+	SYSTEM,
+	LIGHT,
+	DARK,
+	BLACK,
+}
+
+/**
+ * 4-option animated theme switcher (System, Light, Dark, Black) with mini skeleton screen previews
+ * and expanding circular reveal from the tapped tile.
+ */
 @Composable
-fun themePreviewOptions(labels: List<String>, amoled: Boolean = false): List<PreviewOption> {
+fun ThemeModePickerItem(
+	selected: ThemeModeChoice,
+	labels: List<String>,
+	onSelected: (ThemeModeChoice) -> Unit,
+	modifier: Modifier = Modifier,
+	shape: Shape = MaterialTheme.shapes.medium,
+) {
 	val accent = MaterialTheme.colorScheme.primary
 	val lightBg = Color(0xFFF5F1F6)
 	val lightInk = Color(0xFF1D1B20)
@@ -266,25 +285,142 @@ fun themePreviewOptions(labels: List<String>, amoled: Boolean = false): List<Pre
 		block(ink.copy(alpha = 0.4f), 0.16f, 0.71f, 0.42f, 0.05f)
 		block(accent, 0.58f, 0.81f, 0.26f, 0.1f, radius = 0.06f)
 	}
-	return buildList {
-		add(
-			PreviewOption(labels[0]) {
-				screen(lightBg, lightInk)
-				// The dark half sits under a diagonal cut.
-				val half = Path().apply {
-					moveTo(size.width, 0f)
-					lineTo(size.width, size.height)
-					lineTo(0f, size.height)
-					close()
+
+	val options = listOf(
+		ThemeModeChoice.SYSTEM to PreviewOption(labels.getOrElse(0) { stringResource(R.string.follow_system) }) {
+			screen(lightBg, lightInk)
+			val half = Path().apply {
+				moveTo(size.width, 0f)
+				lineTo(size.width, size.height)
+				lineTo(0f, size.height)
+				close()
+			}
+			clipPath(half) { screen(darkBg, darkInk) }
+		},
+		ThemeModeChoice.LIGHT to PreviewOption(labels.getOrElse(1) { "Light" }) {
+			screen(lightBg, lightInk)
+		},
+		ThemeModeChoice.DARK to PreviewOption(labels.getOrElse(2) { "Dark" }) {
+			screen(darkBg, darkInk)
+		},
+		ThemeModeChoice.BLACK to PreviewOption(labels.getOrElse(3) { stringResource(R.string.black_dark_theme) }) {
+			screen(blackBg, blackInk)
+		},
+	)
+
+	SettingsItem(
+		title = stringResource(R.string.theme),
+		modifier = modifier,
+		icon = R.drawable.ic_appearance,
+		shape = shape,
+		below = {
+			val haptic = rememberHapticEffect()
+			Row(
+				modifier = Modifier.fillMaxWidth(),
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+			) {
+				options.forEach { (choice, option) ->
+					ThemeSkeletonTile(
+						label = option.label,
+						selected = choice == selected,
+						onClick = {
+							haptic(HapticEffect.CONFIRM)
+							onSelected(choice)
+						},
+						modifier = Modifier
+							.weight(1f, fill = false)
+							.widthIn(max = 96.dp),
+					) {
+						Canvas(modifier = Modifier.matchParentSize(), onDraw = option.draw)
+					}
 				}
-				clipPath(half) { screen(if (amoled) blackBg else darkBg, darkInk) }
-			},
+			}
+		},
+	)
+}
+
+@Composable
+private fun ThemeSkeletonTile(
+	label: String,
+	selected: Boolean,
+	onClick: () -> Unit,
+	modifier: Modifier = Modifier,
+	content: @Composable BoxScope.() -> Unit,
+) {
+	val cs = MaterialTheme.colorScheme
+	val motion = MaterialTheme.motionScheme
+	val tileShape = RoundedCornerShape(24.dp)
+	val interactionSource = remember { MutableInteractionSource() }
+	val pressed by interactionSource.collectIsPressedAsState()
+	val scale by animateFloatAsState(
+		targetValue = when {
+			pressed -> 0.92f
+			selected -> 1.04f
+			else -> 1f
+		},
+		animationSpec = motion.fastSpatialSpec(),
+		label = "themeTileScale",
+	)
+	val borderWidth by animateDpAsState(
+		targetValue = if (selected) 3.dp else 1.dp,
+		animationSpec = motion.fastSpatialSpec(),
+		label = "themeTileBorderWidth",
+	)
+	val borderColor by animateColorAsState(
+		targetValue = if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.65f),
+		animationSpec = motion.fastEffectsSpec(),
+		label = "themeTileBorderColor",
+	)
+	val labelColor by animateColorAsState(
+		targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
+		animationSpec = motion.fastEffectsSpec(),
+		label = "themeTileLabelColor",
+	)
+	val centerHolder = remember { arrayOf(Offset.Unspecified) }
+
+	Column(
+		modifier = modifier
+			.clip(RoundedCornerShape(16.dp))
+			.clickable(
+				interactionSource = interactionSource,
+				indication = LocalIndication.current,
+				role = Role.RadioButton,
+				onClick = {
+					val c = centerHolder[0]
+					if (c != Offset.Unspecified) {
+						ThemeSwitchCoverActivity.recordRevealOrigin(c.x, c.y)
+					}
+					onClick()
+				},
+			),
+		horizontalAlignment = Alignment.CenterHorizontally,
+	) {
+		Box(
+			modifier = Modifier
+				.fillMaxWidth()
+				.aspectRatio(0.85f)
+				.onGloballyPositioned { coords ->
+					centerHolder[0] = coords.boundsInWindow().center
+				}
+				.graphicsLayer {
+					scaleX = scale
+					scaleY = scale
+				}
+				.clip(tileShape)
+				.background(cs.surfaceContainerHighest)
+				.border(borderWidth.coerceAtLeast(1.dp), borderColor, tileShape),
+			content = content,
 		)
-		add(PreviewOption(labels[1]) { screen(lightBg, lightInk) })
-		add(PreviewOption(labels[2]) { screen(darkBg, darkInk) })
-		if (labels.size > 3) {
-			add(PreviewOption(labels[3]) { screen(blackBg, blackInk) })
-		}
+		Spacer(Modifier.height(6.dp))
+		Text(
+			text = label,
+			style = MaterialTheme.typography.labelSmall,
+			fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+			color = labelColor,
+			textAlign = TextAlign.Center,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+		)
 	}
 }
 

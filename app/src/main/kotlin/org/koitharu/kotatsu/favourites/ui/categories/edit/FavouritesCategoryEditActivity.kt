@@ -234,7 +234,6 @@ class FavouritesCategoryEditActivity :
 	)
 
 	companion object {
-
 		const val NO_ID = -1L
 		private const val KEY_SORT_ORDER = "sort"
 		private const val KEY_NAME = "name"
