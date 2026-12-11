@@ -70,7 +70,9 @@ fun MangaSource(name: String?): MangaSource {
 		}
 		return MihonExtensionManager.getByName(name) ?: MissingMangaSource(name)
 	}
-	ActiveParsers.findSource(name)?.let { return it }
+	ActiveParsers.sources.forEach {
+		if (it.name == name) return it
+	}
 	return MissingMangaSource(name)
 }
 
@@ -103,7 +105,6 @@ fun List<MangaSource>.forSuggestions(excludeNsfw: Boolean): List<MangaSource> =
 
 val MangaSource.homeUrl: String?
 	get() = when (val source = unwrap()) {
-		is ParserMangaSource -> source.baseUrl
 		is MihonMangaSource -> (source.catalogueSource as? HttpSource)?.baseUrl
 		else -> null
 	}?.takeIf { it.isHttpUrl() }

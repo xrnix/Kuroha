@@ -22,7 +22,7 @@
 		android:title="@string/disable_captcha_notifications" />
 
 	<SwitchPreferenceCompat
-		android:defaultValue="true"
+		android:defaultValue="false"
 		android:icon="@drawable/ic_disable"
 		android:key="no_auto_captcha"
 		android:order="103"

@@ -5,19 +5,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import android.webkit.CookieManager
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.exceptions.InteractiveActionRequiredException
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.parser.ParserMangaRepository
-import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.parsers.model.MangaSource
@@ -25,10 +22,7 @@ import org.koitharu.kotatsu.parsers.model.MangaSource
 @AndroidEntryPoint
 class BrowserActivity : BaseBrowserActivity() {
 
-	private var activeRepository: ParserMangaRepository? = null
-
 	override fun onCreate2(savedInstanceState: Bundle?, source: MangaSource, repository: ParserMangaRepository?) {
-		activeRepository = repository
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		viewBinding.webView.webViewClient = BrowserClient(this)
 		lifecycleScope.launch {
@@ -74,38 +68,6 @@ class BrowserActivity : BaseBrowserActivity() {
 		}
 
 		else -> super.onOptionsItemSelected(item)
-	}
-
-	override fun onPause() {
-		syncCookiesToRust()
-		super.onPause()
-	}
-
-	private fun syncCookiesToRust() {
-		if (!hasViewBinding()) return
-		runCatching {
-			val cookieManager = CookieManager.getInstance()
-			cookieManager.flush()
-			val ua = viewBinding.webView.settings.userAgentString.orEmpty()
-			val urls = linkedSetOf<String>()
-			intent?.dataString?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
-			viewBinding.webView.url?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
-			activeRepository?.domain?.takeIf { it.isNotBlank() }?.let { urls.add("https://$it/") }
-			var syncedAny = false
-			for (u in urls) {
-				val host = u.toHttpUrlOrNull()?.host ?: continue
-				val rawCookie = cookieManager.getCookie(u)?.trim().orEmpty()
-				if (rawCookie.isNotEmpty()) {
-					KurohaRustBridge.injectCookies(host, rawCookie, ua)
-					syncedAny = true
-				}
-			}
-			if (syncedAny && ua.isNotBlank()) {
-				activeRepository?.getConfig()?.cloudFlareUserAgent = ua
-			}
-		}.onFailure {
-			it.printStackTraceDebug()
-		}
 	}
 
 	class Contract : ActivityResultContract<InteractiveActionRequiredException, Unit>() {

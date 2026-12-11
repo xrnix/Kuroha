@@ -26,7 +26,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.titleResId
 import org.koitharu.kotatsu.core.nav.router
-import org.koitharu.kotatsu.core.parser.rust.KurohaRepoStatus
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.TriStateOption
 import org.koitharu.kotatsu.core.util.ext.getDisplayName
@@ -98,49 +97,8 @@ class SourcesSettingsFragment : BaseComposeSettingsFragment(R.string.sources_and
 				val isLinksEnabled by viewModel.isLinksEnabled.collectAsState()
 				val selectedTypes by viewModel.selectedContentTypes.collectAsState()
 				val selectedLocales by viewModel.selectedLocales.collectAsState()
-				val repoStatus by viewModel.repoStatus.collectAsState()
-				var showRepoDialog by remember { mutableStateOf(false) }
-
-				if (showRepoDialog) {
-					SourceRepoActivationDialog(
-						initialUrl = repoStatus.repoUrl,
-						status = repoStatus,
-						onActivate = { url ->
-							viewModel.activateRepository(url) { res ->
-								res.onSuccess { count ->
-									Toast.makeText(
-										requireContext(),
-										"Activated $count verified sources",
-										Toast.LENGTH_SHORT,
-									).show()
-									showRepoDialog = false
-								}
-							}
-						},
-						onDismiss = { showRepoDialog = false },
-					)
-				}
 
 				SourcesScreen(
-					repoStatus = repoStatus,
-					onOpenRepoDialog = { showRepoDialog = true },
-					onRefreshRepo = {
-						viewModel.refreshRepository { res ->
-							res.onSuccess { count ->
-								Toast.makeText(
-									requireContext(),
-									"Refreshed $count verified sources",
-									Toast.LENGTH_SHORT,
-								).show()
-							}.onFailure { err ->
-								Toast.makeText(
-									requireContext(),
-									err.message ?: "Failed to refresh repository",
-									Toast.LENGTH_LONG,
-								).show()
-							}
-						}
-					},
 					onOpenManage = {
 						(activity as? SettingsActivity)?.openFragment(
 							SourcesManageFragment::class.java,
@@ -233,9 +191,6 @@ class SourcesSettingsFragment : BaseComposeSettingsFragment(R.string.sources_and
 
 @Composable
 private fun SourcesScreen(
-	repoStatus: KurohaRepoStatus,
-	onOpenRepoDialog: () -> Unit,
-	onRefreshRepo: () -> Unit,
 	onOpenManage: () -> Unit,
 	onOpenCatalog: () -> Unit,
 	onOpenStores: () -> Unit,
@@ -350,39 +305,16 @@ private fun SourcesScreen(
 		)
 	}
 
-	val repoSummary = if (repoStatus.isActivated) {
-		"${repoStatus.sourceCount} verified sources • ${repoStatus.repoUrl.removePrefix("https://").removePrefix("http://")}"
-	} else {
-		"Not activated — tap to add signed repository"
-	}
-
 	SettingsScaffold {
 		item {
-			SettingsGroup(title = "Source Repository") {
-				item { pos ->
-					ActionSettingsItem(
-						title = if (repoStatus.isActivated) "Active Repository" else "Activate Source Repository",
-						subtitle = repoSummary,
-						icon = R.drawable.ic_shield,
-						shape = pos.shape,
-						onClick = onOpenRepoDialog,
-					)
-				}
-				item { pos ->
-					ActionSettingsItem(
-						title = if (repoStatus.isLoading) "Refreshing Sources…" else "Refresh Sources",
-						subtitle = "Re-fetch and verify Ed25519-signed source index",
-						icon = R.drawable.ic_updated,
-						shape = pos.shape,
-						enabled = !repoStatus.isLoading,
-						onClick = onRefreshRepo,
-					)
-				}
-			}
+			PlainInfoSettingsItem(
+				text = "Built-in Sources work out of the box with no setup. Mihon Extensions are optional community plugins you install from extension stores. Both work the same way across Explore, Search, and your Library.",
+				icon = R.drawable.ic_info_outline,
+			)
 		}
 		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
-			SettingsGroup(title = "Verified Sources") {
+			SettingsGroup(title = "Built-in Sources (Kotatsu)") {
 				item { pos ->
 					NavigationSettingsItem(
 						title = stringResource(R.string.manage_sources),

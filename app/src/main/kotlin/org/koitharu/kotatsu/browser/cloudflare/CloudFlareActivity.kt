@@ -35,7 +35,6 @@ import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.network.cookies.MutableCookieJar
 import org.koitharu.kotatsu.core.network.webview.CF_STATE_JS
 import org.koitharu.kotatsu.core.parser.ParserMangaRepository
-import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.parsers.config.ConfigKey
@@ -74,14 +73,22 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 	lateinit var captchaAutoResolveCoordinator: CaptchaAutoResolveCoordinator
 
 	private lateinit var cfClient: CloudFlareClient
-	private var activeRepository: ParserMangaRepository? = null
 
 	override fun onCreate2(savedInstanceState: Bundle?, source: MangaSource, repository: ParserMangaRepository?) {
-		activeRepository = repository
-		// Always present visibly and touchably: hidden/FLAG_NOT_TOUCHABLE WebViews are flagged
-		// as bots by Cloudflare Turnstile and fail consistently.
-		isHiddenPresentation = false
-		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
+		if (isHiddenAutoResolveActivity) {
+			isHiddenPresentation = true
+			// Keep the window focused and the WebView rendered: Turnstile treats a non-focused or
+			// detached WebView differently. The translucent theme exposes the previous screen.
+			viewBinding.appbar.isGone = true
+			viewBinding.root.alpha = HIDDEN_RENDER_ALPHA
+			window.setDimAmount(0f)
+			window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+			(this as? CloudFlareHiddenActivity)?.let {
+				captchaAutoResolveCoordinator.registerHiddenActivity(it)
+			}
+		} else {
+			setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
+		}
 		val url = intent?.dataString
 		if (url.isNullOrEmpty()) {
 			finishAfterTransition()
@@ -109,15 +116,29 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 			} catch (e: Exception) {
 				Snackbar.make(viewBinding.webView, e.getDisplayMessage(resources), Snackbar.LENGTH_LONG).show()
 			}
-			if (savedInstanceState == null) {
+			if (savedInstanceState == null || autoRecreateCount > 0) {
+				if (isAutoResolve && autoRecreateCount == 0) {
+					url.toHttpUrlOrNull()?.let {
+						clearRejectedClearance(it)
+						CookieManager.getInstance().flush()
+						Log.d(TAG, "Removed rejected cf_clearance before automatic challenge")
+					}
+				}
 				awaitChallengeViewport()
 				onTitleChanged(getString(R.string.loading_), url)
+				// Arm the resolve budget only now. applyWebViewConfig() and the viewport wait run on this
+				// coroutine, so anchoring the deadlines on onCreate2 spent the whole allowance before the
+				// challenge had even started loading.
 				challengeStartedAt = System.currentTimeMillis()
 				viewBinding.webView.loadUrl(url)
 			} else {
+				// Restored after a configuration change: the WebView kept its page, so the challenge is
+				// already in flight.
 				challengeStartedAt = System.currentTimeMillis()
 			}
 		}
+		// A cf_clearance change is not a completion signal. Cloudflare can update it while the
+		// interstitial is still running, so only the loaded page state may complete this flow.
 		resolveJob = lifecycleScope.launch { runResolveLoop() }
 	}
 
@@ -337,34 +358,10 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 		if (pendingResult == RESULT_OK) return
 		pendingResult = RESULT_OK
 		resolveJob?.cancel()
-		val webViewUa = runCatching { viewBinding.webView.settings.userAgentString }.getOrNull().orEmpty()
-		val currentWebUrl = runCatching { viewBinding.webView.url }.getOrNull().orEmpty()
-		val targetUrl = intent?.dataString.orEmpty()
 		lifecycleScope.launch {
-			// Persist the final cookie state AND exact WebView User-Agent before closing so both
-			// OkHttp and the Rust wreq engine reuse the exact clearance cookie + UA pair.
-			val cookieManager = CookieManager.getInstance()
-			cookieManager.flush()
-			if (webViewUa.isNotBlank()) {
-				runCatching {
-					activeRepository?.getConfig()?.cloudFlareUserAgent = webViewUa
-				}.onFailure {
-					it.printStackTraceDebug()
-				}
-			}
-			val urlsToSync = linkedSetOf<String>()
-			if (targetUrl.isNotBlank()) urlsToSync.add(targetUrl)
-			if (currentWebUrl.isNotBlank()) urlsToSync.add(currentWebUrl)
-			activeRepository?.domain?.takeIf { it.isNotBlank() }?.let { domain ->
-				urlsToSync.add("https://$domain/")
-			}
-			for (u in urlsToSync) {
-				val host = u.toHttpUrlOrNull()?.host ?: continue
-				val rawCookie = runCatching { cookieManager.getCookie(u) }.getOrNull()?.trim().orEmpty()
-				if (rawCookie.isNotEmpty()) {
-					KurohaRustBridge.injectCookies(host, rawCookie, webViewUa)
-				}
-			}
+			// Persist the final cookie state before the Activity destroys the WebView and before the
+			// parser retries its OkHttp request.
+			CookieManager.getInstance().flush()
 			val source = intent?.getStringExtra(AppRouter.KEY_SOURCE)
 			if (source != null) {
 				runCatchingCancellable {
@@ -495,8 +492,8 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 		private const val AUTO_RETRY_DELAY_MS = 6_000L
 		private const val MANUAL_FALLBACK_DELAY_MS = 15_000L
 		private const val CLEARANCE_RECREATE_GRACE_MS = 500L
-		private const val REQUIRED_STABLE_PASSES = 2
-		private const val MAX_AUTO_RECREATE_COUNT = 0
+		private const val REQUIRED_STABLE_PASSES = 3
+		private const val MAX_AUTO_RECREATE_COUNT = 1
 		private const val CLEARANCE_COOKIE_NAME = "cf_clearance"
 		private const val HIDDEN_RECREATED_STABLE_PASSES = 1
 		private const val HIDDEN_RENDER_ALPHA = 0.01f

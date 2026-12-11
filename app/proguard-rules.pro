@@ -52,6 +52,5 @@
 -keep class org.jsoup.** { *; }
 -keep class app.cash.quickjs.** { *; }
 -keep class androidx.preference.** { *; }
--keep class org.koitharu.kotatsu.core.parser.rust.** { *; }
 -keep class kotlin.** { public protected *; }
 -keep class kotlinx.coroutines.** { public protected *; }

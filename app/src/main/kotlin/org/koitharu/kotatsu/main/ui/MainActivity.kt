@@ -66,9 +66,7 @@ import org.koitharu.kotatsu.backups.ui.periodical.PeriodicalBackupService
 import org.koitharu.kotatsu.core.exceptions.resolve.SnackbarErrorObserver
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.os.VoiceInputContract
-import org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
-import org.koitharu.kotatsu.settings.sources.SourceRepoActivationDialogFragment
 import org.koitharu.kotatsu.core.prefs.NavItem
 import org.koitharu.kotatsu.core.ui.BaseActivity
 import org.koitharu.kotatsu.core.ui.menu.MenuPopup
@@ -124,9 +122,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 	@Inject
 	lateinit var screenSearchQuery: ScreenSearchQuery
-
-	@Inject
-	lateinit var kurohaSourcesManager: KurohaSourcesManager
 
 	private lateinit var navigationDelegate: MainNavigationDelegate
 	private lateinit var fadingAppbarMediator: FadingAppbarMediator
@@ -228,16 +223,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			startActivity(android.content.Intent(this, SourcesActivity::class.java))
 		}
 		viewBinding.buttonIncognitoDisable.setOnClickListener { viewModel.setIncognitoMode(false) }
-
-		if (savedInstanceState == null) {
-			lifecycleScope.launch {
-				withResumed {
-					if (!kurohaSourcesManager.isActivated) {
-						SourceRepoActivationDialogFragment.show(supportFragmentManager)
-					}
-				}
-			}
-		}
 
 		fadingAppbarMediator = FadingAppbarMediator(viewBinding.appbar, viewBinding.layoutSearch)
 

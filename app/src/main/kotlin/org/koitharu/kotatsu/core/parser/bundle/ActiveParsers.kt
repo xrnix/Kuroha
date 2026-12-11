@@ -5,8 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import org.koitharu.kotatsu.core.parser.rust.EmptyParsersBundle
+import org.koitharu.kotatsu.parsers.DirectParsersAccess
 import org.koitharu.kotatsu.parsers.ParsersBundle
+import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -25,10 +26,11 @@ import java.util.concurrent.TimeUnit
 object ActiveParsers {
 
 	/** What is waited for the parsers kept from the last run, by whoever needs the sources before they are loaded. */
-	private const val STARTUP_TIMEOUT_MS = 3_000L
+	private const val STARTUP_TIMEOUT_MS = 1_000L
 
-	/** The app ships with zero built-in manga sources; all sources are loaded from verified external repositories. */
-	val builtIn: ParsersBundle = EmptyParsersBundle
+	/** The parsers this app was built with: what it starts from, and goes back to if newer ones turn out bad. */
+	@OptIn(DirectParsersAccess::class)
+	val builtIn: ParsersBundle = ParsersBundleImpl
 
 	private val generations = MutableStateFlow(Generation(builtIn, number = 0))
 
