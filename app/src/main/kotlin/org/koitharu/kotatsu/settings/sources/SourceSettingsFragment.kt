@@ -700,7 +700,7 @@ private fun ParserSourceSettingsScreen(
 		}
 
 		item {
-			var noAutoCaptcha by rememberPrefBoolean(prefs, SourceSettings.KEY_NO_AUTO_CAPTCHA, false)
+			var noAutoCaptcha by rememberPrefBoolean(prefs, SourceSettings.KEY_NO_AUTO_CAPTCHA, true)
 			var noCaptcha by rememberPrefBoolean(prefs, SourceSettings.KEY_NO_CAPTCHA, false)
 			var slowdown by rememberPrefBoolean(prefs, SourceSettings.KEY_SLOWDOWN, false)
 

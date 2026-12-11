@@ -54,7 +54,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
             viewLifecycleScope.launch {
                 viewModel.setCaptchaResolving(true)
                 try {
-                    if (exceptionResolver.resolve(e, tryAutoResolve = true)) {
+                    if (exceptionResolver.resolve(e, tryAutoResolve = false)) {
                         viewModel.onRetry()
                     }
                 } finally {
@@ -90,7 +90,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
         if (filterCoordinator.isFilterApplied) {
             filterCoordinator.reset()
         } else {
-            openInBrowser(null) // should never be called
+            openInBrowser(viewModel.getBrowserUrl())
         }
     }
 
@@ -104,7 +104,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
     }
 
     override fun onSecondaryErrorActionClick(error: Throwable) {
-        openInBrowser(error.getCauseUrl())
+        openInBrowser(error.getCauseUrl() ?: viewModel.getBrowserUrl())
     }
 
     override fun onClick(v: View?) = Unit // from Snackbar, do nothing
@@ -139,6 +139,11 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
         }
 
         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
+            R.id.action_open_browser -> {
+                openInBrowser(viewModel.getBrowserUrl())
+                true
+            }
+
             R.id.action_source_settings -> {
                 router.openSourceSettings(viewModel.source)
                 true
@@ -166,6 +171,7 @@ class RemoteListFragment : MangaListFragment(), FilterCoordinator.Owner, View.On
             super.onPrepareMenu(menu)
             menu.findItem(R.id.action_random)?.isEnabled = !viewModel.isRandomLoading.value
             menu.findItem(R.id.action_filter_reset)?.isVisible = filterCoordinator.isFilterApplied
+            menu.findItem(R.id.action_open_browser)?.isVisible = !viewModel.getBrowserUrl().isNullOrEmpty()
         }
     }
 

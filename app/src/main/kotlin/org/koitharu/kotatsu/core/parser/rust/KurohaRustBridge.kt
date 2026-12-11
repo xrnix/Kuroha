@@ -175,6 +175,7 @@ object KurohaRustBridge {
 		sourceId: String,
 		page: RustPage,
 		headers: Headers,
+		fallbackUrl: String = "",
 	): ByteArray {
 		requireLoaded()
 		val pageJson = json.encodeToString(page)
@@ -184,7 +185,7 @@ object KurohaRustBridge {
 			val msg = e.message.orEmpty()
 			if (msg.startsWith("CLOUDFLARE|")) {
 				val parts = msg.split('|', limit = 3)
-				val url = parts.getOrNull(1).orEmpty().ifEmpty { page.imageUrl }
+				val url = resolveChallengeUrl(parts.getOrNull(1), fallbackUrl.ifEmpty { page.referer.orEmpty() }.ifEmpty { page.imageUrl })
 				throw CloudFlareProtectedException(url, source, headers)
 			}
 			if (msg.startsWith("HTTP|")) {
@@ -202,6 +203,40 @@ object KurohaRustBridge {
 		}
 	}
 
+	private fun resolveChallengeUrl(envUrl: String?, fallbackUrl: String): String {
+		val candidate = envUrl?.trim().orEmpty()
+		val fallback = fallbackUrl.trim()
+		if (candidate.isEmpty()) return fallback
+		if (fallback.isEmpty() || (!fallback.startsWith("http://") && !fallback.startsWith("https://"))) {
+			return candidate
+		}
+		val lower = candidate.lowercase()
+		val host = lower.removePrefix("https://").removePrefix("http://").substringBefore('/')
+		val path = lower.substringAfter(host, "")
+		val isNonBrowsable =
+			host.startsWith("api.") ||
+				host.startsWith("cdn.") ||
+				host.startsWith("img.") ||
+				host.startsWith("static.") ||
+				host.startsWith("media.") ||
+				path.contains("/api/") ||
+				path.endsWith("/api") ||
+				path.contains("/wp-json/") ||
+				path.contains("/wp-admin/") ||
+				path.contains("admin-ajax.php") ||
+				path.contains("/graphql") ||
+				path.contains("/ajax/") ||
+				path.endsWith(".json") ||
+				path.endsWith(".xml") ||
+				path.endsWith(".jpg") ||
+				path.endsWith(".jpeg") ||
+				path.endsWith(".png") ||
+				path.endsWith(".webp") ||
+				path.endsWith(".avif") ||
+				path.endsWith(".gif")
+		return if (isNonBrowsable) fallback else candidate
+	}
+
 	private inline fun <reified T> decodeEnvelope(
 		raw: String,
 		source: MangaSource?,
@@ -214,8 +249,9 @@ object KurohaRustBridge {
 		}
 		val errMsg = env.error ?: "Unknown Rust engine error"
 		val errUrl = env.url.orEmpty().ifEmpty { fallbackUrl }
-		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked" || env.status == 403)) {
-			throw CloudFlareProtectedException(errUrl, source, headers)
+		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked")) {
+			val challengeUrl = resolveChallengeUrl(env.url, fallbackUrl)
+			throw CloudFlareProtectedException(challengeUrl, source, headers)
 		}
 		if (env.status == 404 || env.status == 410) {
 			throw NotFoundException(errMsg, errUrl)

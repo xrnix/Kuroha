@@ -332,11 +332,6 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
                 url,
                 cloudflare: true,
             }) => Err(format!("CLOUDFLARE|{url}|HTTP {status} Cloudflare challenge")),
-            Err(SourceError::HttpStatus {
-                status: 403,
-                url,
-                cloudflare: false,
-            }) => Err(format!("CLOUDFLARE|{url}|HTTP 403 Forbidden")),
             Err(SourceError::HttpStatus { status, url, .. }) => {
                 Err(format!("HTTP|{status}|{url}|HTTP {status}"))
             }

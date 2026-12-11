@@ -34,7 +34,7 @@ class SourceSettings(context: Context, source: MangaSource) : MangaSourceConfig 
 		get() = prefs.getBoolean(KEY_NO_CAPTCHA, false)
 
 	val isCaptchaAutoResolveDisabled: Boolean
-		get() = prefs.getBoolean(KEY_NO_AUTO_CAPTCHA, false)
+		get() = prefs.getBoolean(KEY_NO_AUTO_CAPTCHA, true)
 
 	/**
 	 * The User-Agent that actually earned this source's current `cf_clearance` cookie.

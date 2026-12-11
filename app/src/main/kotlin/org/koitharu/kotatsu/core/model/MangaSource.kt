@@ -103,6 +103,7 @@ fun List<MangaSource>.forSuggestions(excludeNsfw: Boolean): List<MangaSource> =
 
 val MangaSource.homeUrl: String?
 	get() = when (val source = unwrap()) {
+		is ParserMangaSource -> source.baseUrl
 		is MihonMangaSource -> (source.catalogueSource as? HttpSource)?.baseUrl
 		else -> null
 	}?.takeIf { it.isHttpUrl() }

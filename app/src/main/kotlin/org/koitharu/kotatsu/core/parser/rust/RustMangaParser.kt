@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.core.parser.rust
 
+import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
@@ -152,16 +153,23 @@ class RustMangaParser(
 
 	private fun syncCookiesToRust(variant: SourceVariant, targetUrl: String) {
 		val ua = (config as? SourceSettings)?.cloudFlareUserAgent ?: context.getDefaultUserAgent()
-		val urls = buildList {
-			if (variant.baseUrl.isNotEmpty()) add(variant.baseUrl)
-			if (targetUrl.isNotEmpty()) add(targetUrl)
-		}
+		val urls = LinkedHashSet<String>()
+		if (variant.baseUrl.isNotEmpty()) urls.add(variant.baseUrl)
+		if (targetUrl.isNotEmpty()) urls.add(targetUrl)
+		val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
 		for (u in urls) {
 			val httpUrl = u.toHttpUrlOrNull() ?: continue
-			val cookies = context.cookieJar.loadForRequest(httpUrl)
-			if (cookies.isNotEmpty()) {
-				val header = cookies.joinToString("; ") { "${it.name}=${it.value}" }
-				KurohaRustBridge.injectCookies(httpUrl.host, header, ua)
+			val rawWebViewCookies = runCatching { cookieManager?.getCookie(u) }.getOrNull()?.trim().orEmpty()
+			val jarCookies = context.cookieJar.loadForRequest(httpUrl)
+			val merged = if (rawWebViewCookies.isNotEmpty()) {
+				rawWebViewCookies
+			} else if (jarCookies.isNotEmpty()) {
+				jarCookies.joinToString("; ") { "${it.name}=${it.value}" }
+			} else {
+				""
+			}
+			if (merged.isNotEmpty()) {
+				KurohaRustBridge.injectCookies(httpUrl.host, merged, ua)
 			}
 		}
 	}
@@ -304,7 +312,7 @@ class RustMangaParser(
 				referer = variant.baseUrl.ifEmpty { null },
 				headers = variant.headers,
 			)
-			val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders())
+			val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders(), variant.baseUrl)
 			val mime = detectMimeType(bytes)
 			val req = Request.Builder().url(cleanUrl).build()
 			Response.Builder()
@@ -335,7 +343,7 @@ class RustMangaParser(
 						referer = req.header("Referer") ?: variant.baseUrl.ifEmpty { null },
 						headers = variant.headers,
 					)
-					val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders())
+					val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders(), variant.baseUrl)
 					val mime = detectMimeType(bytes)
 					return Response.Builder()
 						.request(req)
