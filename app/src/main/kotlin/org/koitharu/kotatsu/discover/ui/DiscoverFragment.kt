@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.discover.ui
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -133,6 +134,7 @@ class DiscoverFragment :
 		super.onViewBindingCreated(binding, savedInstanceState)
 		pages = DiscoverTab.entries.map { createPage(it) }
 		with(binding.pager) {
+			roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 			offscreenPageLimit = 1
 			adapter = PagesAdapter(pages)
 			setCurrentItem(viewModel.tab.value.ordinal, false)

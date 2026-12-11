@@ -261,7 +261,7 @@ abstract class MangaListFragment :
 					extraInset = resources.getDimensionPixelOffset(R.dimen.grid_spacing_outer),
 				)
 			} else {
-				roundTopCorners(radius = 0f)
+				roundTopCorners(radius = resources.getDimension(R.dimen.tile_corner))
 			}
 			val currentLm = layoutManager
 			when (mode) {

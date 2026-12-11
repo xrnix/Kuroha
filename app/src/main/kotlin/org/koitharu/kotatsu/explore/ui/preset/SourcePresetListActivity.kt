@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.explore.ui.preset
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup.MarginLayoutParams
@@ -41,6 +42,7 @@ class SourcePresetListActivity :
 		viewBinding.recyclerView.adapter = adapter
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, false))
+		viewBinding.recyclerView.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 		viewBinding.fabAdd.setOnClickListener(this)
 
 		viewModel.presets.observe(this) { presets ->

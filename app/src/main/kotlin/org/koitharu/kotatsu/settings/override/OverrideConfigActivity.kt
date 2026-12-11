@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.settings.override
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -78,6 +79,7 @@ class OverrideConfigActivity : BaseActivity<ActivityOverrideEditBinding>(), Acti
 		setContentView(ActivityOverrideEditBinding.inflate(layoutInflater))
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		setTitle(R.string.edit)
+		viewBinding.composeView.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 		viewBinding.composeView.setViewCompositionStrategy(
 			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
 		)

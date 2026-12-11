@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.tracker.ui.feed
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -69,6 +70,7 @@ class FeedFragment :
 			router.openDetails(item.toMangaWithOverride())
 		}
 		with(binding.recyclerView) {
+			roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 			val paddingVertical = resources.getDimensionPixelSize(R.dimen.list_spacing_normal)
 			setPadding(0, paddingVertical, 0, paddingVertical)
 			layoutManager = LinearLayoutManager(context, RecyclerView.VERTICAL, false)

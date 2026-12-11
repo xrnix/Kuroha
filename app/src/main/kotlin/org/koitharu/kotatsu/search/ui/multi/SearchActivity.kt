@@ -23,6 +23,7 @@ import org.koitharu.kotatsu.core.util.ext.consumeAllSystemBarsInsets
 import org.koitharu.kotatsu.core.util.ext.invalidateNestedItemDecorations
 import org.koitharu.kotatsu.core.util.ext.observe
 import org.koitharu.kotatsu.core.util.ext.observeEvent
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import org.koitharu.kotatsu.core.util.ext.systemBarsInsets
 import org.koitharu.kotatsu.databinding.ActivitySearchBinding
 import org.koitharu.kotatsu.list.domain.ListFilterOption
@@ -90,6 +91,10 @@ class SearchActivity :
 		viewBinding.recyclerView.adapter = adapter
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, true))
+		viewBinding.recyclerView.roundTopCorners(
+			radius = resources.getDimension(R.dimen.tile_corner),
+			extraInset = resources.getDimensionPixelOffset(R.dimen.tile_margin_horizontal),
+		)
 
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
 		supportActionBar?.setSubtitle(R.string.search_results)
@@ -102,7 +107,7 @@ class SearchActivity :
 
 	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
 		val barsInsets = insets.systemBarsInsets
-		viewBinding.toolbar.updatePadding(
+		viewBinding.appbar.updatePadding(
 			top = barsInsets.top,
 			left = barsInsets.left,
 			right = barsInsets.right,

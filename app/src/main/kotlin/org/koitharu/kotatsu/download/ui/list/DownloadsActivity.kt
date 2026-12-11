@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.download.ui.list
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.os.Bundle
 import android.view.View
 import androidx.activity.viewModels
@@ -54,6 +55,7 @@ class DownloadsActivity : BaseActivity<ActivityDownloadsBinding>() {
 		viewModel.hasCancellableWorks.observe(this, menuInvalidator)
 		viewModel.onActionDone.observeEvent(this, ReversibleActionObserver(viewBinding.composeView))
 
+		viewBinding.composeView.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 		viewBinding.composeView.setViewCompositionStrategy(
 			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
 		)

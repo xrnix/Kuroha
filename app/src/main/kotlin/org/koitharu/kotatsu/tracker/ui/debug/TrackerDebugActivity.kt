@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.tracker.ui.debug
 
+import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.os.Bundle
 import android.view.View
 import androidx.activity.viewModels
@@ -29,6 +31,7 @@ class TrackerDebugActivity : BaseActivity<ActivityTrackerDebugBinding>(), OnList
 		val tracksAdapter = BaseListAdapter<TrackDebugItem>()
 			.addDelegate(ListItemType.FEED, trackDebugAD(this))
 		with(viewBinding.recyclerView) {
+			roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 			setHasFixedSize(true)
 			adapter = tracksAdapter
 			addItemDecoration(TypedListSpacingDecoration(context, false))

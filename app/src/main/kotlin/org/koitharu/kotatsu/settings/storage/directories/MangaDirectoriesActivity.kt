@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.settings.storage.directories
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -65,6 +66,7 @@ class MangaDirectoriesActivity : BaseActivity<ActivityMangaDirectoriesBinding>()
 		val adapter = AsyncListDifferDelegationAdapter(DirectoryConfigDiffCallback(), directoryConfigAD(this))
         val spacing = resources.getDimensionPixelOffset(R.dimen.list_spacing_large)
         viewBinding.recyclerView.adapter = adapter
+        viewBinding.recyclerView.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
         viewBinding.recyclerView.addItemDecoration(SpacingItemDecoration(spacing, withBottomPadding = false))
 		viewBinding.fabAdd.setOnClickListener(this)
 		viewModel.items.observe(this) { adapter.items = it }

@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.explore.ui
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
@@ -83,6 +84,7 @@ class ExploreFragment :
 			SpanSizeResolver(this, resources.getDimensionPixelSize(R.dimen.explore_grid_width)).attach()
 			addItemDecoration(TypedListSpacingDecoration(context, false))
 			checkNotNull(sourceSelectionController).attachToRecyclerView(this)
+			roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 		}
 		addMenuProvider(ExploreMenuProvider(requireContext(), router))
 		viewModel.content.observe(viewLifecycleOwner, checkNotNull(exploreAdapter))

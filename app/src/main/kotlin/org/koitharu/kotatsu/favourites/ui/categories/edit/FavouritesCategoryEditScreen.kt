@@ -24,13 +24,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.ui.util.RoundedTopShape
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.list.domain.ListSortOrder
@@ -42,8 +43,8 @@ import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
 fun FavouritesCategoryEditScreen(
 	name: String,
 	onNameChange: (String) -> Unit,
-	enabledSortChips: Set<String>,
-	onToggleSortChip: (String) -> Unit,
+	sortOrder: ListSortOrder,
+	onSortOrderChange: (ListSortOrder) -> Unit,
 	isTrackerSectionVisible: Boolean,
 	isTrackerEnabled: Boolean,
 	onTrackerChange: (Boolean) -> Unit,
@@ -55,7 +56,7 @@ fun FavouritesCategoryEditScreen(
 ) {
 	val haptic = rememberHapticEffect()
 	val colors = MaterialTheme.colorScheme
-	val chipOptions = remember {
+	val sortOptions = remember {
 		listOf(
 			ListSortOrder.NEWEST to R.string.order_added,
 			ListSortOrder.ALPHABETIC to R.string.by_name,
@@ -70,6 +71,7 @@ fun FavouritesCategoryEditScreen(
 	Column(
 		modifier = Modifier
 			.fillMaxSize()
+			.clip(RoundedTopShape(radius = 24.dp, inset = 16.dp))
 			.verticalScroll(rememberScrollState())
 			.padding(start = 16.dp, end = 16.dp, top = 8.dp)
 			.padding(bottom = bottomInset + 24.dp),
@@ -84,6 +86,57 @@ fun FavouritesCategoryEditScreen(
 			shape = RoundedCornerShape(20.dp),
 			keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
 		)
+		Spacer(Modifier.height(16.dp))
+		SettingsGroup(
+			modifier = Modifier.fillMaxWidth(),
+			title = stringResource(R.string.sort_order),
+		) {
+			item { position ->
+				Surface(
+					modifier = Modifier.fillMaxWidth(),
+					shape = position.shape,
+					color = colors.surfaceContainer,
+				) {
+					FlowRow(
+						modifier = Modifier
+							.fillMaxWidth()
+							.padding(horizontal = 14.dp, vertical = 12.dp),
+						horizontalArrangement = Arrangement.spacedBy(8.dp),
+						verticalArrangement = Arrangement.spacedBy(6.dp),
+					) {
+						sortOptions.forEach { (order, labelRes) ->
+							val selected = sortOrder == order
+							FilterChip(
+								selected = selected,
+								enabled = enabled,
+								onClick = {
+									haptic(HapticEffect.CONFIRM)
+									onSortOrderChange(order)
+								},
+								label = { Text(stringResource(labelRes)) },
+								leadingIcon = if (selected) {
+									{
+										Icon(
+											painter = painterResource(R.drawable.ic_check),
+											contentDescription = null,
+											modifier = Modifier.size(16.dp),
+										)
+									}
+								} else {
+									null
+								},
+								shape = RoundedCornerShape(100),
+								colors = FilterChipDefaults.filterChipColors(
+									selectedContainerColor = colors.secondaryContainer,
+									selectedLabelColor = colors.onSecondaryContainer,
+									selectedLeadingIconColor = colors.onSecondaryContainer,
+								),
+							)
+						}
+					}
+				}
+			}
+		}
 		Spacer(Modifier.height(16.dp))
 		SettingsGroup(
 			modifier = Modifier.fillMaxWidth(),

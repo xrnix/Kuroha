@@ -28,6 +28,8 @@ class FavouritesCategoryEditViewModel @Inject constructor(
 ) : BaseViewModel() {
 
 	private val categoryId = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
+	val isEditMode: Boolean
+		get() = categoryId != NO_ID
 
 	val onSaved = MutableEventFlow<Unit>()
 	val category = MutableStateFlow<FavouriteCategory?>(null)
@@ -63,6 +65,28 @@ class FavouritesCategoryEditViewModel @Inject constructor(
 			} else {
 				repository.updateCategory(categoryId, title, sortOrder, isTrackerEnabled, isVisibleOnShelf)
 			}
+			onSaved.call(Unit)
+		}
+	}
+
+	fun duplicate(
+		title: String,
+		sortOrder: ListSortOrder,
+		isTrackerEnabled: Boolean,
+		isVisibleOnShelf: Boolean,
+	) {
+		launchLoadingJob(Dispatchers.Default) {
+			val base = title.trim().ifEmpty { category.value?.title.orEmpty() }
+			check(base.isNotEmpty())
+			repository.createCategory("$base (Copy)", sortOrder, isTrackerEnabled, isVisibleOnShelf)
+			onSaved.call(Unit)
+		}
+	}
+
+	fun delete() {
+		if (categoryId == NO_ID) return
+		launchLoadingJob(Dispatchers.Default) {
+			repository.removeCategories(listOf(categoryId))
 			onSaved.call(Unit)
 		}
 	}

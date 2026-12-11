@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.alternatives.ui.covers
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -47,6 +48,7 @@ class AlternativeCoversActivity :
 		val adapter = BaseListAdapter<ListModel>()
 			.addDelegate(ListItemType.MANGA_GRID, alternativeCoverAD(this))
 		viewBinding.recyclerView.adapter = adapter
+		viewBinding.recyclerView.roundTopCorners(resources.getDimension(R.dimen.cover_corner_large))
 		viewBinding.buttonApply.setOnClickListener { applySelection() }
 
 		viewModel.covers.observe(this) { covers ->

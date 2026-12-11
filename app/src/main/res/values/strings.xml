@@ -2077,4 +2077,10 @@ Optional — skip it and you appear as anon.</string>
     <string name="tracker_title_language">Title language</string>
     <string name="bulk_track_summary">Link all your titles to your trackers in one go</string>
     <string name="feed_settings">Feed settings</string>
+	<string name="reset_to_defaults">Reset to defaults</string>
+	<string name="duplicate_category">Duplicate category</string>
+	<string name="delete_category">Delete category</string>
+	<string name="delete_category_confirm">Delete "%1$s"? Manga in this category will remain in your library.</string>
+	<string name="sort_categories_az">Sort A–Z</string>
+	<string name="show_all_tabs">Show all tabs</string>
 </resources>

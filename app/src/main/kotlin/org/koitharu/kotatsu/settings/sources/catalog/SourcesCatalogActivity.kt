@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.settings.sources.catalog
 
+import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.content.ActivityNotFoundException
@@ -376,6 +377,7 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			},
 		)
 		viewBinding.pager.adapter = pagesAdapter
+		viewBinding.pager.roundTopCorners(resources.getDimension(R.dimen.tile_corner))
 		viewBinding.pager.offscreenPageLimit = 1
 		viewBinding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
 			override fun onPageSelected(position: Int) {

@@ -1,7 +1,11 @@
 package org.koitharu.kotatsu.favourites.ui.categories
 
 import android.os.Bundle
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
+import androidx.core.view.MenuProvider
 import android.view.ViewGroup.MarginLayoutParams
 import androidx.activity.viewModels
 import androidx.appcompat.view.ActionMode
@@ -61,8 +65,24 @@ class FavouriteCategoriesActivity :
 		selectionController.attachToRecyclerView(viewBinding.recyclerView)
 		viewBinding.recyclerView.roundTopCorners(
 			radius = resources.getDimension(R.dimen.tile_corner),
-			extraInset = resources.getDimensionPixelOffset(R.dimen.tile_margin_horizontal),
 		)
+		addMenuProvider(object : MenuProvider {
+			override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+				menuInflater.inflate(R.menu.opt_categories, menu)
+			}
+
+			override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
+				R.id.action_sort_az -> {
+					viewModel.sortAlphabetically()
+					true
+				}
+				R.id.action_show_all_tabs -> {
+					viewModel.showAllTabs()
+					true
+				}
+				else -> false
+			}
+		})
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.adapter = adapter
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, false))
@@ -81,10 +101,12 @@ class FavouriteCategoriesActivity :
 		insets: WindowInsetsCompat
 	): WindowInsetsCompat {
 		val barsInsets = insets.systemBarsInsets
+		val baseH = (16 * resources.displayMetrics.density).toInt()
+		val baseBottom = (96 * resources.displayMetrics.density).toInt()
 		viewBinding.recyclerView.updatePadding(
-			left = barsInsets.left,
-			right = barsInsets.right,
-			bottom = barsInsets.bottom,
+			left = baseH + barsInsets.left,
+			right = baseH + barsInsets.right,
+			bottom = baseBottom + barsInsets.bottom,
 		)
 		viewBinding.appbar.updatePadding(
 			left = barsInsets.left,

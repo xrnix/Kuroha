@@ -96,6 +96,32 @@ class FavouritesCategoriesViewModel @Inject constructor(
 
 	fun isEmpty(): Boolean = content.value.none { it is CategoryListModel }
 
+	fun sortAlphabetically() {
+		launchJob(Dispatchers.Default) {
+			val sortedIds = content.value
+				.filterIsInstance<CategoryListModel>()
+				.sortedBy { it.category.title.lowercase() }
+				.map { it.category.id }
+			if (sortedIds.isNotEmpty()) {
+				repository.reorderCategories(sortedIds)
+			}
+		}
+	}
+
+	fun showAllTabs() {
+		launchJob(Dispatchers.Default) {
+			settings.isAllFavouritesVisible = true
+			settings.isTrackingTabVisible = true
+			settings.isLocalTabVisible = true
+			settings.isBookmarksTabVisible = true
+			content.value.filterIsInstance<CategoryListModel>().forEach { model ->
+				if (!model.category.isVisibleInLibrary) {
+					repository.updateCategory(model.category.id, true)
+				}
+			}
+		}
+	}
+
 	fun saveOrder(snapshot: List<ListModel>) {
 		val prevJob = commitJob
 		commitJob = launchJob {

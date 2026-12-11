@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.util.TypedValue
 import android.view.Gravity
+import androidx.core.widget.TextViewCompat
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -52,6 +54,7 @@ import kotlin.math.roundToInt
 fun Toolbar.applyTonalTopBarStyle() {
 	applyTonalNavigationButtonStyle()
 	applyTonalActionMenuStyle()
+	applyTonalToolbarTextStyle()
 }
 
 /** Resolved, screen-density-correct measurements shared by every part of the treatment. */
@@ -92,12 +95,57 @@ fun Toolbar.applyTonalNavigationButtonStyle() {
 	if (getTag(R.id.tag_tonal_navigation_button) == null) {
 		setTag(R.id.tag_tonal_navigation_button, true)
 		addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-			(view as? Toolbar)?.applyTonalNavigationButtonStyleNow()
+			(view as? Toolbar)?.let {
+				it.applyTonalNavigationButtonStyleNow()
+				it.applyTonalToolbarTextStyleNow()
+			}
 		}
 	}
 	// The navigation button is created lazily once a navigation icon is set, so style it just before
 	// the next draw rather than via post() (which runs after the first frame and pops in visibly).
 	doOnPreDraw { applyTonalNavigationButtonStyleNow() }
+}
+
+private fun Toolbar.applyTonalToolbarTextStyle() {
+	if (titleMarginTop != 0) titleMarginTop = 0
+	if (titleMarginBottom != 0) titleMarginBottom = 0
+	if (getTag(R.id.tag_tonal_navigation_button) == null) {
+		// Hooked via applyTonalNavigationButtonStyle's layout listener + pre-draw below.
+	}
+	doOnPreDraw { applyTonalToolbarTextStyleNow() }
+}
+
+private fun Toolbar.applyTonalToolbarTextStyleNow() {
+	if (titleMarginTop != 0) titleMarginTop = 0
+	if (titleMarginBottom != 0) titleMarginBottom = 0
+	val hasSubtitle = !subtitle.isNullOrBlank()
+	val titleText = title
+	val subtitleText = subtitle
+	val sp = resources.displayMetrics.scaledDensity
+	for (child in children) {
+		if (child !is TextView || child.id != View.NO_ID) continue
+		if (child.includeFontPadding) {
+			child.includeFontPadding = false
+		}
+		val isSubtitleView = hasSubtitle && child.text == subtitleText && child.text != titleText
+		val isTitleView = !titleText.isNullOrEmpty() && child.text == titleText
+		if (isTitleView) {
+			val targetSizeSp = if (hasSubtitle) 19f else 22f
+			val targetSizePx = targetSizeSp * sp
+			if (kotlin.math.abs(child.textSize - targetSizePx) > 0.5f) {
+				child.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSizeSp)
+			}
+			val targetLineHeight = ((if (hasSubtitle) 22f else 28f) * sp).roundToInt()
+			if (child.lineHeight != targetLineHeight) {
+				TextViewCompat.setLineHeight(child, targetLineHeight)
+			}
+		} else if (isSubtitleView) {
+			val targetLineHeight = (15f * sp).roundToInt()
+			if (child.lineHeight != targetLineHeight) {
+				TextViewCompat.setLineHeight(child, targetLineHeight)
+			}
+		}
+	}
 }
 
 private fun Toolbar.applyTonalNavigationButtonStyleNow() {

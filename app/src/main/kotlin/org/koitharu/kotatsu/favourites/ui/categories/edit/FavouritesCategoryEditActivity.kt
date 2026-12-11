@@ -1,6 +1,9 @@
 package org.koitharu.kotatsu.favourites.ui.categories.edit
 
 import android.os.Bundle
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
@@ -9,7 +12,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.MenuProvider
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.FavouriteCategory
@@ -52,6 +57,41 @@ class FavouritesCategoryEditActivity :
 		setContentView(ActivityCategoryEditBinding.inflate(layoutInflater))
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		viewBinding.buttonDone.setOnClickListener(this)
+		addMenuProvider(object : MenuProvider {
+			override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+				menuInflater.inflate(R.menu.opt_category_edit, menu)
+			}
+
+			override fun onPrepareMenu(menu: Menu) {
+				val isEdit = viewModel.isEditMode
+				menu.findItem(R.id.action_duplicate)?.isVisible = isEdit
+				menu.findItem(R.id.action_delete)?.isVisible = isEdit
+			}
+
+			override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
+				R.id.action_reset -> {
+					sortOrder.value = ListSortOrder.NEWEST
+					isTrackerEnabled.value = true
+					isShelfEnabled.value = true
+					updateDoneButton()
+					true
+				}
+				R.id.action_duplicate -> {
+					viewModel.duplicate(
+						title = name.value,
+						sortOrder = sortOrder.value,
+						isTrackerEnabled = isTrackerEnabled.value,
+						isVisibleOnShelf = isShelfEnabled.value,
+					)
+					true
+				}
+				R.id.action_delete -> {
+					confirmDelete()
+					true
+				}
+				else -> false
+			}
+		})
 		viewBinding.composeView.setViewCompositionStrategy(
 			ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
 		)
@@ -67,13 +107,9 @@ class FavouritesCategoryEditActivity :
 						name.value = it
 						updateDoneButton()
 					},
-					enabledSortChips = enabledSortChips.value,
-					onToggleSortChip = { chipName ->
-						val next = enabledSortChips.value.toMutableSet()
-						if (!next.add(chipName)) {
-							next.remove(chipName)
-						}
-						enabledSortChips.value = next
+					sortOrder = sortOrder.value,
+					onSortOrderChange = {
+						sortOrder.value = it
 						updateDoneButton()
 					},
 					isTrackerSectionVisible = isTrackerSectionVisible,
@@ -100,6 +136,18 @@ class FavouritesCategoryEditActivity :
 		viewModel.onError.observeEvent(this) { e ->
 			error.value = e.getDisplayMessage(resources)
 		}
+	}
+
+	private fun confirmDelete() {
+		val title = name.value.trim().ifEmpty { viewModel.category.value?.title.orEmpty() }
+		MaterialAlertDialogBuilder(this)
+			.setTitle(R.string.delete_category)
+			.setMessage(getString(R.string.delete_category_confirm, title))
+			.setNegativeButton(android.R.string.cancel, null)
+			.setPositiveButton(R.string.delete) { _, _ ->
+				viewModel.delete()
+			}
+			.show()
 	}
 
 	override fun onApplyWindowInsets(
@@ -146,6 +194,7 @@ class FavouritesCategoryEditActivity :
 
 	private fun onCategoryChanged(category: FavouriteCategory?) {
 		setTitle(if (category == null) R.string.create_category else R.string.edit_category)
+		invalidateMenu()
 		if (category == null) {
 			return
 		}
