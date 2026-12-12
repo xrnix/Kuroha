@@ -96,15 +96,26 @@ class FavouritesCategoriesViewModel @Inject constructor(
 
 	fun isEmpty(): Boolean = content.value.none { it is CategoryListModel }
 
-	fun sortAlphabetically() {
-		launchJob(Dispatchers.Default) {
-			val sortedIds = content.value
-				.filterIsInstance<CategoryListModel>()
-				.sortedBy { it.category.title.lowercase() }
-				.map { it.category.id }
-			if (sortedIds.isNotEmpty()) {
-				repository.reorderCategories(sortedIds)
+	fun sortAlphabetically(onDone: ((String) -> Unit)? = null) {
+		val prevJob = commitJob
+		commitJob = launchJob(Dispatchers.Default) {
+			prevJob?.cancelAndJoin()
+			val current = content.value.filterIsInstance<CategoryListModel>()
+			if (current.size < 2) {
+				onDone?.invoke("Nothing to sort")
+				return@launchJob
 			}
+			val currentIds = current.map { it.category.id }
+			val sortedAsc = current
+				.sortedWith(
+					compareBy<CategoryListModel> { it.category.title.trim().lowercase() }
+						.thenBy { it.category.id },
+				)
+				.map { it.category.id }
+			val targetIds = if (sortedAsc == currentIds) sortedAsc.reversed() else sortedAsc
+			val label = if (sortedAsc == currentIds) "Sorted Z–A" else "Sorted A–Z"
+			repository.reorderCategories(targetIds)
+			onDone?.invoke(label)
 		}
 	}
 

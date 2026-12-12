@@ -263,7 +263,12 @@ class ExploreFragment :
 	}
 
 	private fun onGridModeChanged(isGrid: Boolean) {
-		requireViewBinding().recyclerView.layoutManager = if (isGrid) {
+		val rv = requireViewBinding().recyclerView
+		rv.roundTopCorners(
+			radius = resources.getDimension(R.dimen.tile_corner),
+			extraInset = if (isGrid) (4 * resources.displayMetrics.density).toInt() else 0,
+		)
+		rv.layoutManager = if (isGrid) {
 			GridLayoutManager(requireContext(), 4).also { lm ->
 				lm.spanSizeLookup = ExploreGridSpanSizeLookup(checkNotNull(exploreAdapter), lm)
 			}

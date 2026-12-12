@@ -73,7 +73,11 @@ class FavouriteCategoriesActivity :
 
 			override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
 				R.id.action_sort_az -> {
-					viewModel.sortAlphabetically()
+					viewModel.sortAlphabetically { msg ->
+						runOnUiThread {
+							android.widget.Toast.makeText(this@FavouriteCategoriesActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
+						}
+					}
 					true
 				}
 				R.id.action_show_all_tabs -> {

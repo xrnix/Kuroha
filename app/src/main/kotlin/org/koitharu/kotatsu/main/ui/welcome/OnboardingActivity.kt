@@ -29,6 +29,7 @@ import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.prefs.ColorScheme
 import org.koitharu.kotatsu.core.ui.BaseActivityEntryPoint
 import org.koitharu.kotatsu.core.ui.applyUiScale
+import org.koitharu.kotatsu.core.util.ext.applyNightMode
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.observeEvent
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
@@ -136,7 +137,7 @@ class OnboardingActivity : AppCompatActivity() {
 					actions = OnboardingActions(
 						onThemeChange = { mode ->
 							viewModel.setTheme(mode)
-							AppCompatDelegate.setDefaultNightMode(mode)
+							applyNightMode(mode)
 						},
 						onColorSchemeChange = { name ->
 							ColorScheme.entries.find { it.name == name }?.let {

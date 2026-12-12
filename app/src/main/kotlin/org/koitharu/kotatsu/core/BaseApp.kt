@@ -28,6 +28,7 @@ import org.koitharu.kotatsu.core.os.RomCompat
 import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.CrashReportActivity
+import org.koitharu.kotatsu.core.util.ext.applyNightMode
 import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
 import org.koitharu.kotatsu.local.data.LocalStorageChanges
 import org.koitharu.kotatsu.local.data.index.LocalMangaIndex
@@ -92,7 +93,11 @@ open class BaseApp : Application(), Configuration.Provider {
 		// Before anything gets to ask which sources there are: the answer is in the parsers kept from the last run
 		parsersUpdater.start(this)
 		appLogger.setEnabled(settings.isVerboseLoggingEnabled)
-		AppCompatDelegate.setDefaultNightMode(settings.theme)
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			processLifecycleScope.launch(Dispatchers.Default) { applyNightMode(settings.theme) }
+		} else {
+			applyNightMode(settings.theme)
+		}
 		// TLS 1.3 support for Android < 10
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
 			Security.insertProviderAt(Conscrypt.newProvider(), 1)
