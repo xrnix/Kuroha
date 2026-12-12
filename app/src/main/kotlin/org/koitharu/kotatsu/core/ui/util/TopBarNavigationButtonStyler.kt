@@ -158,14 +158,130 @@ private fun Toolbar.applyTonalToolbarTextStyleNow() {
 private fun Toolbar.applyTonalNavigationButtonStyleNow() {
 	val navigationButton = findNavigationButton() ?: return
 	val metrics = TonalBarMetrics(context)
+	val expandedSearchView = if (hasExpandedActionView()) {
+		children.filterIsInstance<androidx.appcompat.widget.SearchView>().firstOrNull()
+	} else {
+		null
+	}
+	if (expandedSearchView != null) {
+		if (contentInsetStartWithNavigation != 0) {
+			contentInsetStartWithNavigation = 0
+		}
+		applyMergedSearchPillStyle(navigationButton, expandedSearchView, metrics)
+		return
+	}
+	val defaultInset = resources.getDimensionPixelSize(R.dimen.top_bar_title_inset_with_navigation)
+	if (contentInsetStartWithNavigation != defaultInset) {
+		contentInsetStartWithNavigation = defaultInset
+	}
 	navigationButton.updateLayoutSize(
 		width = metrics.cellSize,
 		height = metrics.cellSize,
 		marginStart = metrics.edgeMargin,
+		marginEnd = 0,
 		gravity = Gravity.START or Gravity.CENTER_VERTICAL,
 	)
 	navigationButton.applyTonalCircleButton(metrics)
 	navigationButton.attachBackHomeGesture()
+}
+
+/**
+ * When a [Toolbar] expands an inline [androidx.appcompat.widget.SearchView] (Manage Sources,
+ * Sources Catalog, Chapters, Alternatives, RemoteList), merge the collapse back button and the
+ * search field into one seamless, full-width M3E pill using `colorSurfaceContainerHigh` — matching
+ * the Home screen search bar's color scheme with zero gap between the back button and input.
+ */
+private fun Toolbar.applyMergedSearchPillStyle(
+	collapseButton: ImageButton,
+	searchView: androidx.appcompat.widget.SearchView,
+	metrics: TonalBarMetrics,
+) {
+	val pillHeight = (48f * resources.displayMetrics.density).roundToInt().coerceAtLeast(metrics.cellSize)
+	val radius = pillHeight / 2f
+	val fillColor = context.getThemeColor(materialR.attr.colorSurfaceContainerHigh)
+	val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+	collapseButton.updateLayoutSize(
+		width = pillHeight,
+		height = pillHeight,
+		marginStart = metrics.edgeMargin,
+		marginEnd = 0,
+		gravity = Gravity.START or Gravity.CENTER_VERTICAL,
+	)
+	if (collapseButton.minimumWidth != 0) collapseButton.minimumWidth = 0
+	if (collapseButton.minimumHeight != 0) collapseButton.minimumHeight = 0
+	if (collapseButton.scaleType != ImageView.ScaleType.FIT_CENTER) {
+		collapseButton.scaleType = ImageView.ScaleType.FIT_CENTER
+	}
+	val iconPad = ((pillHeight - metrics.iconSize) / 2).coerceAtLeast(0)
+	collapseButton.updatePaddingTo(iconPad)
+	val capShapeKey = if (isRtl) 202 else 201
+	if (collapseButton.getTag(R.id.tag_tonal_action_shape) != capShapeKey) {
+		collapseButton.setTag(R.id.tag_tonal_action_shape, capShapeKey)
+		collapseButton.setTag(R.id.tag_tonal_action_item, null)
+		val capRadii = if (isRtl) {
+			floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
+		} else {
+			floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+		}
+		collapseButton.background = RippleDrawable(
+			ColorStateList.valueOf(context.getThemeColor(android.R.attr.colorControlHighlight)),
+			roundRect(fillColor, capRadii),
+			roundRect(Color.WHITE, capRadii),
+		)
+	}
+	collapseButton.forceImageIconTint(metrics)
+
+	searchView.maxWidth = Int.MAX_VALUE
+	searchView.updateLayoutSize(
+		width = ViewGroup.LayoutParams.MATCH_PARENT,
+		height = pillHeight,
+		marginStart = 0,
+		marginEnd = metrics.edgeMargin,
+		gravity = Gravity.CENTER_VERTICAL,
+	)
+	val bodyShapeKey = if (isRtl) 302 else 301
+	if (searchView.getTag(R.id.tag_tonal_action_shape) != bodyShapeKey) {
+		searchView.setTag(R.id.tag_tonal_action_shape, bodyShapeKey)
+		val bodyRadii = if (isRtl) {
+			floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+		} else {
+			floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
+		}
+		searchView.background = roundRect(fillColor, bodyRadii)
+	}
+	searchView.setPadding(0, 0, 0, 0)
+
+	val editFrame = searchView.findViewById<View>(androidx.appcompat.R.id.search_edit_frame)
+	if (editFrame != null) {
+		editFrame.updateLayoutSize(
+			width = ViewGroup.LayoutParams.MATCH_PARENT,
+			height = ViewGroup.LayoutParams.MATCH_PARENT,
+			marginStart = 0,
+			marginEnd = 0,
+		)
+		editFrame.setPadding(0, 0, 0, 0)
+	}
+	val plate = searchView.findViewById<View>(androidx.appcompat.R.id.search_plate)
+	if (plate != null) {
+		if (plate.background != null) plate.background = null
+		plate.setPadding(0, 0, (4f * resources.displayMetrics.density).roundToInt(), 0)
+	}
+	val submitArea = searchView.findViewById<View>(androidx.appcompat.R.id.submit_area)
+	if (submitArea != null && submitArea.background != null) {
+		submitArea.background = null
+	}
+	val srcText = searchView.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
+	if (srcText != null) {
+		srcText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+		srcText.includeFontPadding = false
+		srcText.setPadding(
+			(4f * resources.displayMetrics.density).roundToInt(),
+			0,
+			(4f * resources.displayMetrics.density).roundToInt(),
+			0,
+		)
+	}
 }
 
 /**

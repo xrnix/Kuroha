@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,7 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.ui.compose.M3EMergedSearchBar
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
@@ -75,11 +81,59 @@ class SettingsSearchFragment : Fragment() {
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		setContent {
 			KurohaTheme {
+				val isActive by viewModel.isSearchActive.collectAsState()
+				val query by viewModel.queryText.collectAsState()
 				val items by viewModel.content.collectAsState()
-				SettingsSearchResultsScreen(
-					items = items,
-					onItemClick = viewModel::navigateToPreference,
-				)
+				val keyboard = LocalSoftwareKeyboardController.current
+				val focusRequester = remember { FocusRequester() }
+
+				BackHandler(enabled = isActive) {
+					keyboard?.hide()
+					viewModel.discardSearch()
+				}
+
+				LaunchedEffect(isActive) {
+					if (isActive) {
+						delay(60L)
+						runCatching { focusRequester.requestFocus() }
+						keyboard?.show()
+					} else {
+						keyboard?.hide()
+					}
+				}
+
+				Column(
+					modifier = Modifier
+						.fillMaxSize()
+						.background(MaterialTheme.colorScheme.background)
+						.statusBarsPadding(),
+				) {
+					M3EMergedSearchBar(
+						query = query,
+						onQueryChange = viewModel::onQueryChanged,
+						onBack = {
+							keyboard?.hide()
+							viewModel.discardSearch()
+						},
+						onSubmit = { keyboard?.hide() },
+						hint = stringResource(R.string.search),
+						focusRequester = focusRequester,
+						showSubmitButton = false,
+						modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+					)
+
+					SettingsSearchResultsScreen(
+						items = items,
+						query = query,
+						onItemClick = { item ->
+							keyboard?.hide()
+							viewModel.navigateToPreference(item)
+						},
+						modifier = Modifier
+							.fillMaxWidth()
+							.weight(1f),
+					)
+				}
 			}
 		}
 	}
@@ -89,7 +143,9 @@ class SettingsSearchFragment : Fragment() {
 @Composable
 private fun SettingsSearchResultsScreen(
 	items: List<SettingsItem>,
+	query: String,
 	onItemClick: (SettingsItem) -> Unit,
+	modifier: Modifier = Modifier,
 ) {
 	val colors = MaterialTheme.colorScheme
 	val haptic = rememberHapticEffect()
@@ -100,7 +156,7 @@ private fun SettingsSearchResultsScreen(
 		.asPaddingValues()
 		.calculateBottomPadding()
 
-	LaunchedEffect(items.size) {
+	LaunchedEffect(query, items.size) {
 		if (items.isNotEmpty()) {
 			listState.scrollToItem(0)
 		}
@@ -108,9 +164,8 @@ private fun SettingsSearchResultsScreen(
 
 	if (items.isEmpty()) {
 		Box(
-			modifier = Modifier
+			modifier = modifier
 				.fillMaxSize()
-				.background(colors.background)
 				.padding(bottom = bottomInsets + 48.dp),
 			contentAlignment = Alignment.Center,
 		) {
@@ -144,19 +199,23 @@ private fun SettingsSearchResultsScreen(
 		return
 	}
 
-	val grouped = remember(items) {
-		items.groupBy { it.breadcrumbs.firstOrNull().orEmpty() }.entries.toList()
+	// When actively searching, preserve relevance ranking; when blank, group cleanly by section
+	val isBlankQuery = query.isBlank()
+	val grouped: List<Pair<String, List<SettingsItem>>> = remember(items, isBlankQuery) {
+		if (isBlankQuery) {
+			items.groupBy { it.breadcrumbs.firstOrNull().orEmpty() }.toList()
+		} else {
+			listOf("" to items)
+		}
 	}
 
 	LazyColumn(
 		state = listState,
-		modifier = Modifier
-			.fillMaxSize()
-			.background(colors.background),
+		modifier = modifier.fillMaxSize(),
 		contentPadding = PaddingValues(
 			start = 16.dp,
 			end = 16.dp,
-			top = 8.dp,
+			top = 4.dp,
 			bottom = bottomInsets + 24.dp,
 		),
 	) {
@@ -167,7 +226,7 @@ private fun SettingsSearchResultsScreen(
 						modifier = Modifier
 							.fillMaxWidth()
 							.padding(
-								top = if (groupIndex == 0) 4.dp else 16.dp,
+								top = if (groupIndex == 0) 2.dp else 16.dp,
 								bottom = 8.dp,
 								start = 4.dp,
 								end = 4.dp,
@@ -277,11 +336,21 @@ private fun SettingsSearchResultRow(
 				maxLines = 2,
 				overflow = TextOverflow.Ellipsis,
 			)
+			val summaryText = item.summary?.toString().orEmpty()
+			if (summaryText.isNotEmpty()) {
+				Text(
+					text = summaryText,
+					style = MaterialTheme.typography.bodySmall,
+					color = colors.onSurfaceVariant,
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis,
+				)
+			}
 			if (breadcrumbsText.isNotEmpty()) {
 				Text(
 					text = breadcrumbsText,
-					style = MaterialTheme.typography.bodySmall,
-					color = colors.onSurfaceVariant,
+					style = MaterialTheme.typography.labelSmall,
+					color = colors.primary,
 					maxLines = 1,
 					overflow = TextOverflow.Ellipsis,
 				)

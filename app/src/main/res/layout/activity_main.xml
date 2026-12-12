@@ -193,22 +193,6 @@
 		android:layout_gravity="top"
 		android:importantForAccessibility="no" />
 
-	<com.google.android.material.search.SearchView
-		android:id="@+id/search_view"
-		android:layout_width="match_parent"
-		android:layout_height="match_parent"
-		android:hint="@string/search_hint"
-		android:theme="@style/ThemeOverlay.Kotatsu.SearchText"
-		app:hideNavigationIcon="false"
-		app:layout_anchor="@id/search_bar">
-
-		<androidx.compose.ui.platform.ComposeView
-			android:id="@+id/compose_search_suggestions"
-			android:layout_width="match_parent"
-			android:layout_height="match_parent" />
-
-	</com.google.android.material.search.SearchView>
-
 	<com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 		android:id="@+id/fab"
 		android:layout_width="wrap_content"
@@ -241,5 +225,12 @@
 		android:layout_gravity="bottom"
 		android:background="@android:color/transparent"
 		android:fitsSystemWindows="false" />
+
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/compose_search_overlay"
+		android:layout_width="match_parent"
+		android:layout_height="match_parent"
+		android:elevation="16dp"
+		android:visibility="gone" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

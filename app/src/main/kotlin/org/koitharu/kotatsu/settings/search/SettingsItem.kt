@@ -8,6 +8,8 @@ data class SettingsItem(
 	val title: CharSequence,
 	val breadcrumbs: List<String>,
 	val fragmentClass: Class<out Fragment>,
+	val summary: CharSequence? = null,
+	val keywords: String = "",
 ) : ListModel {
 
 	override fun areItemsTheSame(other: ListModel): Boolean {

@@ -98,15 +98,21 @@ import org.koitharu.kotatsu.main.ui.owners.ListCheckpointOwner
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.remotelist.ui.MangaSearchMenuProvider
 import org.koitharu.kotatsu.search.domain.ScreenSearchQuery
+import org.koitharu.kotatsu.search.domain.SearchKind
+import org.koitharu.kotatsu.search.ui.suggestion.SearchOverlayScreen
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionItemCallback
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionListenerImpl
-import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionMenuProvider
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScope
 import coil3.ImageLoader
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koitharu.kotatsu.core.util.ext.resolve
+import org.koitharu.kotatsu.core.util.ext.tryLaunch
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionViewModel
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import javax.inject.Inject
@@ -116,7 +122,7 @@ private const val COLD_START_MAX_MS = 3000L
 
 @AndroidEntryPoint
 class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNavOwner, ListCheckpointOwner,
-	SearchView.TransitionListener, MainNavigationDelegate.OnFragmentChangedListener, View.OnClickListener,
+	MainNavigationDelegate.OnFragmentChangedListener, View.OnClickListener,
 	View.OnLayoutChangeListener, SearchSuggestionItemCallback.SuggestionItemListener {
 
 	private val viewModel: MainViewModel by viewModels()
@@ -135,6 +141,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	private lateinit var fadingAppbarMediator: FadingAppbarMediator
 	private val overflowMenuProviders = mutableListOf<OverflowMenuProviderEntry>()
 	private var isSearchFullyShown = false
+	private val isSearchOverlayOpen = MutableStateFlow(false)
+	private var searchOverlayQuery by mutableStateOf("")
+	private var searchOverlayHint by mutableStateOf("")
+	private var searchOverlayAnchor by mutableStateOf<ComposeRect?>(null)
 	private var mainFabModeKey: String? = null
 	private var lastBottomInset = 0
 	private val shrinkFabRunnable = Runnable { viewBinding.fab?.shrink() }
@@ -144,7 +154,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 	private val voiceInputLauncher = registerForActivityResult(VoiceInputContract()) { text ->
 		if (!text.isNullOrBlank()) {
-			viewBinding.searchView.setText(text)
+			updateSearchQueryText(text)
 		}
 	}
 
@@ -241,10 +251,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		)
 		navigationDelegate.addOnFragmentChangedListener(this)
 		navigationDelegate.onExploreReselected = {
-			if (isSearchFullyShown) {
-				viewBinding.searchView.hide()
-			} else if (!viewBinding.searchView.isShowing) {
-				viewBinding.searchView.show()
+			if (isSearchOverlayOpen.value) {
+				closeSearchOverlay()
+			} else {
+				openSearchOverlay()
 			}
 		}
 		navigationDelegate.onCreate(this, savedInstanceState)
@@ -255,15 +265,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 		addMainOverflowMenuProvider(MainMenuProvider(router, viewModel))
 
-		val exitCallback = ExitCallback(this, viewBinding.container)
+		val exitCallback = ExitCallback(this, viewBinding.container, isSearchOverlayOpen)
 		onBackPressedDispatcher.addCallback(exitCallback)
 		onBackPressedDispatcher.addCallback(navigationDelegate)
-
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !resources.getBoolean(R.bool.is_predictive_back_enabled)) {
-			val legacySearchCallback = SearchViewLegacyBackCallback(viewBinding.searchView)
-			viewBinding.searchView.addTransitionListener(legacySearchCallback)
-			onBackPressedDispatcher.addCallback(legacySearchCallback)
-		}
 
 		if (savedInstanceState == null) {
 			onFirstStart()
@@ -287,16 +291,15 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		settings.observe(AppSettings.KEY_BAR_BLUR).observe(this) { onBarBlurChanged() }
 
 		setupContainerInsetsListener()
-		viewBinding.searchView.addTransitionListener(this)
-		viewBinding.searchView.addTransitionListener(exitCallback)
+		viewBinding.searchBar.setOnClickListener { openSearchOverlay() }
 		observeFoldHinge()
 		initSearch()
 	}
 
 	override fun onRestoreInstanceState(savedInstanceState: Bundle) {
 		super.onRestoreInstanceState(savedInstanceState)
-		isSearchFullyShown = viewBinding.searchView.isShowing
-		adjustSearchUI(viewBinding.searchView.isShowing)
+		isSearchFullyShown = isSearchOverlayOpen.value
+		adjustSearchUI(isSearchOverlayOpen.value)
 		navigationDelegate.syncSelectedItem()
 	}
 
@@ -324,13 +327,14 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		}
 		searchSuggestionViewModel.setScope(scope)
 		val hintRes = if (isLibrary) R.string.search_library else R.string.search_manga
-		viewBinding.searchBar.hint = getString(hintRes)
-		viewBinding.searchView.hint = getString(hintRes)
+		val hintText = getString(hintRes)
+		viewBinding.searchBar.hint = hintText
+		searchOverlayHint = hintText
 	}
 
 	override fun onSupportNavigateUp(): Boolean {
-		if (!viewBinding.searchView.isShowing) {
-			viewBinding.searchView.show()
+		if (!isSearchOverlayOpen.value) {
+			openSearchOverlay()
 		}
 		return true
 	}
@@ -425,7 +429,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		val hasRail = viewBinding.navRail != null
 		return insets.consume(v, typeMask, start = hasRail)
 			.consume(v, WindowInsetsCompat.Type.displayCutout(), start = hasRail)
-			.also { handleSearchSuggestionsInsets(it) }
 	}
 
 	override fun onLayoutChange(
@@ -446,19 +449,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 				ViewCompat.requestApplyInsets(viewBinding.container)
 			}
 		}
-	}
-
-	override fun onStateChanged(
-		searchView: SearchView,
-		previousState: SearchView.TransitionState,
-		newState: SearchView.TransitionState,
-	) {
-		val wasOpened = previousState >= SearchView.TransitionState.SHOWING
-		val isOpened = newState >= SearchView.TransitionState.SHOWING
-		if (isOpened != wasOpened) {
-			adjustSearchUI(isOpened)
-		}
-		isSearchFullyShown = (newState == SearchView.TransitionState.SHOWN)
 	}
 
 	override fun onSupportActionModeStarted(mode: ActionMode) {
@@ -487,13 +477,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	}
 
 	private fun onIncognitoModeChanged(isIncognito: Boolean) {
-		var options = viewBinding.searchView.getEditText().imeOptions
-		options = if (isIncognito) {
-			options or EditorInfoCompat.IME_FLAG_NO_PERSONALIZED_LEARNING
-		} else {
-			options and EditorInfoCompat.IME_FLAG_NO_PERSONALIZED_LEARNING.inv()
-		}
-		viewBinding.searchView.getEditText().imeOptions = options
 		viewBinding.layoutIncognito.isVisible = isIncognito
 		invalidateOptionsMenu()
 	}
@@ -569,7 +552,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	private fun adjustFabVisibility(
 		isResumeEnabled: Boolean = viewModel.isResumeEnabled.value,
 		topFragment: Fragment? = navigationDelegate.primaryFragment,
-		isSearchOpened: Boolean = viewBinding.searchView.isShowing,
+		isSearchOpened: Boolean = isSearchOverlayOpen.value,
 	) {
 		val fragment = if (topFragment?.isAdded == true) {
 			topFragment
@@ -648,19 +631,67 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		updateContainerBottomMargin()
 	}
 
-	private fun handleSearchSuggestionsInsets(insets: WindowInsetsCompat) {
-		val typeMask = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.systemBars()
-		val barsInsets = insets.getInsets(typeMask)
-		viewBinding.composeSearchSuggestions.setPadding(barsInsets.left, 0, barsInsets.right, 0)
+	private fun openSearchOverlay() {
+		if (isSearchOverlayOpen.value) return
+		val bar = viewBinding.searchBar
+		val loc = IntArray(2)
+		bar.getLocationInWindow(loc)
+		val parentLoc = IntArray(2)
+		(viewBinding.composeSearchOverlay.parent as? View)?.getLocationInWindow(parentLoc)
+		val relX = (loc[0] - parentLoc[0]).toFloat()
+		val relY = (loc[1] - parentLoc[1]).toFloat()
+		val w = bar.width
+		val h = bar.height
+		searchOverlayAnchor = if (w > 0 && h > 0) {
+			ComposeRect(
+				left = relX,
+				top = relY,
+				right = relX + w,
+				bottom = relY + h,
+			)
+		} else {
+			null
+		}
+		searchOverlayHint = bar.hint?.toString().orEmpty()
+		viewBinding.composeSearchOverlay.isVisible = true
+		bar.alpha = 0f
+		isSearchOverlayOpen.value = true
+		isSearchFullyShown = true
+		adjustSearchUI(true)
+	}
+
+	private fun closeSearchOverlay() {
+		if (!isSearchOverlayOpen.value) return
+		isSearchOverlayOpen.value = false
+		isSearchFullyShown = false
+		adjustSearchUI(false)
+	}
+
+	private fun onSearchOverlayFullyClosed() {
+		if (!isSearchOverlayOpen.value) {
+			viewBinding.composeSearchOverlay.isVisible = false
+			viewBinding.searchBar.alpha = 1f
+		}
+	}
+
+	private fun updateSearchQueryText(text: String) {
+		searchOverlayQuery = text
+		searchSuggestionViewModel.onQueryChanged(text)
 	}
 
 	private fun initSearch() {
-		val listener = SearchSuggestionListenerImpl(router, viewBinding.searchView, searchSuggestionViewModel)
+		val listener = SearchSuggestionListenerImpl(
+			context = this,
+			router = router,
+			viewModel = searchSuggestionViewModel,
+			onSetQuery = ::updateSearchQueryText,
+			onCloseSearch = ::closeSearchOverlay,
+		)
 		addMenuProvider(
 			ScreenFilterMenuProvider(
 				isFilterActive = { activeScreenFilter.isNotEmpty() },
 				onClear = {
-					viewBinding.searchView.setText("")
+					updateSearchQueryText("")
 					if (searchSuggestionViewModel.currentScope == SearchSuggestionScope.FAVOURITES) {
 						screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
 					} else {
@@ -672,41 +703,53 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		screenSearchQuery.activeQuery.observe(this) { query ->
 			activeScreenFilter = query
 			viewBinding.searchBar.setText(query)
+			if (!isSearchOverlayOpen.value) {
+				searchOverlayQuery = query
+			}
 			invalidateOptionsMenu()
 		}
 
-		viewBinding.searchView.toolbar.addMenuProvider(
-			SearchSuggestionMenuProvider(this, voiceInputLauncher, searchSuggestionViewModel),
-		)
-		viewBinding.searchView.editText.apply {
-			gravity = android.view.Gravity.CENTER_VERTICAL
-			includeFontPadding = false
-		}
-		viewBinding.searchView.editText.addTextChangedListener(listener)
-		viewBinding.searchView.editText.setOnEditorActionListener(listener)
-
-		val suggestionsFlow = viewBinding.searchView.observeState()
-			.map { if (it >= SearchView.TransitionState.SHOWING) SearchView.TransitionState.SHOWING else it }
-			.distinctUntilChanged()
-			.flatMapLatest { state ->
-				when {
-					state >= SearchView.TransitionState.SHOWING -> searchSuggestionViewModel.suggestion
-					state == SearchView.TransitionState.HIDDEN -> flowOf(emptyList())
-					else -> emptyFlow()
+		val canVoiceSearch = voiceInputLauncher.resolve(this, null) != null
+		val suggestionsFlow = isSearchOverlayOpen
+			.flatMapLatest { opened ->
+				if (opened) {
+					searchSuggestionViewModel.suggestion
+				} else {
+					flowOf(emptyList())
 				}
 			}
 
-		viewBinding.composeSearchSuggestions.apply {
+		viewBinding.composeSearchOverlay.apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
+					val isOpen by isSearchOverlayOpen.collectAsState()
+					val isIncognito by searchSuggestionViewModel.isIncognitoModeEnabled.collectAsState()
 					val suggestions by suggestionsFlow.collectAsState(initial = emptyList())
-					SearchSuggestionScreen(
-						items = suggestions,
+					SearchOverlayScreen(
+						isOpen = isOpen,
+						anchorBoundsInWindow = searchOverlayAnchor,
+						query = searchOverlayQuery,
+						hint = searchOverlayHint.ifEmpty { getString(R.string.search_manga) },
+						isIncognito = isIncognito,
+						suggestions = suggestions,
 						imageLoader = imageLoader,
 						listener = listener,
+						onQueryChange = ::updateSearchQueryText,
+						onSubmit = { submitted ->
+							listener.onQueryClick(submitted, SearchKind.SIMPLE, submit = true)
+						},
+						onRequestClose = ::closeSearchOverlay,
+						onFullyClosed = ::onSearchOverlayFullyClosed,
 						onDeleteQuery = ::onRemoveQuery,
 						onClearHistory = searchSuggestionViewModel::clearSearchHistory,
+						onVoiceSearch = if (canVoiceSearch) {
+							{
+								voiceInputLauncher.tryLaunch(getString(R.string.search_manga), null)
+							}
+						} else {
+							null
+						},
 					)
 				}
 			}
@@ -714,7 +757,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 		searchSuggestionViewModel.onError.observeEvent(
 			this,
-			SnackbarErrorObserver(viewBinding.composeSearchSuggestions, null),
+			SnackbarErrorObserver(viewBinding.composeSearchOverlay, null),
 		)
 	}
 
@@ -831,14 +874,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 					}
 				}
 		}
-	}
-
-	private fun SearchView.observeState() = callbackFlow {
-		val listener = SearchView.TransitionListener { _, _, state ->
-			trySendBlocking(state)
-		}
-		addTransitionListener(listener)
-		awaitClose { removeTransitionListener(listener) }
 	}
 
 	private companion object {
