@@ -4,11 +4,13 @@
 <inset
 	xmlns:android="http://schemas.android.com/apk/res/android"
 	android:insetLeft="@dimen/search_bar_margin_horizontal"
-	android:insetRight="@dimen/search_bar_margin_horizontal">
+	android:insetTop="4dp"
+	android:insetRight="@dimen/search_bar_margin_horizontal"
+	android:insetBottom="4dp">
 
 	<shape android:shape="rectangle">
-		<corners android:radius="32dp" />
-		<solid android:color="?attr/colorSurfaceContainer" />
+		<corners android:radius="28dp" />
+		<solid android:color="?attr/colorSurfaceContainerHigh" />
 	</shape>
 
 </inset>

@@ -134,8 +134,8 @@
 	<dimen name="top_bar_title_inset_with_navigation">78dp</dimen>
 	<dimen name="reader_corner_margin">16dp</dimen>
 	<dimen name="side_sheet_width">400dp</dimen>
-	<dimen name="search_bar_margin_horizontal">4dp</dimen>
-	<dimen name="search_bar_min_height">64dp</dimen>
+	<dimen name="search_bar_margin_horizontal">12dp</dimen>
+	<dimen name="search_bar_min_height">56dp</dimen>
 	<dimen name="reader_docked_toolbar_padding_vertical">2dp</dimen>
 	<dimen name="reader_toolbar_actions_end_inset">20dp</dimen>
 	<dimen name="reader_double_page_center_gap">1dp</dimen>

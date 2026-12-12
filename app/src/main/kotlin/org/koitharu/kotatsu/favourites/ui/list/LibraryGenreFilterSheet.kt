@@ -261,12 +261,36 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			)
 
 			if (allGenres.size > 10) {
-				OutlinedTextField(
+				androidx.compose.material3.TextField(
 					value = search,
 					onValueChange = { search = it },
-					label = { Text(stringResource(R.string.search)) },
+					placeholder = { Text(stringResource(R.string.search)) },
+					leadingIcon = {
+						Icon(
+							painter = painterResource(R.drawable.ic_search),
+							contentDescription = null,
+							modifier = Modifier.size(20.dp),
+						)
+					},
+					trailingIcon = if (search.isNotEmpty()) {
+						{
+							androidx.compose.material3.IconButton(onClick = { search = "" }) {
+								Icon(
+									painter = painterResource(R.drawable.ic_close),
+									contentDescription = stringResource(R.string.clear),
+									modifier = Modifier.size(18.dp),
+								)
+							}
+						}
+					} else null,
 					singleLine = true,
-					shape = RoundedCornerShape(20.dp),
+					shape = androidx.compose.foundation.shape.CircleShape,
+					colors = androidx.compose.material3.TextFieldDefaults.colors(
+						focusedContainerColor = colors.surfaceContainerHigh,
+						unfocusedContainerColor = colors.surfaceContainerHigh,
+						focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+						unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+					),
 					modifier = Modifier
 						.fillMaxWidth()
 						.padding(bottom = 12.dp),

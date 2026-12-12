@@ -68,6 +68,9 @@
 	-->
 	<style name="Widget.Kotatsu.AutoCompleteTextView" parent="Widget.AppCompat.AutoCompleteTextView">
 		<item name="android:gravity">center_vertical|start</item>
+		<item name="android:minHeight">44dp</item>
+		<item name="android:paddingStart">4dp</item>
+		<item name="android:paddingEnd">4dp</item>
 		<item name="android:includeFontPadding">false</item>
 		<item name="android:textAppearance">?attr/textAppearanceBodyLarge</item>
 		<item name="android:textColor">?attr/colorOnSurface</item>
@@ -1012,9 +1015,8 @@
 		<item name="android:fontFamily">@font/google_sans_medium</item>
 		<item name="fontFamily">@font/google_sans_medium</item>
 		<item name="textCentered">true</item>
-		
-		<item name="backgroundTint">?attr/colorSurfaceContainer</item>
-		<item name="elevation">3dp</item>
+		<item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+		<item name="elevation">0dp</item>
 		<item name="strokeWidth">0dp</item>
 	</style>
 	<style name="ThemeOverlay.Kotatsu.SearchView" parent="ThemeOverlay.Material3Expressive.SearchView.AppBarWithSearch">

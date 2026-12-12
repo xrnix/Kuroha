@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-	android:insetTop="4dp"
-	android:insetBottom="4dp">
+	android:insetLeft="4dp"
+	android:insetTop="2dp"
+	android:insetRight="8dp"
+	android:insetBottom="2dp">
 	<shape android:shape="rectangle">
 		<corners android:radius="24dp" />
 		<solid android:color="?attr/colorSurfaceContainerHigh" />
 		<padding
-			android:left="8dp"
-			android:right="4dp" />
+			android:left="14dp"
+			android:top="4dp"
+			android:right="6dp"
+			android:bottom="4dp" />
 	</shape>
 </inset>

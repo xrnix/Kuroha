@@ -102,8 +102,13 @@ import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionItemCallback
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionListenerImpl
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionMenuProvider
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScope
+import coil3.ImageLoader
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScreen
 import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionViewModel
-import org.koitharu.kotatsu.search.ui.suggestion.adapter.SearchSuggestionAdapter
+import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -122,6 +127,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 
 	@Inject
 	lateinit var screenSearchQuery: ScreenSearchQuery
+
+	@Inject
+	lateinit var imageLoader: ImageLoader
 
 	private lateinit var navigationDelegate: MainNavigationDelegate
 	private lateinit var fadingAppbarMediator: FadingAppbarMediator
@@ -643,8 +651,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	private fun handleSearchSuggestionsInsets(insets: WindowInsetsCompat) {
 		val typeMask = WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.systemBars()
 		val barsInsets = insets.getInsets(typeMask)
-		val topGap = resources.getDimensionPixelOffset(R.dimen.list_spacing_large)
-		viewBinding.recyclerViewSearch.setPadding(barsInsets.left, topGap, barsInsets.right, barsInsets.bottom)
+		viewBinding.composeSearchSuggestions.setPadding(barsInsets.left, 0, barsInsets.right, 0)
 	}
 
 	private fun initSearch() {
@@ -668,7 +675,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			invalidateOptionsMenu()
 		}
 
-		val adapter = SearchSuggestionAdapter(listener)
 		viewBinding.searchView.toolbar.addMenuProvider(
 			SearchSuggestionMenuProvider(this, voiceInputLauncher, searchSuggestionViewModel),
 		)
@@ -677,10 +683,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			includeFontPadding = false
 		}
 		viewBinding.searchView.editText.addTextChangedListener(listener)
-		viewBinding.recyclerViewSearch.adapter = adapter
 		viewBinding.searchView.editText.setOnEditorActionListener(listener)
 
-		viewBinding.searchView.observeState()
+		val suggestionsFlow = viewBinding.searchView.observeState()
 			.map { if (it >= SearchView.TransitionState.SHOWING) SearchView.TransitionState.SHOWING else it }
 			.distinctUntilChanged()
 			.flatMapLatest { state ->
@@ -689,14 +694,28 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 					state == SearchView.TransitionState.HIDDEN -> flowOf(emptyList())
 					else -> emptyFlow()
 				}
-			}.observe(this, adapter)
+			}
+
+		viewBinding.composeSearchSuggestions.apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				KurohaTheme {
+					val suggestions by suggestionsFlow.collectAsState(initial = emptyList())
+					SearchSuggestionScreen(
+						items = suggestions,
+						imageLoader = imageLoader,
+						listener = listener,
+						onDeleteQuery = ::onRemoveQuery,
+						onClearHistory = searchSuggestionViewModel::clearSearchHistory,
+					)
+				}
+			}
+		}
 
 		searchSuggestionViewModel.onError.observeEvent(
 			this,
-			SnackbarErrorObserver(viewBinding.recyclerViewSearch, null),
+			SnackbarErrorObserver(viewBinding.composeSearchSuggestions, null),
 		)
-		ItemTouchHelper(SearchSuggestionItemCallback(this))
-			.attachToRecyclerView(viewBinding.recyclerViewSearch)
 	}
 
 	private fun setNavbarPinned(isPinned: Boolean) {

@@ -17,26 +17,38 @@
 
 	<com.google.android.material.textfield.TextInputLayout
 		android:id="@+id/text_input_layout"
-		style="?textInputFilledDenseStyle"
+		style="@style/Widget.Material3.TextInputLayout.FilledBox.Dense"
 		android:layout_width="0dp"
 		android:layout_height="wrap_content"
 		android:layout_marginHorizontal="16dp"
-		android:hint="@string/genres_search_hint"
-		app:endIconDrawable="@drawable/abc_ic_clear_material"
+		android:layout_marginTop="4dp"
+		android:layout_marginBottom="8dp"
+		app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
+		app:boxCornerRadiusBottomEnd="28dp"
+		app:boxCornerRadiusBottomStart="28dp"
+		app:boxCornerRadiusTopEnd="28dp"
+		app:boxCornerRadiusTopStart="28dp"
+		app:boxStrokeWidth="0dp"
+		app:boxStrokeWidthFocused="0dp"
+		app:endIconDrawable="@drawable/ic_close"
 		app:endIconMode="clear_text"
+		app:hintEnabled="false"
 		app:layout_constraintBottom_toTopOf="@id/recyclerView"
 		app:layout_constraintEnd_toEndOf="parent"
 		app:layout_constraintStart_toStartOf="parent"
 		app:layout_constraintTop_toBottomOf="@id/headerBar"
-		app:startIconDrawable="?android:actionModeWebSearchDrawable">
+		app:startIconDrawable="@drawable/ic_search">
 
 		<com.google.android.material.textfield.TextInputEditText
 			android:id="@+id/edit_search"
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
+			android:hint="@string/genres_search_hint"
 			android:imeOptions="actionSearch|flagNoFullscreen"
 			android:importantForAutofill="no"
-			android:inputType="text" />
+			android:inputType="text"
+			android:minHeight="48dp"
+			android:paddingVertical="12dp" />
 
 	</com.google.android.material.textfield.TextInputLayout>
 

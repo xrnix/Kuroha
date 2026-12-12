@@ -322,7 +322,7 @@ private fun SourcePresetEditScreen(
 						placeholder = { Text(stringResource(R.string.preset_search_sources)) },
 						leadingIcon = {
 							Icon(
-								painter = painterResource(R.drawable.ic_search_by),
+								painter = painterResource(R.drawable.ic_search),
 								contentDescription = null,
 								modifier = Modifier.size(20.dp),
 							)
@@ -341,8 +341,8 @@ private fun SourcePresetEditScreen(
 						singleLine = true,
 						shape = CircleShape,
 						colors = TextFieldDefaults.colors(
-							focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-							unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+							focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+							unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
 							focusedIndicatorColor = Color.Transparent,
 							unfocusedIndicatorColor = Color.Transparent,
 						),
