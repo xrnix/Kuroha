@@ -54,8 +54,12 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -625,6 +629,50 @@ fun FloatingNavBar(
 	val currentHaptic by rememberUpdatedState(haptic)
 	val currentLayoutState by rememberUpdatedState(layoutState)
 
+	// Reset any interrupted drag or in-flight pill animation when the host activity stops or
+	// resumes (e.g. launching/returning from Settings, Sources, or a theme mode switch).
+	DisposableEffect(view) {
+		val lifecycleOwner = view.findViewTreeLifecycleOwner()
+		if (lifecycleOwner == null) {
+			onDispose { }
+		} else {
+			val observer = LifecycleEventObserver { _, event ->
+				if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_RESUME) {
+					val liveItems = currentItems
+					val targetIdx = liveItems.indexOfFirst { it.id == currentSelectedId }.coerceAtLeast(0)
+					val targetSlot = targetIdx.toFloat()
+					isDragging = false
+					wasJustDragged = false
+					flightFromDrag = false
+					pendingSelectedId = null
+					unappliedDropId = null
+					dropOffsetCenterX = 0f
+					dropOffsetWidth = 0f
+					dropOffsetHeight = 0f
+					targetWallStretch = 0f
+					displayWallStretch = 0f
+					hoveredIndex = targetIdx
+					targetDragSlot = targetSlot
+					displaySlot = targetSlot
+					flightStartSlot = targetSlot
+					flightTargetSlot = targetSlot
+					if (liveItems.any { it.id == currentSelectedId }) {
+						labelOwnerId = currentSelectedId
+					}
+					scope.launch {
+						flightProgress.snapTo(1f)
+						wallStretchAnim.snapTo(0f)
+						magnifyAnim.snapTo(0f)
+					}
+				}
+			}
+			lifecycleOwner.lifecycle.addObserver(observer)
+			onDispose {
+				lifecycleOwner.lifecycle.removeObserver(observer)
+			}
+		}
+	}
+
 	Row(
 		modifier = modifier.wrapContentWidth(),
 		horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -897,22 +945,24 @@ fun FloatingNavBar(
 							if (releasedNormally && targetItem != null && !switchedTab) {
 								currentHaptic(HapticEffect.GESTURE_END)
 							}
+							dropOffsetCenterX = capturedDx
+							dropOffsetWidth = capturedDw
+							dropOffsetHeight = capturedDh
+							flightStartSlot = endSlot
+							flightTargetSlot = resolvedTargetIdx.toFloat()
+							flightFromDrag = true
+							wasJustDragged = true
+							if (switchedTab) {
+								pendingSelectedId = targetId
+								unappliedDropId = targetId
+								labelOwnerId = targetId
+							}
+							// Clear isDragging synchronously before suspending so gesture cancellation
+							// or activity pause/recreation can never leave the bar stuck in drag mode.
+							isDragging = false
 							scope.launch(start = CoroutineStart.UNDISPATCHED) {
-								dropOffsetCenterX = capturedDx
-								dropOffsetWidth = capturedDw
-								dropOffsetHeight = capturedDh
-								flightStartSlot = endSlot
-								flightTargetSlot = resolvedTargetIdx.toFloat()
-								flightFromDrag = true
-								wasJustDragged = true
-								if (switchedTab) {
-									pendingSelectedId = targetId
-									unappliedDropId = targetId
-									labelOwnerId = targetId
-								}
 								flightProgress.snapTo(0f)
 								wallStretchAnim.snapTo(endWall)
-								isDragging = false
 								if (endWall != 0f) {
 									launch {
 										wallStretchAnim.animateTo(
@@ -1127,6 +1177,9 @@ fun FloatingNavBar(
 									magnification = { liveMagnify().coerceAtLeast(0f) * pillCoverage() },
 									modifier = Modifier.onPlaced { layoutState.onItemPlaced(index, it) },
 									onClick = {
+										isDragging = false
+										wasJustDragged = false
+										flightFromDrag = false
 										val pendingDrop = unappliedDropId
 										if (pendingDrop != null) {
 											unappliedDropId = null

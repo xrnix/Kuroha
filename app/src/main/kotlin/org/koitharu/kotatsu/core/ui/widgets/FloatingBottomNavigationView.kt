@@ -3,6 +3,7 @@ package org.koitharu.kotatsu.core.ui.widgets
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Parcelable
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -126,6 +127,18 @@ class FloatingBottomNavigationView @JvmOverloads constructor(
 
 	override fun setSelectedItemId(@IdRes itemId: Int) {
 		super.setSelectedItemId(itemId)
+		selectedIdState.value = if (menu.findItem(itemId)?.isChecked == true) itemId else selectedItemId
+	}
+
+	override fun onRestoreInstanceState(state: Parcelable?) {
+		super.onRestoreInstanceState(state)
+		navColorsState.value = readNavColors()
+		selectedIdState.value = selectedItemId
+	}
+
+	override fun onAttachedToWindow() {
+		super.onAttachedToWindow()
+		navColorsState.value = readNavColors()
 		selectedIdState.value = selectedItemId
 	}
 
