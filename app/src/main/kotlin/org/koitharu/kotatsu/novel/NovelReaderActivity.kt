@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,18 +32,23 @@ import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.parcelable.ParcelableManga
 import org.koitharu.kotatsu.core.model.unwrap
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.nav.ReaderIntent
 import org.koitharu.kotatsu.core.parser.MangaRepository
+import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.core.ui.BaseActivityEntryPoint
 import org.koitharu.kotatsu.history.data.HistoryRepository
 import org.koitharu.kotatsu.novel.addon.NovelAddonEngine
 import org.koitharu.kotatsu.novel.addon.NovelAddonManager
@@ -86,6 +92,25 @@ class NovelReaderActivity : ComponentActivity() {
 	private var loadJob: Job? = null
 	private var saveJob: Job? = null
 	private var pendingFontCallback: ((String?) -> Unit)? = null
+	private val volumeKeyEvents = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+	@Volatile
+	private var volumeKeyNavEnabled: Boolean = false
+
+	override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+		if (volumeKeyNavEnabled && event.action == KeyEvent.ACTION_DOWN) {
+			when (event.keyCode) {
+				KeyEvent.KEYCODE_VOLUME_UP -> {
+					volumeKeyEvents.tryEmit(-1)
+					return true
+				}
+				KeyEvent.KEYCODE_VOLUME_DOWN -> {
+					volumeKeyEvents.tryEmit(1)
+					return true
+				}
+			}
+		}
+		return super.dispatchKeyEvent(event)
+	}
 
 	private val fontPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
 		val callback = pendingFontCallback
@@ -124,6 +149,14 @@ class NovelReaderActivity : ComponentActivity() {
 	}
 
 	override fun onCreate(savedInstanceState: Bundle?) {
+		val appSettings = EntryPointAccessors.fromApplication(
+			applicationContext,
+			BaseActivityEntryPoint::class.java,
+		).settings
+		setTheme(appSettings.colorScheme.styleResId)
+		if (appSettings.isAmoledTheme) {
+			setTheme(R.style.ThemeOverlay_Kotatsu_Amoled)
+		}
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
 
@@ -138,6 +171,8 @@ class NovelReaderActivity : ComponentActivity() {
 						addonDataDir = File(filesDir, "novel_addon_data"),
 						state = uiState,
 						callbacks = callbacks,
+						volumeKeyEvents = volumeKeyEvents,
+						onVolumeKeyNavChanged = { volumeKeyNavEnabled = it },
 					)
 				} else {
 					AddonRequiredScreen(
