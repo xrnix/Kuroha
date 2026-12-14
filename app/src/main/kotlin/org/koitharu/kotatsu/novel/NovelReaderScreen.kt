@@ -29,11 +29,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -112,6 +114,7 @@ import org.koitharu.kotatsu.novel.addon.NovelChapterItem
 import org.koitharu.kotatsu.novel.addon.NovelReaderCallbacks
 import org.koitharu.kotatsu.novel.addon.NovelReaderState
 import org.koitharu.kotatsu.settings.compose.InlineSliderSettingsRow
+import org.koitharu.kotatsu.settings.compose.LocalSettingsItemColor
 import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
@@ -927,11 +930,14 @@ internal fun KurohaNovelReaderScreen(
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.height(64.dp)
-								.padding(horizontal = 4.dp),
+								.heightIn(min = 56.dp)
+								.padding(end = 4.dp),
 							verticalAlignment = Alignment.CenterVertically,
 						) {
-							IconButton(onClick = callbacks::onBack) {
+							IconButton(
+								onClick = callbacks::onBack,
+								modifier = Modifier.size(48.dp),
+							) {
 								Icon(
 									painter = painterResource(R.drawable.ic_arrow_back),
 									contentDescription = "Back",
@@ -941,7 +947,7 @@ internal fun KurohaNovelReaderScreen(
 							Column(
 								modifier = Modifier
 									.weight(1f)
-									.padding(horizontal = 4.dp),
+									.padding(end = 8.dp),
 							) {
 								Text(
 									text = state.bookTitle.ifBlank { "Novel Reader" },
@@ -952,6 +958,7 @@ internal fun KurohaNovelReaderScreen(
 									overflow = TextOverflow.Ellipsis,
 								)
 								if (state.chapterTitle.isNotBlank()) {
+									Spacer(Modifier.height(3.dp))
 									Text(
 										text = state.chapterTitle,
 										style = MaterialTheme.typography.bodySmall,
@@ -961,7 +968,10 @@ internal fun KurohaNovelReaderScreen(
 									)
 								}
 							}
-							IconButton(onClick = { showSearchBar = !showSearchBar }) {
+							IconButton(
+								onClick = { showSearchBar = !showSearchBar },
+								modifier = Modifier.size(48.dp),
+							) {
 								Icon(
 									painter = painterResource(R.drawable.ic_search),
 									contentDescription = "Search in chapter",
@@ -970,45 +980,10 @@ internal fun KurohaNovelReaderScreen(
 							}
 							IconButton(
 								onClick = {
-									val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
-									val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
-										?.ifBlank { state.chapterTitle }
-										?: state.chapterTitle
-									if (isCurrentBookmarked) {
-										persistNovelBookmarkChange(addonDataDir) { list ->
-											list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
-										}
-									} else {
-										persistNovelBookmarkChange(addonDataDir) { list ->
-											list.add(
-												NovelBookmark(
-													id = "${state.chapterIndex}_${System.currentTimeMillis()}",
-													bookTitle = state.bookTitle,
-													chapterIndex = state.chapterIndex,
-													chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
-													blockIndex = blockIdx,
-													excerpt = excerpt,
-													createdAt = System.currentTimeMillis(),
-												),
-											)
-										}
-									}
-									bookmarks = loadNovelBookmarks(addonDataDir, state.bookTitle)
-								},
-							) {
-								Icon(
-									painter = painterResource(
-										if (isCurrentBookmarked) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
-									),
-									contentDescription = "Bookmark",
-									tint = if (isCurrentBookmarked) cs.primary else cs.onSurface,
-								)
-							}
-							IconButton(
-								onClick = {
 									chaptersInitialTab = 0
 									showChaptersSheet = true
 								},
+								modifier = Modifier.size(48.dp),
 							) {
 								Icon(
 									painter = painterResource(R.drawable.ic_list),
@@ -1161,21 +1136,21 @@ internal fun KurohaNovelReaderScreen(
 				modifier = Modifier
 					.align(Alignment.BottomCenter)
 					.navigationBarsPadding()
-					.padding(horizontal = 16.dp, vertical = 14.dp),
+					.padding(horizontal = 16.dp, vertical = 16.dp),
 			) {
 				Surface(
 					shape = CircleShape,
 					color = cs.surfaceContainer,
-					tonalElevation = 3.dp,
+					tonalElevation = 0.dp,
 					shadowElevation = 6.dp,
+					modifier = Modifier.widthIn(max = 580.dp),
 				) {
 					Row(
 						modifier = Modifier
 							.fillMaxWidth()
-							.height(60.dp)
-							.padding(horizontal = 8.dp),
+							.heightIn(min = 56.dp)
+							.padding(horizontal = 8.dp, vertical = 2.dp),
 						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(2.dp),
 					) {
 						val hasPrev = state.chapterIndex > 0
 						val hasNext = state.chapterIndex < state.chapters.lastIndex
@@ -1183,7 +1158,9 @@ internal fun KurohaNovelReaderScreen(
 						IconButton(
 							onClick = { if (hasPrev) callbacks.onSelectChapter(state.chapterIndex - 1) },
 							enabled = hasPrev,
-							modifier = Modifier.size(44.dp),
+							modifier = Modifier
+								.padding(end = 4.dp)
+								.size(48.dp),
 						) {
 							Icon(
 								painter = painterResource(R.drawable.ic_prev),
@@ -1214,7 +1191,7 @@ internal fun KurohaNovelReaderScreen(
 						IconButton(
 							onClick = { if (hasNext) callbacks.onSelectChapter(state.chapterIndex + 1) },
 							enabled = hasNext,
-							modifier = Modifier.size(44.dp),
+							modifier = Modifier.size(48.dp),
 						) {
 							Icon(
 								painter = painterResource(R.drawable.ic_action_skip),
@@ -1227,13 +1204,13 @@ internal fun KurohaNovelReaderScreen(
 							onClick = { autoScrollActive = !autoScrollActive },
 							colors = if (autoScrollActive) {
 								IconButtonDefaults.filledTonalIconButtonColors(
-									containerColor = cs.primaryContainer,
-									contentColor = cs.onPrimaryContainer,
+									containerColor = cs.primary,
+									contentColor = cs.onPrimary,
 								)
 							} else {
 								IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
 							},
-							modifier = Modifier.size(44.dp),
+							modifier = Modifier.size(48.dp),
 						) {
 							Icon(
 								painter = painterResource(if (autoScrollActive) R.drawable.ic_timer_run else R.drawable.ic_timer),
@@ -1252,13 +1229,13 @@ internal fun KurohaNovelReaderScreen(
 							},
 							colors = if (ttsActive) {
 								IconButtonDefaults.filledTonalIconButtonColors(
-									containerColor = cs.primaryContainer,
-									contentColor = cs.onPrimaryContainer,
+									containerColor = cs.primary,
+									contentColor = cs.onPrimary,
 								)
 							} else {
 								IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
 							},
-							modifier = Modifier.size(44.dp),
+							modifier = Modifier.size(48.dp),
 						) {
 							Icon(
 								painter = painterResource(R.drawable.ic_voice_input),
@@ -1268,7 +1245,7 @@ internal fun KurohaNovelReaderScreen(
 
 						IconButton(
 							onClick = { showConfigSheet = true },
-							modifier = Modifier.size(44.dp),
+							modifier = Modifier.size(48.dp),
 						) {
 							Icon(
 								painter = painterResource(R.drawable.ic_more_vert),
@@ -1282,14 +1259,41 @@ internal fun KurohaNovelReaderScreen(
 		}
 	}
 
-	// Kuroha M3E 3-Tab Novel Config Sheet (uses Kuroha's real SheetRows, SettingsGroup, SheetActionGrid, InlineSliderSettingsRow, SwitchSettingsItem)
+	// Kuroha M3E Novel Config Sheet (mirrors Manga Reader ReaderConfigSheet: single scrollable M3E sheet, zero copied bottom tabs)
 	if (showConfigSheet) {
 		NovelConfigBottomSheet(
 			prefs = prefs,
+			isCurrentBookmarked = isCurrentBookmarked,
 			autoScrollActive = autoScrollActive,
 			ttsActive = ttsActive,
 			availableVoices = availableVoices,
 			onUpdatePrefs = ::updatePrefs,
+			onToggleBookmark = {
+				val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
+				val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
+					?.ifBlank { state.chapterTitle }
+					?: state.chapterTitle
+				if (isCurrentBookmarked) {
+					persistNovelBookmarkChange(addonDataDir) { list ->
+						list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
+					}
+				} else {
+					persistNovelBookmarkChange(addonDataDir) { list ->
+						list.add(
+							NovelBookmark(
+								id = "${state.chapterIndex}_${System.currentTimeMillis()}",
+								bookTitle = state.bookTitle,
+								chapterIndex = state.chapterIndex,
+								chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
+								blockIndex = blockIdx,
+								excerpt = excerpt,
+								createdAt = System.currentTimeMillis(),
+							),
+						)
+					}
+				}
+				bookmarks = loadNovelBookmarks(addonDataDir, state.bookTitle)
+			},
 			onToggleAutoScroll = {
 				autoScrollActive = !autoScrollActive
 				showConfigSheet = false
@@ -1507,10 +1511,12 @@ private fun applyBionicAndHighlight(
 @Composable
 private fun NovelConfigBottomSheet(
 	prefs: NovelPrefs,
+	isCurrentBookmarked: Boolean,
 	autoScrollActive: Boolean,
 	ttsActive: Boolean,
 	availableVoices: List<String>,
 	onUpdatePrefs: ((NovelPrefs) -> NovelPrefs) -> Unit,
+	onToggleBookmark: () -> Unit,
 	onToggleAutoScroll: () -> Unit,
 	onToggleTts: () -> Unit,
 	onPickCustomFont: () -> Unit,
@@ -1518,364 +1524,342 @@ private fun NovelConfigBottomSheet(
 ) {
 	val cs = MaterialTheme.colorScheme
 	val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-	var selectedTab by remember { mutableIntStateOf(0) }
 	var showThemeEditor by remember { mutableStateOf(false) }
 
 	ModalBottomSheet(
 		onDismissRequest = onDismiss,
 		sheetState = sheetState,
-		containerColor = cs.surfaceContainerLow,
+		containerColor = cs.surface,
 		contentColor = cs.onSurface,
+		tonalElevation = 0.dp,
 		shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
 	) {
-		SheetRows {
+		CompositionLocalProvider(
+			LocalSettingsItemColor provides cs.surfaceContainer,
+		) {
 			Column(
 				modifier = Modifier
 					.fillMaxWidth()
 					.navigationBarsPadding()
-					.padding(bottom = 14.dp),
+					.verticalScroll(rememberScrollState())
+					.padding(horizontal = SheetContentPadding)
+					.padding(top = 4.dp, bottom = 20.dp),
 			) {
-				Column(
-					modifier = Modifier
-						.fillMaxWidth()
-						.weight(1f, fill = false)
-						.verticalScroll(rememberScrollState())
-						.padding(horizontal = SheetContentPadding)
-						.padding(top = 4.dp, bottom = 12.dp),
-				) {
-					if (showThemeEditor) {
-						NovelThemeEditorContent(
-							prefs = prefs,
-							onUpdatePrefs = onUpdatePrefs,
-							onBack = { showThemeEditor = false },
-						)
-					} else when (selectedTab) {
-						// Tab 0: Text (Typography)
-						0 -> {
-							val customLabel = prefs.customFontPath?.let { File(it).nameWithoutExtension } ?: "Custom"
-							SettingsGroup(title = "Font") {
-								item { pos ->
-									ExpressiveChoiceRow(
-										title = "Font family",
-										choices = listOf(
-											"serif" to "Serif",
-											"sans" to "Sans",
-											"mono" to "Mono",
-											"system" to "System",
-										),
-										selected = prefs.fontFamily,
-										shape = pos.shape,
-										onSelect = { id -> onUpdatePrefs { it.copy(fontFamily = id) } },
-									)
-								}
-								item { pos ->
-									NavigationSettingsItem(
-										title = "Custom font (.ttf / .otf)",
-										subtitle = if (prefs.fontFamily == "custom" && prefs.customFontPath != null) {
-											"Active: $customLabel"
-										} else {
-											"Import a font file from device storage"
-										},
-										icon = R.drawable.ic_title,
-										shape = pos.shape,
-										onClick = onPickCustomFont,
-									)
-								}
-							}
+				if (showThemeEditor) {
+					NovelThemeEditorContent(
+						prefs = prefs,
+						onUpdatePrefs = onUpdatePrefs,
+						onBack = { showThemeEditor = false },
+					)
+				} else {
+					// Matches Kuroha Manga Reader ReaderConfigSheet: SheetActionGrid at top + SettingsGroups
+					SheetActionGrid(
+						columns = 4,
+						actions = listOf(
+							SheetAction(
+								icon = if (isCurrentBookmarked) R.drawable.ic_bookmark_checked else R.drawable.ic_bookmark,
+								label = if (isCurrentBookmarked) "Bookmarked" else "Bookmark",
+								checked = isCurrentBookmarked,
+								onClick = onToggleBookmark,
+							),
+							SheetAction(
+								icon = if (autoScrollActive) R.drawable.ic_timer_run else R.drawable.ic_timer,
+								label = "Auto-scroll",
+								checked = autoScrollActive,
+								onClick = onToggleAutoScroll,
+							),
+							SheetAction(
+								icon = R.drawable.ic_voice_input,
+								label = "Read aloud",
+								checked = ttsActive,
+								onClick = onToggleTts,
+							),
+							SheetAction(
+								icon = R.drawable.ic_appearance,
+								label = "Theme",
+								checked = false,
+								onClick = { showThemeEditor = true },
+							),
+						),
+					)
 
-							Spacer(Modifier.height(12.dp))
+					Spacer(Modifier.height(14.dp))
 
-							SettingsGroup(title = "Typography") {
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Text size",
-										value = prefs.fontSizeSp.roundToInt(),
-										valueFrom = 12,
-										valueTo = 34,
-										stepSize = 1,
-										unitSuffix = "sp",
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(fontSizeSp = v.toFloat()) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Line height",
-										value = (prefs.lineHeightMultiplier * 100f).roundToInt(),
-										valueFrom = 110,
-										valueTo = 240,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { String.format(Locale.US, "%.1f×", it / 100f) },
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(lineHeightMultiplier = v / 100f) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Paragraph spacing",
-										value = prefs.paragraphSpacingDp.roundToInt(),
-										valueFrom = 0,
-										valueTo = 36,
-										stepSize = 2,
-										unitSuffix = "dp",
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(paragraphSpacingDp = v.toFloat()) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Paragraph indent",
-										value = prefs.paragraphIndentDp.roundToInt(),
-										valueFrom = 0,
-										valueTo = 32,
-										stepSize = 4,
-										unitSuffix = "dp",
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(paragraphIndentDp = v.toFloat()) } },
-									)
-								}
-							}
-						}
-
-						// Tab 1: Reading (Layout & Margins)
-						1 -> {
-							SettingsGroup(title = "Layout") {
-								item { pos ->
-									ExpressiveChoiceRow(
-										title = "Read mode",
-										choices = listOf("scroll" to "Scroll", "paged" to "Paged"),
-										selected = if (prefs.pagedMode) "paged" else "scroll",
-										shape = pos.shape,
-										onSelect = { id -> onUpdatePrefs { it.copy(pagedMode = id == "paged") } },
-									)
-								}
-								item { pos ->
-									ExpressiveChoiceRow(
-										title = "Reading direction",
-										choices = listOf("ltr" to "Left to right", "rtl" to "Right to left"),
-										selected = if (prefs.isRtl) "rtl" else "ltr",
-										shape = pos.shape,
-										onSelect = { id ->
-											val rtl = id == "rtl"
-											onUpdatePrefs {
-												val align = when {
-													rtl && it.textAlign == "left" -> "right"
-													!rtl && it.textAlign == "right" -> "left"
-													else -> it.textAlign
-												}
-												it.copy(isRtl = rtl, textAlign = align)
-											}
-										},
-									)
-								}
-								item { pos ->
-									ExpressiveChoiceRow(
-										title = "Text alignment",
-										choices = listOf(
-											"justify" to "Justified",
-											(if (prefs.isRtl) "right" else "left") to "Side",
-										),
-										selected = if (prefs.textAlign == "justify") "justify" else if (prefs.isRtl) "right" else "left",
-										shape = pos.shape,
-										onSelect = { id -> onUpdatePrefs { it.copy(textAlign = id) } },
-									)
-								}
-							}
-
-							Spacer(Modifier.height(12.dp))
-
-							SettingsGroup(title = "Margins & Speed") {
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Horizontal margin",
-										value = prefs.horizontalPaddingDp.roundToInt(),
-										valueFrom = 8,
-										valueTo = 56,
-										stepSize = 4,
-										unitSuffix = "dp",
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(horizontalPaddingDp = v.toFloat()) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Vertical margin",
-										value = prefs.verticalPaddingDp.roundToInt(),
-										valueFrom = 12,
-										valueTo = 96,
-										stepSize = 4,
-										unitSuffix = "dp",
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(verticalPaddingDp = v.toFloat()) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Auto-scroll speed",
-										value = prefs.autoScrollSpeed.roundToInt(),
-										valueFrom = 1,
-										valueTo = 10,
-										stepSize = 1,
-										unitSuffix = "",
-										valueLabel = { "$it / 10" },
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(autoScrollSpeed = v.toFloat()) } },
-									)
-								}
-							}
-						}
-
-						// Tab 2: Tools (SheetActionGrid + Reading Toggles + TTS)
-						else -> {
-							SheetActionGrid(
-								actions = listOf(
-									SheetAction(
-										icon = if (autoScrollActive) R.drawable.ic_timer_run else R.drawable.ic_timer,
-										label = "Auto-scroll",
-										checked = autoScrollActive,
-										onClick = onToggleAutoScroll,
-									),
-									SheetAction(
-										icon = R.drawable.ic_voice_input,
-										label = "Read aloud",
-										checked = ttsActive,
-										onClick = onToggleTts,
-									),
-									SheetAction(
-										icon = R.drawable.ic_appearance,
-										label = "Theme",
-										checked = false,
-										onClick = { showThemeEditor = true },
-									),
-								),
+					SettingsGroup(title = "Layout") {
+						item { pos ->
+							ExpressiveChoiceRow(
+								title = "Read mode",
+								choices = listOf("scroll" to "Scroll", "paged" to "Paged"),
+								selected = if (prefs.pagedMode) "paged" else "scroll",
+								shape = pos.shape,
+								onSelect = { id -> onUpdatePrefs { it.copy(pagedMode = id == "paged") } },
 							)
-
-							Spacer(Modifier.height(12.dp))
-
-							SettingsGroup(title = "Reading Aids") {
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Bionic reading",
-										subtitle = "Bold word beginnings to guide eye focus",
-										checked = prefs.bionicReading,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(bionicReading = c) } },
-										icon = R.drawable.ic_bolt,
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Paged tap gestures",
-										subtitle = if (prefs.pagedMode) "Tap left or right edges to turn pages" else "Available in Paged mode",
-										checked = prefs.pagedTapGestures,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(pagedTapGestures = c) } },
-										icon = R.drawable.ic_tap,
-										shape = pos.shape,
-										enabled = prefs.pagedMode,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Chapter dividers",
-										subtitle = "Show subtle dividers under titles and scene breaks",
-										checked = prefs.chapterDivider,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(chapterDivider = c) } },
-										icon = R.drawable.ic_auto_fix,
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Volume keys page turn",
-										subtitle = "Use volume buttons to scroll up or down",
-										checked = prefs.volumeKeyNav,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(volumeKeyNav = c) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Keep screen on",
-										subtitle = "Prevent display sleep while reading",
-										checked = prefs.keepScreenOn,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(keepScreenOn = c) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Reading info bar",
-										subtitle = "Show chapter progress and time remaining at bottom",
-										checked = prefs.showInfoBar,
-										onCheckedChange = { c -> onUpdatePrefs { it.copy(showInfoBar = c) } },
-										shape = pos.shape,
-									)
-								}
-							}
-
-							Spacer(Modifier.height(12.dp))
-
-							SettingsGroup(title = "Text-to-Speech") {
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Speech rate",
-										value = (prefs.ttsSpeed * 100f).roundToInt(),
-										valueFrom = 50,
-										valueTo = 300,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { String.format(Locale.US, "%.2g×", it / 100f) },
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(ttsSpeed = v / 100f) } },
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Pitch",
-										value = (prefs.ttsPitch * 100f).roundToInt(),
-										valueFrom = 50,
-										valueTo = 200,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { String.format(Locale.US, "%.2g×", it / 100f) },
-										shape = pos.shape,
-										onValueChange = { v -> onUpdatePrefs { it.copy(ttsPitch = v / 100f) } },
-									)
-								}
-								if (availableVoices.isNotEmpty()) {
-									item { pos ->
-										NavigationSettingsItem(
-											title = "Voice",
-											subtitle = prefs.ttsVoiceName ?: "System default (${availableVoices.size} offline voices)",
-											icon = R.drawable.ic_voice_input,
-											shape = pos.shape,
-											onClick = {
-												val curIdx = availableVoices.indexOf(prefs.ttsVoiceName)
-												val nextVoice = if (curIdx == availableVoices.lastIndex) null else availableVoices[curIdx + 1]
-												onUpdatePrefs { it.copy(ttsVoiceName = nextVoice) }
-											},
-										)
+						}
+						item { pos ->
+							ExpressiveChoiceRow(
+								title = "Reading direction",
+								choices = listOf("ltr" to "Left to right", "rtl" to "Right to left"),
+								selected = if (prefs.isRtl) "rtl" else "ltr",
+								shape = pos.shape,
+								onSelect = { id ->
+									val rtl = id == "rtl"
+									onUpdatePrefs {
+										val align = when {
+											rtl && it.textAlign == "left" -> "right"
+											!rtl && it.textAlign == "right" -> "left"
+											else -> it.textAlign
+										}
+										it.copy(isRtl = rtl, textAlign = align)
 									}
-								}
+								},
+							)
+						}
+						item { pos ->
+							ExpressiveChoiceRow(
+								title = "Text alignment",
+								choices = listOf(
+									"justify" to "Justified",
+									(if (prefs.isRtl) "right" else "left") to "Side",
+								),
+								selected = if (prefs.textAlign == "justify") "justify" else if (prefs.isRtl) "right" else "left",
+								shape = pos.shape,
+								onSelect = { id -> onUpdatePrefs { it.copy(textAlign = id) } },
+							)
+						}
+					}
+
+					Spacer(Modifier.height(14.dp))
+
+					val customLabel = prefs.customFontPath?.let { File(it).nameWithoutExtension } ?: "Custom"
+					SettingsGroup(title = "Typography") {
+						item { pos ->
+							ExpressiveChoiceRow(
+								title = "Font family",
+								choices = listOf(
+									"serif" to "Serif",
+									"sans" to "Sans",
+									"mono" to "Mono",
+									"system" to "System",
+								),
+								selected = prefs.fontFamily,
+								shape = pos.shape,
+								onSelect = { id -> onUpdatePrefs { it.copy(fontFamily = id) } },
+							)
+						}
+						item { pos ->
+							NavigationSettingsItem(
+								title = "Custom font (.ttf / .otf)",
+								subtitle = if (prefs.fontFamily == "custom" && prefs.customFontPath != null) {
+									"Active: $customLabel"
+								} else {
+									"Import a font file from device storage"
+								},
+								icon = R.drawable.ic_title,
+								shape = pos.shape,
+								onClick = onPickCustomFont,
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Text size",
+								value = prefs.fontSizeSp.roundToInt(),
+								valueFrom = 12,
+								valueTo = 34,
+								stepSize = 1,
+								unitSuffix = "sp",
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(fontSizeSp = v.toFloat()) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Line height",
+								value = (prefs.lineHeightMultiplier * 100f).roundToInt(),
+								valueFrom = 110,
+								valueTo = 240,
+								stepSize = 10,
+								unitSuffix = "%",
+								valueLabel = { String.format(Locale.US, "%.1f×", it / 100f) },
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(lineHeightMultiplier = v / 100f) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Paragraph spacing",
+								value = prefs.paragraphSpacingDp.roundToInt(),
+								valueFrom = 0,
+								valueTo = 36,
+								stepSize = 2,
+								unitSuffix = "dp",
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(paragraphSpacingDp = v.toFloat()) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Paragraph indent",
+								value = prefs.paragraphIndentDp.roundToInt(),
+								valueFrom = 0,
+								valueTo = 32,
+								stepSize = 4,
+								unitSuffix = "dp",
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(paragraphIndentDp = v.toFloat()) } },
+							)
+						}
+					}
+
+					Spacer(Modifier.height(14.dp))
+
+					SettingsGroup(title = "Margins & Speed") {
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Horizontal margin",
+								value = prefs.horizontalPaddingDp.roundToInt(),
+								valueFrom = 8,
+								valueTo = 56,
+								stepSize = 4,
+								unitSuffix = "dp",
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(horizontalPaddingDp = v.toFloat()) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Vertical margin",
+								value = prefs.verticalPaddingDp.roundToInt(),
+								valueFrom = 12,
+								valueTo = 96,
+								stepSize = 4,
+								unitSuffix = "dp",
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(verticalPaddingDp = v.toFloat()) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Auto-scroll speed",
+								value = prefs.autoScrollSpeed.roundToInt(),
+								valueFrom = 1,
+								valueTo = 10,
+								stepSize = 1,
+								unitSuffix = "",
+								valueLabel = { "$it / 10" },
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(autoScrollSpeed = v.toFloat()) } },
+							)
+						}
+					}
+
+					Spacer(Modifier.height(14.dp))
+
+					SettingsGroup(title = "Reading Aids") {
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Bionic reading",
+								subtitle = "Bold word beginnings to guide eye focus",
+								checked = prefs.bionicReading,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(bionicReading = c) } },
+								icon = R.drawable.ic_bolt,
+								shape = pos.shape,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Paged tap gestures",
+								subtitle = if (prefs.pagedMode) "Tap left or right edges to turn pages" else "Available in Paged mode",
+								checked = prefs.pagedTapGestures,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(pagedTapGestures = c) } },
+								icon = R.drawable.ic_tap,
+								shape = pos.shape,
+								enabled = prefs.pagedMode,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Chapter dividers",
+								subtitle = "Show subtle dividers under titles and scene breaks",
+								checked = prefs.chapterDivider,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(chapterDivider = c) } },
+								icon = R.drawable.ic_auto_fix,
+								shape = pos.shape,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Volume keys page turn",
+								subtitle = "Use volume buttons to scroll up or down",
+								checked = prefs.volumeKeyNav,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(volumeKeyNav = c) } },
+								shape = pos.shape,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Keep screen on",
+								subtitle = "Prevent display sleep while reading",
+								checked = prefs.keepScreenOn,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(keepScreenOn = c) } },
+								shape = pos.shape,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Reading info bar",
+								subtitle = "Show chapter progress and time remaining at bottom",
+								checked = prefs.showInfoBar,
+								onCheckedChange = { c -> onUpdatePrefs { it.copy(showInfoBar = c) } },
+								shape = pos.shape,
+							)
+						}
+					}
+
+					Spacer(Modifier.height(14.dp))
+
+					SettingsGroup(title = "Text-to-Speech") {
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Speech rate",
+								value = (prefs.ttsSpeed * 100f).roundToInt(),
+								valueFrom = 50,
+								valueTo = 300,
+								stepSize = 10,
+								unitSuffix = "%",
+								valueLabel = { String.format(Locale.US, "%.2g×", it / 100f) },
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(ttsSpeed = v / 100f) } },
+							)
+						}
+						item { pos ->
+							InlineSliderSettingsRow(
+								title = "Pitch",
+								value = (prefs.ttsPitch * 100f).roundToInt(),
+								valueFrom = 50,
+								valueTo = 200,
+								stepSize = 10,
+								unitSuffix = "%",
+								valueLabel = { String.format(Locale.US, "%.2g×", it / 100f) },
+								shape = pos.shape,
+								onValueChange = { v -> onUpdatePrefs { it.copy(ttsPitch = v / 100f) } },
+							)
+						}
+						if (availableVoices.isNotEmpty()) {
+							item { pos ->
+								NavigationSettingsItem(
+									title = "Voice",
+									subtitle = prefs.ttsVoiceName ?: "System default (${availableVoices.size} offline voices)",
+									icon = R.drawable.ic_voice_input,
+									shape = pos.shape,
+									onClick = {
+										val curIdx = availableVoices.indexOf(prefs.ttsVoiceName)
+										val nextVoice = if (curIdx == availableVoices.lastIndex) null else availableVoices[curIdx + 1]
+										onUpdatePrefs { it.copy(ttsVoiceName = nextVoice) }
+									},
+								)
 							}
 						}
 					}
-				}
-
-				if (!showThemeEditor) {
-					ExpressivePillTabBar(
-						currentTab = selectedTab,
-						tabs = listOf(
-							"Text" to R.drawable.ic_title,
-							"Reading" to R.drawable.ic_book_page,
-							"Tools" to R.drawable.ic_settings,
-						),
-						onSelect = { selectedTab = it },
-						modifier = Modifier
-							.align(Alignment.CenterHorizontally)
-							.padding(horizontal = 24.dp, vertical = 4.dp),
-					)
 				}
 			}
 		}
@@ -1912,7 +1896,7 @@ private fun NovelThemeEditorContent(
 
 	Surface(
 		shape = MaterialTheme.shapes.large,
-		color = cs.surfaceContainerHigh,
+		color = cs.surfaceContainer,
 		modifier = Modifier.fillMaxWidth(),
 	) {
 		Column(
@@ -2033,9 +2017,10 @@ private fun ExpressiveChoiceRow(
 	onSelect: (String) -> Unit,
 ) {
 	val cs = MaterialTheme.colorScheme
+	val containerColor = LocalSettingsItemColor.current ?: cs.surfaceContainer
 	Surface(
 		shape = shape,
-		color = cs.surfaceContainerHigh,
+		color = containerColor,
 		modifier = Modifier.fillMaxWidth(),
 	) {
 		Column(
@@ -2049,12 +2034,12 @@ private fun ExpressiveChoiceRow(
 			)
 			Row(
 				modifier = Modifier.fillMaxWidth(),
-				horizontalArrangement = Arrangement.spacedBy(3.dp),
+				horizontalArrangement = Arrangement.spacedBy(2.dp),
 			) {
 				choices.forEachIndexed { idx, (id, label) ->
 					val isSelected = selected == id
-					val startCorner = if (idx == 0) 20.dp else 6.dp
-					val endCorner = if (idx == choices.lastIndex) 20.dp else 6.dp
+					val startCorner = if (idx == 0) 20.dp else 4.dp
+					val endCorner = if (idx == choices.lastIndex) 20.dp else 4.dp
 					Surface(
 						onClick = { onSelect(id) },
 						shape = RoundedCornerShape(
@@ -2063,7 +2048,7 @@ private fun ExpressiveChoiceRow(
 							topEnd = endCorner,
 							bottomEnd = endCorner,
 						),
-						color = if (isSelected) cs.primaryContainer else cs.surfaceContainerHighest,
+						color = if (isSelected) cs.primary else cs.surfaceContainerLow,
 						modifier = Modifier
 							.weight(1f)
 							.height(38.dp),
@@ -2073,61 +2058,11 @@ private fun ExpressiveChoiceRow(
 								text = label,
 								style = MaterialTheme.typography.labelLarge,
 								fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-								color = if (isSelected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+								color = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
 								maxLines = 1,
 								overflow = TextOverflow.Ellipsis,
 							)
 						}
-					}
-				}
-			}
-		}
-	}
-}
-
-@Composable
-private fun ExpressivePillTabBar(
-	currentTab: Int,
-	tabs: List<Pair<String, Int>>,
-	onSelect: (Int) -> Unit,
-	modifier: Modifier = Modifier,
-) {
-	val cs = MaterialTheme.colorScheme
-	Surface(
-		modifier = modifier,
-		shape = CircleShape,
-		color = cs.surfaceContainerHigh,
-		tonalElevation = 2.dp,
-	) {
-		Row(
-			modifier = Modifier.padding(4.dp),
-			horizontalArrangement = Arrangement.spacedBy(4.dp),
-			verticalAlignment = Alignment.CenterVertically,
-		) {
-			tabs.forEachIndexed { idx, (label, iconRes) ->
-				val selected = currentTab == idx
-				Surface(
-					onClick = { onSelect(idx) },
-					shape = CircleShape,
-					color = if (selected) cs.primaryContainer else Color.Transparent,
-				) {
-					Row(
-						modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(6.dp),
-					) {
-						Icon(
-							painter = painterResource(iconRes),
-							contentDescription = null,
-							tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-							modifier = Modifier.size(18.dp),
-						)
-						Text(
-							text = label,
-							style = MaterialTheme.typography.labelLarge,
-							fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-							color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-						)
 					}
 				}
 			}
@@ -2150,8 +2085,10 @@ private fun NovelChaptersBookmarksSheet(
 	val cs = MaterialTheme.colorScheme
 	val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 	var selectedTab by remember { mutableIntStateOf(initialTab) }
+	var showSearch by remember { mutableStateOf(false) }
 	var query by remember { mutableStateOf("") }
 	var reversed by remember { mutableStateOf(false) }
+	val bookmarkedChapters = remember(bookmarks) { bookmarks.map { it.chapterIndex }.toSet() }
 
 	val filteredChapters = remember(chapters, query, reversed) {
 		val base = chapters.mapIndexed { idx, item -> idx to item }
@@ -2161,93 +2098,186 @@ private fun NovelChaptersBookmarksSheet(
 		if (reversed) searched.reversed() else searched
 	}
 
+	val chaptersListState = rememberLazyListState()
+	LaunchedEffect(selectedTab, currentChapterIndex, reversed, query) {
+		if (selectedTab == 0 && query.isBlank() && filteredChapters.isNotEmpty()) {
+			val pos = filteredChapters.indexOfFirst { it.first == currentChapterIndex }
+			if (pos >= 0) chaptersListState.scrollToItem((pos - 2).coerceAtLeast(0))
+		}
+	}
+
+	// Matches Kuroha's Manga Reader ChaptersPagesSheet + item_chapter.xml
 	ModalBottomSheet(
 		onDismissRequest = onDismiss,
 		sheetState = sheetState,
-		containerColor = cs.surfaceContainerLow,
+		containerColor = cs.surface,
 		contentColor = cs.onSurface,
+		tonalElevation = 0.dp,
 		shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
 	) {
 		Column(
 			modifier = Modifier
 				.fillMaxWidth()
 				.navigationBarsPadding()
-				.padding(horizontal = 16.dp)
-				.padding(bottom = 16.dp),
+				.padding(bottom = 12.dp),
 		) {
+			// Header row matching AdaptiveSheetHeaderBar + MaterialToolbar in sheet_chapters_pages.xml
 			Row(
 				modifier = Modifier
 					.fillMaxWidth()
-					.padding(bottom = 12.dp),
+					.padding(start = 20.dp, end = 8.dp, bottom = 6.dp),
 				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.SpaceBetween,
 			) {
-				ExpressivePillTabBar(
-					currentTab = selectedTab,
-					tabs = listOf(
-						"Chapters (${chapters.size})" to R.drawable.ic_list,
-						"Bookmarks (${bookmarks.size})" to R.drawable.ic_bookmark,
-					),
-					onSelect = { selectedTab = it },
+				Text(
+					text = if (selectedTab == 0) "Chapters" else "Bookmarks",
+					style = MaterialTheme.typography.titleLarge,
+					fontWeight = FontWeight.SemiBold,
+					color = cs.onSurface,
+					modifier = Modifier.weight(1f),
 				)
 				if (selectedTab == 0) {
-					FilledTonalButton(
-						onClick = { reversed = !reversed },
-						contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-						modifier = Modifier.height(36.dp),
+					IconButton(
+						onClick = {
+							showSearch = !showSearch
+							if (!showSearch) query = ""
+						},
+						modifier = Modifier.size(44.dp),
 					) {
-						Text(if (reversed) "Newest" else "Oldest", style = MaterialTheme.typography.labelMedium)
+						Icon(
+							painter = painterResource(if (showSearch) R.drawable.ic_close else R.drawable.ic_search),
+							contentDescription = "Search chapters",
+							tint = if (showSearch) cs.primary else cs.onSurfaceVariant,
+						)
+					}
+					IconButton(
+						onClick = { reversed = !reversed },
+						modifier = Modifier.size(44.dp),
+					) {
+						Icon(
+							painter = painterResource(if (reversed) R.drawable.ic_sort_desc else R.drawable.ic_sort_asc),
+							contentDescription = "Reverse order",
+							tint = if (reversed) cs.primary else cs.onSurfaceVariant,
+						)
 					}
 				}
 			}
 
-			if (selectedTab == 0) {
+			// Scrollable pill tabs matching sheet_chapters_pages.xml TabLayout (bg_tab_pill + colorSurfaceContainer)
+			Row(
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(horizontal = 16.dp, vertical = 4.dp),
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				listOf(
+					"Chapters (${chapters.size})",
+					"Bookmarks (${bookmarks.size})",
+				).forEachIndexed { idx, label ->
+					val active = selectedTab == idx
+					Surface(
+						onClick = { selectedTab = idx },
+						shape = CircleShape,
+						color = if (active) cs.surfaceContainer else Color.Transparent,
+					) {
+						Text(
+							text = label,
+							style = MaterialTheme.typography.labelLarge,
+							fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+							color = if (active) cs.onSurface else cs.onSurfaceVariant,
+							modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+						)
+					}
+				}
+			}
+
+			if (selectedTab == 0 && showSearch) {
 				OutlinedTextField(
 					value = query,
 					onValueChange = { query = it },
-					placeholder = { Text("Filter chapters") },
+					placeholder = { Text("Search chapters") },
 					singleLine = true,
-					shape = CircleShape,
+					shape = MaterialTheme.shapes.large,
 					modifier = Modifier
 						.fillMaxWidth()
-						.padding(bottom = 10.dp),
+						.padding(horizontal = 16.dp, vertical = 6.dp),
 				)
+			}
+
+			Spacer(Modifier.height(6.dp))
+
+			if (selectedTab == 0) {
 				LazyColumn(
+					state = chaptersListState,
 					modifier = Modifier
 						.fillMaxWidth()
-						.height(420.dp),
-					verticalArrangement = Arrangement.spacedBy(4.dp),
+						.height(440.dp),
+					verticalArrangement = Arrangement.spacedBy(2.dp),
+					contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 				) {
 					itemsIndexed(
 						items = filteredChapters,
 						key = { _, pair -> "ch_${pair.first}" },
 					) { _, (idx, item) ->
 						val isCurrent = idx == currentChapterIndex
+						val isBookmarked = idx in bookmarkedChapters
+						// Mirrors item_chapter.xml: MaterialCardView 16dp radius, 4dp x 28dp current indicator, 14dp x 12dp padding
 						Surface(
 							onClick = { onSelectChapter(idx) },
 							shape = MaterialTheme.shapes.medium,
-							color = if (isCurrent) cs.primaryContainer else cs.surfaceContainerHigh,
+							color = cs.surfaceContainer,
 							modifier = Modifier.fillMaxWidth(),
 						) {
 							Row(
-								modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+								modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
 								verticalAlignment = Alignment.CenterVertically,
 							) {
-								Text(
-									text = "${idx + 1}.",
-									style = MaterialTheme.typography.labelMedium,
-									color = if (isCurrent) cs.onPrimaryContainer else cs.onSurfaceVariant,
-									modifier = Modifier.width(38.dp),
-								)
-								Text(
-									text = item.name,
-									style = MaterialTheme.typography.bodyMedium,
-									fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-									color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
-									maxLines = 2,
-									overflow = TextOverflow.Ellipsis,
-									modifier = Modifier.weight(1f),
-								)
+								if (isCurrent) {
+									Box(
+										modifier = Modifier
+											.padding(end = 10.dp)
+											.width(4.dp)
+											.height(28.dp)
+											.clip(CircleShape)
+											.background(cs.primary),
+									)
+								}
+								Column(
+									modifier = Modifier
+										.weight(1f)
+										.padding(end = 8.dp),
+								) {
+									Text(
+										text = item.name,
+										style = MaterialTheme.typography.bodyLarge,
+										fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+										color = if (isCurrent) cs.primary else cs.onSurface,
+										maxLines = 1,
+										overflow = TextOverflow.Ellipsis,
+									)
+									Spacer(Modifier.height(3.dp))
+									Text(
+										text = buildString {
+											append("Chapter ${idx + 1}")
+											item.releaseTime?.takeIf { it.isNotBlank() }?.let {
+												append(" • ")
+												append(it)
+											}
+										},
+										style = MaterialTheme.typography.bodySmall,
+										color = cs.onSurfaceVariant,
+										maxLines = 1,
+										overflow = TextOverflow.Ellipsis,
+									)
+								}
+								if (isBookmarked) {
+									Icon(
+										painter = painterResource(R.drawable.ic_bookmark_added),
+										contentDescription = "Bookmarked",
+										tint = cs.primary,
+										modifier = Modifier.size(20.dp),
+									)
+								}
 							}
 						}
 					}
@@ -2257,11 +2287,11 @@ private fun NovelChaptersBookmarksSheet(
 					Box(
 						modifier = Modifier
 							.fillMaxWidth()
-							.height(220.dp),
+							.height(240.dp),
 						contentAlignment = Alignment.Center,
 					) {
 						Text(
-							text = "No bookmarks yet. Tap the bookmark icon in the top bar while reading.",
+							text = "No bookmarks yet. Bookmark a chapter from Reader Options.",
 							style = MaterialTheme.typography.bodyMedium,
 							color = cs.onSurfaceVariant,
 							textAlign = TextAlign.Center,
@@ -2272,8 +2302,9 @@ private fun NovelChaptersBookmarksSheet(
 					LazyColumn(
 						modifier = Modifier
 							.fillMaxWidth()
-							.height(420.dp),
-						verticalArrangement = Arrangement.spacedBy(6.dp),
+							.height(440.dp),
+						verticalArrangement = Arrangement.spacedBy(2.dp),
+						contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 					) {
 						itemsIndexed(
 							items = bookmarks,
@@ -2282,23 +2313,24 @@ private fun NovelChaptersBookmarksSheet(
 							Surface(
 								onClick = { onSelectBookmark(bm) },
 								shape = MaterialTheme.shapes.medium,
-								color = cs.surfaceContainerHigh,
+								color = cs.surfaceContainer,
 								modifier = Modifier.fillMaxWidth(),
 							) {
 								Row(
-									modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+									modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
 									verticalAlignment = Alignment.CenterVertically,
 								) {
 									Column(modifier = Modifier.weight(1f)) {
 										Text(
 											text = bm.chapterTitle,
-											style = MaterialTheme.typography.titleSmall,
-											fontWeight = FontWeight.SemiBold,
+											style = MaterialTheme.typography.bodyLarge,
+											fontWeight = FontWeight.Medium,
 											color = cs.onSurface,
 											maxLines = 1,
 											overflow = TextOverflow.Ellipsis,
 										)
 										if (bm.excerpt.isNotBlank()) {
+											Spacer(Modifier.height(3.dp))
 											Text(
 												text = bm.excerpt,
 												style = MaterialTheme.typography.bodySmall,
