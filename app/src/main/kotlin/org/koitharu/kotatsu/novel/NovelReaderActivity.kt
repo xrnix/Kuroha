@@ -134,7 +134,8 @@ class NovelReaderActivity : ComponentActivity() {
 				val engine = addonManager.getEngineOrNull()
 
 				if (engine != null) {
-					engine.NovelReaderScreen(
+					KurohaNovelReaderScreen(
+						addonDataDir = File(filesDir, "novel_addon_data"),
 						state = uiState,
 						callbacks = callbacks,
 					)
