@@ -185,6 +185,10 @@ class SettingsActivity :
 	private fun openDefaultFragment() {
 		val fragment = when (intent?.action) {
 			AppRouter.ACTION_READER -> ReaderSettingsFragment()
+			org.koitharu.kotatsu.settings.addons.NovelSettingsFragment.ACTION_NOVEL_READER ->
+				org.koitharu.kotatsu.settings.addons.NovelSettingsFragment.newInstance(
+					org.koitharu.kotatsu.settings.addons.NovelSettingsFragment.TAB_READER,
+				)
 			AppRouter.ACTION_SUGGESTIONS -> SuggestionsSettingsFragment()
 			AppRouter.ACTION_TRACKER -> TrackerSettingsFragment()
 			AppRouter.ACTION_BULK_TRACK -> BulkTrackFragment()
