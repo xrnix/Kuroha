@@ -226,19 +226,35 @@ class RustMangaParser(
 		items.map { it.toAppManga(variant) }
 	}
 
+	private fun resolveSourceUrl(rawUrl: String, variant: SourceVariant): String {
+		val decoded = decodeUrl(rawUrl).trim()
+		if (decoded.isEmpty()) return decoded
+		if (decoded.startsWith("http://", ignoreCase = true) || decoded.startsWith("https://", ignoreCase = true)) {
+			return decoded
+		}
+		if (decoded.startsWith("//")) {
+			return "https:$decoded"
+		}
+		val base = variant.baseUrl.trimEnd('/')
+		if (decoded.startsWith("/") && base.isNotEmpty()) {
+			return "$base$decoded"
+		}
+		return decoded
+	}
+
 	override suspend fun getDetails(manga: Manga): Manga = withContext(Dispatchers.IO) {
 		val variant = activeVariant()
-		val mangaUrl = decodeUrl(manga.url)
+		val mangaUrl = resolveSourceUrl(manga.url, variant)
 		syncCookiesToRust(variant, mangaUrl)
 		val headers = getRequestHeaders()
-		val fallbackUrl = manga.publicUrl.ifEmpty { variant.baseUrl }
+		val fallbackUrl = resolveSourceUrl(manga.publicUrl.ifEmpty { variant.baseUrl }, variant)
 		val details = runCatching {
 			KurohaRustBridge.details(source, variant.id, mangaUrl, headers, fallbackUrl)
 		}.getOrNull()
 		val rawChapters = KurohaRustBridge.chapters(source, variant.id, mangaUrl, headers, fallbackUrl)
 		val orderedChapters = normalizeChapterOrder(rawChapters)
 		val mappedChapters = orderedChapters.mapIndexed { idx, ch ->
-			val cleanUrl = decodeUrl(ch.url)
+			val cleanUrl = resolveSourceUrl(ch.url, variant)
 			MangaChapter(
 				id = "${source.name}:ch:${ch.id.ifEmpty { cleanUrl }}".longHashCode(),
 				title = ch.name.ifBlank { null },
@@ -264,16 +280,16 @@ class RustMangaParser(
 
 	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
 		val variant = activeVariant()
-		val chapterUrl = decodeUrl(chapter.url)
+		val chapterUrl = resolveSourceUrl(chapter.url, variant)
 		syncCookiesToRust(variant, chapterUrl)
 		val headers = getRequestHeaders()
 		val rustPages = KurohaRustBridge.pages(source, variant.id, chapterUrl, headers, variant.baseUrl)
 		rustPages.mapIndexed { idx, rp ->
-			val decodedUrl = decodeUrl(rp.imageUrl)
+			val decodedUrl = resolveSourceUrl(rp.imageUrl, variant)
 			val normalizedPage = rp.copy(
 				index = idx,
 				imageUrl = decodedUrl,
-				referer = rp.referer?.let(::decodeUrl) ?: variant.baseUrl.ifEmpty { null },
+				referer = rp.referer?.let { resolveSourceUrl(it, variant) } ?: variant.baseUrl.ifEmpty { null },
 			)
 			pageMetaCache[decodedUrl] = normalizedPage
 			MangaPage(

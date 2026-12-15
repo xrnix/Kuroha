@@ -7,7 +7,10 @@ fn base(cfg: &SourceConfig) -> &str {
     cfg.base_url.trim_end_matches('/')
 }
 
-pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Result<Vec<Manga>> {
+pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let url = format!("{}/api/get_all_series/", base(cfg));
     let json: Value = http
         .get_json(&url, &cfg.headers, Some(&cfg.base_url))
@@ -23,7 +26,13 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Resul
         let cover_url = info
             .get("cover")
             .and_then(|v| v.as_str())
-            .map(|c| format!("{}/{c}", base(cfg)));
+            .map(|c| {
+                if c.starts_with("http://") || c.starts_with("https://") {
+                    c.to_string()
+                } else {
+                    format!("{}/{}", base(cfg), c.trim_start_matches('/'))
+                }
+            });
         out.push(Manga {
             id: slug.to_string(),
             title: title.clone(),
@@ -82,7 +91,13 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         cover_url: json
             .get("cover")
             .and_then(|v| v.as_str())
-            .map(|c| format!("{}/{c}", base(cfg))),
+            .map(|c| {
+                if c.starts_with("http://") || c.starts_with("https://") {
+                    c.to_string()
+                } else {
+                    format!("{}/{}", base(cfg), c.trim_start_matches('/'))
+                }
+            }),
         author: json
             .get("author")
             .and_then(|v| v.as_str())

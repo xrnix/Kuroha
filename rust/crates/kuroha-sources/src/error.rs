@@ -68,6 +68,9 @@ pub enum SourceError {
 
     #[error("QuickJS runtime error: {0}")]
     QuickJs(String),
+
+    #[error("{0}")]
+    Notice(String),
 }
 
 impl SourceError {
@@ -90,6 +93,7 @@ impl SourceError {
             Self::InvalidImage { .. } => FailureCategory::InvalidImage,
             Self::Config(_) | Self::Crypto(_) => FailureCategory::ConfigError,
             Self::QuickJs(_) => FailureCategory::UnsupportedJsOrDrm,
+            Self::Notice(_) => FailureCategory::SelectorMismatch,
         }
     }
 }

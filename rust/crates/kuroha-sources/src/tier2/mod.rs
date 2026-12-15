@@ -1,8 +1,9 @@
 use crate::error::{Result, SourceError};
 use crate::html::{
-    collect_chapter_links, collect_manga_links, collect_page_images, doc_first_text,
-    extract_chapter_number, extract_image_attr, first_attr, first_text, looks_like_chapter_url,
-    meta_title, parse_html, resolve_url, select, select_in,
+    collect_chapter_links, collect_manga_cards, collect_page_images, doc_first_text,
+    extract_chapter_number, extract_image_attr, first_attr, first_content_image, first_text,
+    is_junk_cover_image, looks_like_chapter_url, meta_description, meta_image, meta_title,
+    parse_html, resolve_url, select, select_in,
 };
 use crate::http::HttpClient;
 use crate::model::{
@@ -17,11 +18,17 @@ fn spec(cfg: &SourceConfig) -> Result<&DeclarativeSpec> {
         .ok_or_else(|| SourceError::Config(format!("missing declarative spec for {}", cfg.id)))
 }
 
+fn has_page_placeholder(tmpl: &str) -> bool {
+    tmpl.contains("{page}") || tmpl.contains("%d")
+}
+
 fn fill(tmpl: &str, cfg: &SourceConfig, page: u32, query: &str, id: &str, url: &str) -> String {
     let base = cfg.base_url.trim_end_matches('/');
     let enc_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let page_s = page.to_string();
     tmpl.replace("{base_url}", base)
-        .replace("{page}", &page.to_string())
+        .replace("{page}", &page_s)
+        .replace("%d", &page_s)
         .replace("{query}", &enc_q)
         .replace("{id}", id)
         .replace("{url}", url)
@@ -133,6 +140,9 @@ async fn sitemap_mangas(http: &HttpClient, cfg: &SourceConfig) -> Vec<Manga> {
 
 pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
     let s = spec(cfg)?;
+    if page > 1 && !has_page_placeholder(&s.popular_url) {
+        return Ok(vec![]);
+    }
     let url = fill(&s.popular_url, cfg, page, "", "", "");
     match s.mode {
         DeclarativeMode::Json => {
@@ -140,13 +150,11 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
             parse_json_manga_list(&json, s, cfg)
         }
         DeclarativeMode::Html => {
-            let mut orig_cf_err: Option<SourceError> = None;
+            let mut first_err: Option<SourceError> = None;
             let mut res = match http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await {
                 Ok(html) => parse_html_manga_list(&html, s, cfg),
                 Err(e) if page == 1 && url != cfg.base_url => {
-                    if matches!(e, SourceError::HttpStatus { cloudflare: true, .. }) {
-                        orig_cf_err = Some(e);
-                    }
+                    first_err = Some(e);
                     Err(SourceError::ParseMismatch("fallback".into()))
                 }
                 Err(e) => return Err(e),
@@ -154,9 +162,7 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
             if res.is_err() && page == 1 && url.trim_end_matches('/') != cfg.base_url.trim_end_matches('/') {
                 match http.get_text(&cfg.base_url, &cfg.headers, Some(&cfg.base_url)).await {
                     Ok(home_html) => res = parse_html_manga_list(&home_html, s, cfg),
-                    Err(e) if orig_cf_err.is_none() && matches!(e, SourceError::HttpStatus { cloudflare: true, .. }) => {
-                        orig_cf_err = Some(e);
-                    }
+                    Err(e) if first_err.is_none() => first_err = Some(e),
                     Err(_) => {}
                 }
             }
@@ -180,8 +186,26 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
                 }
             }
             if res.is_err() {
-                if let Some(cf) = orig_cf_err {
-                    return Err(cf);
+                if let Some(e) = first_err {
+                    return Err(e);
+                }
+            }
+            if let Ok(ref mut list) = res {
+                if !list.is_empty() && list[0].cover_url.is_none() {
+                    let mut hydrated = 0usize;
+                    for m in list.iter_mut() {
+                        if hydrated >= 3 {
+                            break;
+                        }
+                        if m.cover_url.is_none() {
+                            if let Ok(d) = details(http, cfg, &m.url).await {
+                                if let Some(c) = d.cover_url.filter(|u| !is_junk_cover_image(u)) {
+                                    m.cover_url = Some(c);
+                                }
+                            }
+                            hydrated += 1;
+                        }
+                    }
                 }
             }
             res
@@ -206,6 +230,9 @@ pub async fn search(
     _filters: &SearchFilters,
 ) -> Result<Vec<Manga>> {
     let s = spec(cfg)?;
+    if page > 1 && !has_page_placeholder(&s.search_url) {
+        return Ok(vec![]);
+    }
     let url = fill(&s.search_url, cfg, page, query, "", "");
     match s.mode {
         DeclarativeMode::Json => {
@@ -270,8 +297,20 @@ fn parse_html_manga_list(
         }
         let cover_url = select_in(el, cover_sel)
             .into_iter()
-            .next()
-            .and_then(|img| extract_image_attr(img, &cfg.image_attrs, &cfg.base_url));
+            .find_map(|img| {
+                extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                    .filter(|u| !is_junk_cover_image(u))
+            })
+            .or_else(|| {
+                select_in(el, "img").into_iter().find_map(|img| {
+                    extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                        .filter(|u| !is_junk_cover_image(u))
+                })
+            })
+            .or_else(|| {
+                extract_image_attr(el, &cfg.image_attrs, &cfg.base_url)
+                    .filter(|u| !is_junk_cover_image(u))
+            });
         let id = url.trim_end_matches('/').rsplit('/').next().unwrap_or(&url).to_string();
         out.push(Manga {
             id,
@@ -285,13 +324,13 @@ fn parse_html_manga_list(
         });
     }
     if out.is_empty() {
-        for (url, title) in collect_manga_links(&doc, &cfg.base_url, &cfg.base_url) {
+        for (url, title, cover_url) in collect_manga_cards(&doc, &cfg.base_url, &cfg.base_url, &cfg.image_attrs) {
             let id = url.trim_end_matches('/').rsplit('/').next().unwrap_or(&url).to_string();
             out.push(Manga {
                 id,
                 title,
                 url,
-                cover_url: None,
+                cover_url,
                 author: None,
                 description: None,
                 genres: vec![],
@@ -437,16 +476,30 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
     let description = s
         .details_desc_selector
         .as_deref()
-        .and_then(|sel| doc_first_text(&doc, sel));
+        .and_then(|sel| doc_first_text(&doc, sel))
+        .or_else(|| meta_description(&doc));
     let author = s
         .details_author_selector
         .as_deref()
         .and_then(|sel| doc_first_text(&doc, sel));
+    let cover_url = meta_image(&doc, &cfg.base_url)
+        .or_else(|| {
+            select(
+                &doc,
+                "img.cover, .cover img, .poster img, .thumb img, .summary_image img, main img, article img",
+            )
+            .into_iter()
+            .find_map(|img| {
+                extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                    .filter(|u| !is_junk_cover_image(u))
+            })
+        })
+        .or_else(|| first_content_image(&doc, &cfg.base_url, &cfg.image_attrs));
     Ok(Manga {
         id: id.to_string(),
         title,
         url: url.to_string(),
-        cover_url: None,
+        cover_url,
         author,
         description,
         genres: vec![],
@@ -541,6 +594,20 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         }
     }
     if out.is_empty() {
+        // Gallery / doujinshi / oneshot fallback: if the detail page itself already
+        // contains >= 3 non-junk content images, expose it as a single readable chapter.
+        let imgs = collect_page_images(&doc, &html, &cfg.base_url, &cfg.image_attrs);
+        if imgs.len() >= 3 {
+            out.push(Chapter {
+                id: target.clone(),
+                number: Some(1.0),
+                name: "Chapter 1".to_string(),
+                url: target.clone(),
+                date_upload: None,
+            });
+        }
+    }
+    if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(
             "Tier2 HTML chapters empty at {target}"
         )));
@@ -627,7 +694,10 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
         .unwrap_or("main img, div.reader img");
     let mut out: Vec<Page> = select(&doc, img_sel)
         .into_iter()
-        .filter_map(|img| extract_image_attr(img, &cfg.image_attrs, &cfg.base_url))
+        .filter_map(|img| {
+            extract_image_attr(img, &cfg.image_attrs, &cfg.base_url)
+                .filter(|u| !is_junk_cover_image(u))
+        })
         .enumerate()
         .map(|(idx, image_url)| Page {
             index: idx,
@@ -647,28 +717,6 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
                 headers: Default::default(),
             })
             .collect();
-    }
-    if out.is_empty() {
-        let unescaped = html.replace("\\/", "/");
-        if let Ok(re) = Regex::new(r#"(?i)(?:https?:)?//[^"'\s<>\\]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\s<>\\]*)?"#) {
-            let mut seen = std::collections::HashSet::new();
-            for cap in re.find_iter(&unescaped) {
-                let raw = cap.as_str();
-                let u = if raw.starts_with("//") { format!("https:{raw}") } else { raw.to_string() };
-                let low = u.to_ascii_lowercase();
-                if low.contains("logo") || low.contains("icon") || low.contains("avatar") || low.contains("banner") || low.contains("favicon") {
-                    continue;
-                }
-                if seen.insert(u.clone()) {
-                    out.push(Page {
-                        index: out.len(),
-                        image_url: u,
-                        referer: Some(url.to_string()),
-                        headers: Default::default(),
-                    });
-                }
-            }
-        }
     }
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(

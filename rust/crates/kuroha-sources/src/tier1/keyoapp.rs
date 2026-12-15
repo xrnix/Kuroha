@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::error::{Result, SourceError};
 use crate::html::{
-    collect_manga_links, collect_page_images, doc_first_text, extract_chapter_number,
+    collect_manga_cards, collect_page_images, doc_first_text, extract_chapter_number,
     extract_image_attr, first_text, parse_html, resolve_url, select, select_in,
 };
 use crate::http::HttpClient;
@@ -79,9 +79,21 @@ async fn fetch_list(
     query: Option<&str>,
 ) -> Result<Vec<Manga>> {
     let url = api_url(cfg, page, query);
-    let text = http
+    let text = match http
         .get_text(&url, &xhr_headers(cfg), Some(&cfg.base_url))
-        .await?;
+        .await
+    {
+        Ok(t) => t,
+        Err(SourceError::HttpStatus { status: 404, .. }) => {
+            if page > 1 {
+                return Ok(vec![]);
+            }
+            let fallback_url = format!("{}/", cfg.base_url.trim_end_matches('/'));
+            http.get_text(&fallback_url, &cfg.headers, Some(&cfg.base_url))
+                .await?
+        }
+        Err(e) => return Err(e),
+    };
     if let Ok(json) = serde_json::from_str::<Value>(&text) {
         if let Some(html) = json.get("html").and_then(|v| v.as_str()) {
             let out = parse_cards(html, cfg);
@@ -90,17 +102,20 @@ async fn fetch_list(
             }
         }
     }
+    if page > 1 {
+        return Ok(vec![]);
+    }
     // Some deployments serve the full page instead of the Ajax fragment.
     let doc = parse_html(&text);
     let mut out = parse_cards(&text, cfg);
     if out.is_empty() {
-        for (url, title) in collect_manga_links(&doc, &cfg.base_url, &cfg.base_url) {
+        for (url, title, cover_url) in collect_manga_cards(&doc, &cfg.base_url, &cfg.base_url, &cfg.image_attrs) {
             let id = url.trim_end_matches('/').rsplit('/').next().unwrap_or(&url).to_string();
             out.push(Manga {
                 id,
                 title,
                 url,
-                cover_url: None,
+                cover_url,
                 author: None,
                 description: None,
                 genres: vec![],

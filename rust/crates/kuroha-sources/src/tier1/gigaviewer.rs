@@ -1,6 +1,6 @@
 use crate::error::{Result, SourceError};
 use crate::html::{
-    collect_chapter_links, collect_manga_links, collect_page_images, extract_chapter_number,
+    collect_chapter_links, collect_manga_cards, collect_page_images, extract_chapter_number,
     extract_image_attr, meta_title, parse_html, select,
 };
 use crate::http::HttpClient;
@@ -21,7 +21,10 @@ fn resolve_url(b: &str, href: &str) -> String {
     }
 }
 
-pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Result<Vec<Manga>> {
+pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let b = base(cfg);
     for path in ["", "/series", "/series/oneshot", "/ranking", "/magazine"] {
         let url = format!("{b}{path}");
@@ -67,12 +70,12 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Resul
                 });
             }
             if out.is_empty() {
-                for (m_url, title) in collect_manga_links(&doc, b, &url) {
+                for (m_url, title, cover_url) in collect_manga_cards(&doc, b, &url, &cfg.image_attrs) {
                     out.push(Manga {
                         id: m_url.clone(),
                         title,
                         url: m_url,
-                        cover_url: None,
+                        cover_url,
                         author: None,
                         description: None,
                         genres: vec![],

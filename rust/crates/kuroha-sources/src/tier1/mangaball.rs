@@ -211,14 +211,47 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         .get("data")
         .and_then(Value::as_array)
         .ok_or_else(|| SourceError::ParseMismatch("MangaBall chapters: no data array".into()))?;
+    let target_lang = lang(cfg).to_ascii_lowercase();
     let mut out = Vec::new();
+    let mut seen_nums = std::collections::HashSet::new();
     for c in arr {
+        // Filter by language if the chapter carries a language field
+        if let Some(ch_lang) = c
+            .get("language")
+            .or_else(|| c.get("lang"))
+            .or_else(|| c.get("language_code"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !ch_lang.eq_ignore_ascii_case(&target_lang)
+                && !ch_lang.to_ascii_lowercase().starts_with(&format!("{target_lang}-"))
+            {
+                continue;
+            }
+        }
         let cid = c.get("id").and_then(Value::as_str).unwrap_or("");
         if cid.is_empty() {
             continue;
         }
         let name = c.get("name").and_then(Value::as_str).unwrap_or("").trim();
-        let number = c.get("number").and_then(Value::as_f64).map(|n| n as f32);
+        let number = c
+            .get("number")
+            .and_then(Value::as_f64)
+            .or_else(|| c.get("chapter").and_then(Value::as_f64))
+            .or_else(|| {
+                c.get("number")
+                    .or_else(|| c.get("chapter"))
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<f64>().ok())
+            })
+            .map(|n| n as f32);
+        if let Some(n) = number {
+            let key = (n * 100.0).round() as i64;
+            if !seen_nums.insert(key) {
+                continue;
+            }
+        }
         let volume = c.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
         let mut label = String::new();
         if volume > 0.0 {
@@ -230,26 +263,30 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             } else {
                 format!("{n}")
             };
-            if name.contains(&ns) {
+            if !name.is_empty() && name.contains(&ns) {
                 label.push_str(name);
             } else {
-                label.push_str(&format!("Ch. {ns}"));
+                label.push_str(&format!("Chapter {ns}"));
                 if !name.is_empty() {
-                    label.push(' ');
+                    label.push_str(" - ");
                     label.push_str(name);
                 }
             }
         } else if !name.is_empty() {
             label.push_str(name);
         } else {
-            label.push_str(cid);
+            label.push_str(&format!("Chapter {}", out.len() + 1));
         }
         out.push(Chapter {
             id: cid.to_string(),
             name: label,
             url: cid.to_string(),
             number,
-            date_upload: None,
+            date_upload: c
+                .get("created_at")
+                .or_else(|| c.get("published_at"))
+                .and_then(Value::as_str)
+                .map(|s| s.to_string()),
         });
     }
     if out.is_empty() {

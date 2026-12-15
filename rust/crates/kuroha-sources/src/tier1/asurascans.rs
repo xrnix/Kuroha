@@ -195,12 +195,31 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .or_else(|| num.map(|n| n.to_string()))?;
+            let num_label = num.map(|n| {
+                if (n - n.round()).abs() < 0.001 {
+                    format!("Chapter {}", n.round() as i64)
+                } else {
+                    format!("Chapter {n}")
+                }
+            });
             let name = c
                 .get("title")
                 .or_else(|| c.get("name"))
                 .and_then(|v| v.as_str())
+                .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
+                .map(|s| {
+                    if let Some(ref nl) = num_label {
+                        if s.to_ascii_lowercase().contains("chapter") {
+                            s.to_string()
+                        } else {
+                            format!("{nl} - {s}")
+                        }
+                    } else {
+                        s.to_string()
+                    }
+                })
+                .or(num_label)
                 .unwrap_or_else(|| format!("Chapter {ch_slug}"));
             let ch_url = format!("{b}/comics/{slug}/chapter/{ch_slug}");
             Some(Chapter {

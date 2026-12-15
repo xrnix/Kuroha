@@ -2,9 +2,20 @@ use crate::error::{Result, SourceError};
 use crate::http::HttpClient;
 use crate::model::{Chapter, Manga, Page, SourceConfig};
 use serde_json::Value;
+use std::collections::HashMap;
 
 fn base(cfg: &SourceConfig) -> &str {
     cfg.base_url.trim_end_matches('/')
+}
+
+/// Atsumaru's `/api/read/chapter` endpoint returns pages in a deterministically
+/// scrambled order unless browser XHR/fetch `Sec-Fetch-*` headers are present.
+fn xhr_headers(cfg: &SourceConfig) -> HashMap<String, String> {
+    let mut h = cfg.headers.clone();
+    h.insert("Sec-Fetch-Dest".to_string(), "empty".to_string());
+    h.insert("Sec-Fetch-Mode".to_string(), "cors".to_string());
+    h.insert("Sec-Fetch-Site".to_string(), "same-origin".to_string());
+    h
 }
 
 fn cdn_url(b: &str, path: &str) -> String {
@@ -21,7 +32,8 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
     let b = base(cfg);
     let offset = (page.saturating_sub(1)) * 24;
     let url = format!("{b}/api/home2/popular?offset={offset}&limit=24&mediums=Comic&timeframe=daily");
-    let json: Value = http.get_json(&url, &cfg.headers, Some(b)).await?;
+    let hdrs = xhr_headers(cfg);
+    let json: Value = http.get_json(&url, &hdrs, Some(b)).await?;
     let items = json
         .get("items")
         .and_then(|v| v.as_array())
@@ -63,20 +75,26 @@ pub async fn search(
     page: u32,
 ) -> Result<Vec<Manga>> {
     let b = base(cfg);
-    let enc: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    let url = format!("{b}/api/explore/filteredView?q={enc}&page={page}");
-    let json: Value = http.get_json(&url, &cfg.headers, Some(b)).await?;
-    let items = json
-        .get("items")
+    let q = if query.trim().is_empty() { "*" } else { query.trim() };
+    let enc: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
+    let url = format!(
+        "{b}/collections/manga/documents/search?q={enc}&query_by=title,englishTitle,otherNames,authors,acronyms&include_fields=id,title,posterMedium&page={page}&per_page=24"
+    );
+    let hdrs = xhr_headers(cfg);
+    let json: Value = http.get_json(&url, &hdrs, Some(b)).await?;
+    let hits = json
+        .get("hits")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| SourceError::ParseMismatch("Atsumaru search missing items".into()))?;
-    Ok(items
+        .ok_or_else(|| SourceError::ParseMismatch("Atsumaru search missing hits".into()))?;
+    Ok(hits
         .iter()
-        .filter_map(|m| {
+        .filter_map(|h| {
+            let m = h.get("document").unwrap_or(h);
             let id = m.get("id")?.as_str()?.to_string();
             let title = m.get("title")?.as_str()?.to_string();
             let cover_url = m
-                .get("image")
+                .get("posterMedium")
+                .or_else(|| m.get("image"))
                 .or_else(|| m.get("poster"))
                 .and_then(|v| v.as_str())
                 .map(|p| cdn_url(b, p));
@@ -98,7 +116,8 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result<
     let b = base(cfg);
     let mid = id.trim_matches('/').rsplit('/').next().unwrap_or(id);
     let url = format!("{b}/api/manga/page?id={mid}");
-    let json: Value = http.get_json(&url, &cfg.headers, Some(b)).await?;
+    let hdrs = xhr_headers(cfg);
+    let json: Value = http.get_json(&url, &hdrs, Some(b)).await?;
     let mp = json
         .get("mangaPage")
         .ok_or_else(|| SourceError::ParseMismatch("Atsumaru missing mangaPage".into()))?;
@@ -132,7 +151,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result
     let b = base(cfg);
     let mid = id.trim_matches('/').rsplit('/').next().unwrap_or(id);
     let url = format!("{b}/api/manga/allChapters?mangaId={mid}");
-    let json: Value = http.get_json(&url, &cfg.headers, Some(b)).await?;
+    let hdrs = xhr_headers(cfg);
+    let json: Value = http.get_json(&url, &hdrs, Some(b)).await?;
     let arr = json
         .get("chapters")
         .and_then(|v| v.as_array())
@@ -180,7 +200,9 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
     let mid = parts[parts.len() - 2];
     let cid = parts[parts.len() - 1];
     let api_url = format!("{b}/api/read/chapter?mangaId={mid}&chapterId={cid}");
-    let json: Value = http.get_json(&api_url, &cfg.headers, Some(b)).await?;
+    let referer = format!("{b}/read/{mid}/{cid}");
+    let hdrs = xhr_headers(cfg);
+    let json: Value = http.get_json(&api_url, &hdrs, Some(&referer)).await?;
     let arr = json
         .pointer("/readChapter/pages")
         .and_then(|v| v.as_array())
@@ -204,4 +226,50 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_cfg() -> SourceConfig {
+        serde_json::from_str(
+            r#"{"id":"atsumaru","name":"Atsumaru","base_url":"https://atsu.moe","lang":"en"}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn xhr_headers_sets_sec_fetch_cors() {
+        let h = xhr_headers(&sample_cfg());
+        assert_eq!(h.get("Sec-Fetch-Dest").map(String::as_str), Some("empty"));
+        assert_eq!(h.get("Sec-Fetch-Mode").map(String::as_str), Some("cors"));
+        assert_eq!(
+            h.get("Sec-Fetch-Site").map(String::as_str),
+            Some("same-origin")
+        );
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_pages_unscrambled() {
+        let http = HttpClient::new(20).unwrap();
+        let cfg = sample_cfg();
+        for (label, ch) in [
+            ("OMV Ch0", "RxJM9/JB07Wu"),
+            ("SSS Ep1", "KLU4m/WkjfwlAO"),
+            ("SSS Asura Ch1", "KLU4m/S2Sk6F"),
+        ] {
+            let ps = pages(&http, &cfg, ch).await.unwrap();
+            let names: Vec<&str> = ps
+                .iter()
+                .take(10)
+                .map(|p| p.image_url.rsplit('/').next().unwrap_or(""))
+                .collect();
+            println!("{label} ({} pages) first 10: {:?}", ps.len(), names);
+            assert_eq!(names[0], "0.webp", "{label} first page not 0.webp");
+            assert_eq!(names[1], "1.webp", "{label} second page not 1.webp");
+            assert_eq!(names[2], "2.webp", "{label} third page not 2.webp");
+        }
+    }
 }

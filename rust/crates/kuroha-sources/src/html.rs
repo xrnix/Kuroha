@@ -167,12 +167,30 @@ pub fn extract_image_attr(el: ElementRef<'_>, attrs: &[String], base_url: &str) 
             }
         }
     }
-    // Fallback to srcset first URL
+    // Fallback to highest-resolution srcset / data-srcset candidate
     if let Some(srcset) = el.value().attr("srcset").or_else(|| el.value().attr("data-srcset")) {
-        if let Some(first) = srcset.split(',').next().and_then(|s| s.split_whitespace().next()) {
-            if let Some(resolved) = resolve_url(base_url, first.trim()) {
-                return Some(resolved);
-            }
+        let best = srcset
+            .split(',')
+            .filter_map(|token| {
+                let mut parts = token.trim().split_whitespace();
+                let raw_url = parts.next()?.trim();
+                if raw_url.is_empty()
+                    || raw_url.starts_with("data:image/")
+                    || raw_url.starts_with("about:")
+                {
+                    return None;
+                }
+                let score = parts
+                    .next()
+                    .and_then(|s| s.trim_end_matches(['w', 'x']).parse::<f32>().ok())
+                    .unwrap_or(1.0);
+                let resolved = resolve_url(base_url, raw_url)?;
+                Some((resolved, score))
+            })
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(u, _)| u);
+        if best.is_some() {
+            return best;
         }
     }
     // Fallback to CSS inline style background-image: url(...) (used by FmReader div.img-in-ratio, etc.)
@@ -288,6 +306,22 @@ fn is_image_path(url: &str) -> bool {
 }
 
 /// Reject assets that are UI chrome, icons, flags, or placeholders rather than manga covers.
+/// Upgrade WordPress/CDN thumbnail URLs (e.g. `-150x200.jpg`, `?resize=`, `?w=`) to full-res covers.
+pub fn normalize_cover_url(raw: &str) -> String {
+    static THUMB_SIZE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = THUMB_SIZE_RE.get_or_init(|| {
+        regex::Regex::new(r"-\d{2,4}x\d{2,4}(\.[a-zA-Z0-9]+)(?:\?.*)?$").expect("valid thumb regex")
+    });
+    let mut s = re.replace(raw.trim(), "$1").into_owned();
+    for param in ["?resize=", "?w=", "?fit=", "?zoom="] {
+        if let Some(pos) = s.find(param) {
+            s.truncate(pos);
+            break;
+        }
+    }
+    s
+}
+
 pub fn is_junk_cover_image(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let path = lower.split('?').next().unwrap_or(&lower);
@@ -504,22 +538,6 @@ pub fn collect_chapter_links(doc: &Html, base_url: &str, page_url: &str) -> Vec<
         }
         out.push((url, name));
     }
-    let base_host = url::Url::parse(base_url)
-        .ok()
-        .and_then(|b| b.host_str().map(|s| s.to_ascii_lowercase()));
-    let same_origin: Vec<(String, String)> = out
-        .iter()
-        .filter(|(u, _)| {
-            let uh = url::Url::parse(u)
-                .ok()
-                .and_then(|p| p.host_str().map(|s| s.to_ascii_lowercase()));
-            base_host.is_some() && uh == base_host
-        })
-        .cloned()
-        .collect();
-    if !same_origin.is_empty() {
-        return same_origin;
-    }
     out
 }
 
@@ -643,12 +661,6 @@ pub fn collect_manga_cards(
             || lower.contains("/manga-list")
             || lower.contains("/list-")
             || lower.contains("/directory")
-            || lower.ends_with("/feed/")
-            || lower.ends_with("/feed")
-            || lower.contains("/feed/")
-            || lower.contains("/comments/")
-            || lower.contains("/wp-json")
-            || lower.ends_with(".xml")
             || lower.ends_with("/manga/")
             || lower.ends_with("/comic/")
             || lower.ends_with("/series/")
@@ -667,6 +679,7 @@ pub fn collect_manga_cards(
                 .find_map(|img| {
                     extract_image_attr(img, &default_attrs, base_url)
                         .filter(|u| !is_junk_cover_image(u))
+                        .map(|u| normalize_cover_url(&u))
                 })
                 .or_else(|| {
                     select_in(el, "source[srcset], source[data-srcset]")
@@ -791,6 +804,7 @@ pub fn collect_manga_cards(
                 .find_map(|img| {
                     extract_image_attr(img, &default_attrs, base_url)
                         .filter(|u| !is_junk_cover_image(u))
+                        .map(|u| normalize_cover_url(&u))
                 });
             let Some(cover_url) = cover else {
                 continue;
@@ -856,7 +870,7 @@ pub fn first_content_image(doc: &Html, base_url: &str, image_attrs: &[String]) -
         if is_junk_cover_image(&url) {
             continue;
         }
-        return Some(url);
+        return Some(normalize_cover_url(&url));
     }
     None
 }
@@ -893,7 +907,7 @@ pub fn meta_image(doc: &Html, base_url: &str) -> Option<String> {
             .and_then(|raw| resolve_url(base_url, raw))
             .filter(|u| !is_junk_cover_image(u))
         {
-            return Some(content);
+            return Some(normalize_cover_url(&content));
         }
     }
     None
@@ -916,4 +930,73 @@ pub fn meta_description(doc: &Html) -> Option<String> {
         }
     }
     None
+}
+
+/// Unpack Dean Edwards `eval(function(p,a,c,k,e,d){...}(...))` scripts embedded in HTML.
+pub fn unpack_packer_scripts(html: &str) -> String {
+    let Ok(re) = regex::Regex::new(
+        r#"(?s)eval\(function\(p,a,c,k,e,[dr]\)\{.*?\}\('((?:[^'\\]|\\.)*)',(\d+),(\d+),'((?:[^'\\]|\\.)*)'\.split\('\|'\)"#,
+    ) else {
+        return String::new();
+    };
+    fn encode_base(mut n: usize, radix: usize) -> String {
+        const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        if radix <= 1 || radix > DIGITS.len() {
+            return n.to_string();
+        }
+        let mut buf = Vec::new();
+        loop {
+            buf.push(DIGITS[n % radix]);
+            n /= radix;
+            if n == 0 {
+                break;
+            }
+        }
+        buf.reverse();
+        String::from_utf8(buf).unwrap_or_default()
+    }
+    let Ok(word_re) = regex::Regex::new(r"\b[0-9a-zA-Z]+\b") else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for cap in re.captures_iter(html) {
+        let payload = cap[1]
+            .replace("\\'", "'")
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
+        let radix: usize = cap[2].parse().unwrap_or(36);
+        let count: usize = cap[3].parse().unwrap_or(0);
+        let dict: Vec<&str> = cap[4].split('|').collect();
+        let mut map = std::collections::HashMap::with_capacity(count);
+        for i in 0..count {
+            if let Some(&word) = dict.get(i) {
+                if !word.is_empty() {
+                    map.insert(encode_base(i, radix), word);
+                }
+            }
+        }
+        let unpacked = word_re.replace_all(&payload, |m: &regex::Captures| {
+            let tok = &m[0];
+            map.get(tok).copied().unwrap_or(tok).to_string()
+        });
+        out.push_str(&unpacked);
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod packer_tests {
+    use super::unpack_packer_scripts;
+    #[test]
+    fn test_unpack_packer_basic() {
+        let s = r#"eval(function(p,a,c,k,e,d){return p}('1.0({"k":"abc"});',2,2,'start|ReaderBlob'.split('|'),0,{}))"#;
+        let out = unpack_packer_scripts(s);
+        assert!(out.contains("ReaderBlob.start({\"k\":\"abc\"})"), "got: {out}");
+        if let Ok(html) = std::fs::read_to_string("/tmp/lh.html") {
+            let u = unpack_packer_scripts(&html);
+            assert!(!u.is_empty(), "unpacked empty for lh.html");
+            assert!(u.contains("ReaderBlob.start"), "no ReaderBlob.start in unpacked: {}", &u[..u.len().min(300)]);
+        }
+    }
 }

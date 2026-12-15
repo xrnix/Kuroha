@@ -214,7 +214,10 @@ fn uuid_like() -> String {
     )
 }
 
-pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Result<Vec<Manga>> {
+pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let l = lang_name(&cfg.lang);
     let url = format!("{API}/title_list/rankingV2?lang={l}&type=hottest&clang={l}");
     let body = fetch_proto(http, &url, cfg).await?;
@@ -288,13 +291,28 @@ pub async fn search(
 }
 
 fn title_id_from_url(url: &str) -> Option<String> {
-    let path = url::Url::parse(url).ok()?;
-    let segs: Vec<_> = path.path_segments()?.collect();
-    match segs.as_slice() {
-        ["titles", id, ..] => Some((*id).to_string()),
-        ["viewer", id, ..] => Some((*id).to_string()),
-        _ => segs.last().map(|s| s.to_string()),
+    let trimmed = url.trim();
+    if !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return Some(trimmed.to_string());
     }
+    if let Ok(path) = url::Url::parse(trimmed) {
+        if let Some(segs) = path.path_segments() {
+            let segs: Vec<_> = segs.filter(|s| !s.is_empty()).collect();
+            if let Some(id) = match segs.as_slice() {
+                ["titles", id, ..] | ["viewer", id, ..] => Some((*id).to_string()),
+                _ => segs.last().map(|s| (*s).to_string()),
+            } {
+                if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+    let tail = trimmed.trim_end_matches('/').rsplit('/').next()?.trim();
+    if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) {
+        return Some(tail.to_string());
+    }
+    None
 }
 
 pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<Manga> {

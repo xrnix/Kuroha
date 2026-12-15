@@ -112,13 +112,16 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         .map(|e| e.text().collect::<String>().trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| url.to_string());
+    let cover_url = crate::html::meta_image(&doc, &cfg.base_url)
+        .or_else(|| crate::html::first_content_image(&doc, &cfg.base_url, &cfg.image_attrs));
+    let description = crate::html::meta_description(&doc);
     Ok(Manga {
         id: url.to_string(),
         title,
         url: url.to_string(),
-        cover_url: None,
+        cover_url,
         author: None,
-        description: None,
+        description,
         genres: vec![],
         status: None,
     })

@@ -20,15 +20,31 @@ fn resolve_url(b: &str, href: &str) -> String {
     }
 }
 
-pub async fn popular(_http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Result<Vec<Manga>> {
+pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let b = base(cfg);
+    let mut cover_url = None;
+    let mut description = None;
+    if let Ok(html) = http.get_text(b, &cfg.headers, Some(b)).await {
+        let doc = parse_html(&html);
+        cover_url = select(&doc, "meta[property='og:image']")
+            .into_iter()
+            .next()
+            .and_then(|el| el.value().attr("content").map(|s| resolve_url(b, s)));
+        description = select(&doc, "meta[property='og:description']")
+            .into_iter()
+            .next()
+            .and_then(|el| el.value().attr("content").map(|s| s.to_string()));
+    }
     Ok(vec![Manga {
         id: format!("{b}/"),
         title: cfg.name.clone(),
         url: format!("{b}/"),
-        cover_url: None,
+        cover_url,
         author: None,
-        description: None,
+        description,
         genres: vec![],
         status: None,
     }])

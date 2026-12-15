@@ -17,7 +17,10 @@ fn resolve_url(b: &str, href: &str) -> String {
     }
 }
 
-pub async fn popular(http: &HttpClient, cfg: &SourceConfig, _page: u32) -> Result<Vec<Manga>> {
+pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let b = base(cfg);
     for path in ["/chapters", "/"] {
         let url = format!("{b}{path}");
@@ -75,7 +78,7 @@ pub async fn search(
     let html = http.get_text(&url, &cfg.headers, Some(b)).await?;
     let doc = parse_html(&html);
     let mut out = Vec::new();
-    for el in select(&doc, ".grid > div:not([class])") {
+    for el in select(&doc, ".grid > div") {
         let Some(a) = el
             .select(&scraper::Selector::parse("a[href^='/manga/']").unwrap())
             .next()
@@ -86,7 +89,7 @@ pub async fn search(
             continue;
         };
         let title = el
-            .select(&scraper::Selector::parse("div.line-clamp-2, a").unwrap())
+            .select(&scraper::Selector::parse("div.line-clamp-2, div.font-black, a").unwrap())
             .next()
             .map(|t| t.text().collect::<String>().trim().to_string())
             .unwrap_or_default();
@@ -108,6 +111,22 @@ pub async fn search(
             genres: vec![],
             status: None,
         });
+    }
+    if out.is_empty() {
+        for (u, title, cover_url) in
+            crate::html::collect_manga_cards(&doc, b, &url, &cfg.image_attrs)
+        {
+            out.push(Manga {
+                id: u.clone(),
+                title,
+                url: u,
+                cover_url,
+                author: None,
+                description: None,
+                genres: vec![],
+                status: None,
+            });
+        }
     }
     Ok(out)
 }

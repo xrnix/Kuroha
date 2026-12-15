@@ -1,8 +1,10 @@
 pub mod ahrigallery;
 pub mod asurascans;
 pub mod atsumaru;
+pub mod batoto;
 pub mod cinblue;
 pub mod comicfury;
+pub mod comiciviewer;
 pub mod comicomoe;
 pub mod comix;
 pub mod dbmultiverse;
@@ -31,6 +33,7 @@ pub mod mangamillion;
 pub mod mangapill;
 pub mod mangaplus;
 pub mod mangapluscreators;
+pub mod mangaswat;
 pub mod mangathemesia;
 pub mod mangatown;
 pub mod manhwa18net;
@@ -44,6 +47,7 @@ pub mod plumics;
 pub mod pornpics;
 pub mod rawspa;
 pub mod rokuhentai;
+pub mod servers;
 pub mod sexkomix2;
 pub mod simplyhentai;
 pub mod sinmh;
@@ -82,6 +86,7 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
         CmsEngine::LeagueOfLegends => leagueoflegends::popular(http, cfg, page).await,
         CmsEngine::HentaiRun => hentairun::popular(http, cfg, page).await,
         CmsEngine::ComicFury => comicfury::popular(http, cfg, page).await,
+        CmsEngine::ComiciViewer => comiciviewer::popular(http, cfg, page).await,
         CmsEngine::TheLibraryOfOhara => thelibraryofohara::popular(http, cfg, page).await,
         CmsEngine::Hentai3 => hentai3::popular(http, cfg, page).await,
         CmsEngine::HentaiHand => hentaihand::popular(http, cfg, page).await,
@@ -113,6 +118,7 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
         CmsEngine::ComicoMoe => comicomoe::popular(http, cfg, page).await,
         CmsEngine::Toonsutra => toonsutra::popular(http, cfg, page).await,
         CmsEngine::AsuraScans => asurascans::popular(http, cfg, page).await,
+        CmsEngine::Batoto => batoto::popular(http, cfg, page).await,
         CmsEngine::Manhwa18Net => manhwa18net::popular(http, cfg, page).await,
         CmsEngine::MangaPlusCreators => mangapluscreators::popular(http, cfg, page).await,
         CmsEngine::ZinMangaArt => zinmangaart::popular(http, cfg, page).await,
@@ -130,6 +136,9 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
         CmsEngine::Mangatown => mangatown::popular(http, cfg, page).await,
         CmsEngine::Tapas => tapas::popular(http, cfg, page).await,
         CmsEngine::Comix => comix::popular(http, cfg, page).await,
+        CmsEngine::MangaSwat => mangaswat::popular(http, cfg, page).await,
+        CmsEngine::Komga => servers::popular(http, cfg, page, false).await,
+        CmsEngine::Kavita => servers::popular(http, cfg, page, true).await,
         other => html_cms::popular(http, cfg, other, page).await,
     }
 }
@@ -156,6 +165,7 @@ pub async fn search(
         CmsEngine::LeagueOfLegends => leagueoflegends::search(http, cfg, query, page, filters).await,
         CmsEngine::HentaiRun => hentairun::search(http, cfg, query, page, filters).await,
         CmsEngine::ComicFury => comicfury::search(http, cfg, query, page, filters).await,
+        CmsEngine::ComiciViewer => comiciviewer::search(http, cfg, query, page).await,
         CmsEngine::TheLibraryOfOhara => thelibraryofohara::search(http, cfg, query, page, filters).await,
         CmsEngine::Hentai3 => hentai3::search(http, cfg, query, page).await,
         CmsEngine::MangaMillion => mangamillion::search(http, cfg, query, page, filters).await,
@@ -181,6 +191,7 @@ pub async fn search(
         CmsEngine::ComicoMoe => comicomoe::search(http, cfg, query, page).await,
         CmsEngine::Toonsutra => toonsutra::search(http, cfg, query, page).await,
         CmsEngine::AsuraScans => asurascans::search(http, cfg, query, page).await,
+        CmsEngine::Batoto => batoto::search(http, cfg, query, page, filters).await,
         CmsEngine::Manhwa18Net => manhwa18net::search(http, cfg, query, page).await,
         CmsEngine::MangaPlusCreators => mangapluscreators::search(http, cfg, query, page).await,
         CmsEngine::ZinMangaArt => zinmangaart::search(http, cfg, query, page).await,
@@ -198,6 +209,9 @@ pub async fn search(
         CmsEngine::Mangatown => mangatown::search(http, cfg, query, page).await,
         CmsEngine::Tapas => tapas::search(http, cfg, query, page).await,
         CmsEngine::Comix => comix::search(http, cfg, query, page, filters).await,
+        CmsEngine::MangaSwat => mangaswat::search(http, cfg, query, page, filters).await,
+        CmsEngine::Komga => servers::search(http, cfg, query, page, filters, false).await,
+        CmsEngine::Kavita => servers::search(http, cfg, query, page, filters, true).await,
         other => html_cms::search(http, cfg, other, query, page).await,
     }
 }
@@ -218,6 +232,7 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         CmsEngine::LeagueOfLegends => leagueoflegends::details(http, cfg, url).await,
         CmsEngine::HentaiRun => hentairun::details(http, cfg, url).await,
         CmsEngine::ComicFury => comicfury::details(http, cfg, url).await,
+        CmsEngine::ComiciViewer => comiciviewer::details(http, cfg, url).await,
         CmsEngine::TheLibraryOfOhara => thelibraryofohara::details(http, cfg, url).await,
         CmsEngine::Hentai3 => hentai3::details(http, cfg, url).await,
         CmsEngine::HentaiHand => hentaihand::details(http, cfg, url).await,
@@ -249,6 +264,7 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         CmsEngine::ComicoMoe => comicomoe::details(http, cfg, url).await,
         CmsEngine::Toonsutra => toonsutra::details(http, cfg, url).await,
         CmsEngine::AsuraScans => asurascans::details(http, cfg, url).await,
+        CmsEngine::Batoto => batoto::details(http, cfg, url).await,
         CmsEngine::Manhwa18Net => manhwa18net::details(http, cfg, url).await,
         CmsEngine::MangaPlusCreators => mangapluscreators::details(http, cfg, url).await,
         CmsEngine::ZinMangaArt => zinmangaart::details(http, cfg, url).await,
@@ -266,6 +282,9 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         CmsEngine::Mangatown => mangatown::details(http, cfg, url).await,
         CmsEngine::Tapas => tapas::details(http, cfg, url).await,
         CmsEngine::Comix => comix::details(http, cfg, url).await,
+        CmsEngine::MangaSwat => mangaswat::details(http, cfg, url).await,
+        CmsEngine::Komga => servers::details(http, cfg, url, false).await,
+        CmsEngine::Kavita => servers::details(http, cfg, url, true).await,
         other => html_cms::details(http, cfg, other, url).await,
     }
 }
@@ -286,6 +305,7 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         CmsEngine::LeagueOfLegends => leagueoflegends::chapters(http, cfg, url).await,
         CmsEngine::HentaiRun => hentairun::chapters(http, cfg, url).await,
         CmsEngine::ComicFury => comicfury::chapters(http, cfg, url).await,
+        CmsEngine::ComiciViewer => comiciviewer::chapters(http, cfg, url).await,
         CmsEngine::TheLibraryOfOhara => thelibraryofohara::chapters(http, cfg, url).await,
         CmsEngine::Hentai3 => hentai3::chapters(http, cfg, url).await,
         CmsEngine::HentaiHand => hentaihand::chapters(http, cfg, url).await,
@@ -317,6 +337,7 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         CmsEngine::ComicoMoe => comicomoe::chapters(http, cfg, url).await,
         CmsEngine::Toonsutra => toonsutra::chapters(http, cfg, url).await,
         CmsEngine::AsuraScans => asurascans::chapters(http, cfg, url).await,
+        CmsEngine::Batoto => batoto::chapters(http, cfg, url).await,
         CmsEngine::Manhwa18Net => manhwa18net::chapters(http, cfg, url).await,
         CmsEngine::MangaPlusCreators => mangapluscreators::chapters(http, cfg, url).await,
         CmsEngine::ZinMangaArt => zinmangaart::chapters(http, cfg, url).await,
@@ -334,6 +355,9 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         CmsEngine::Mangatown => mangatown::chapters(http, cfg, url).await,
         CmsEngine::Tapas => tapas::chapters(http, cfg, url).await,
         CmsEngine::Comix => comix::chapters(http, cfg, url).await,
+        CmsEngine::MangaSwat => mangaswat::chapters(http, cfg, url).await,
+        CmsEngine::Komga => servers::chapters(http, cfg, url, false).await,
+        CmsEngine::Kavita => servers::chapters(http, cfg, url, true).await,
         other => html_cms::chapters(http, cfg, other, url).await,
     }
 }
@@ -354,6 +378,7 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
         CmsEngine::LeagueOfLegends => leagueoflegends::pages(http, cfg, url).await,
         CmsEngine::HentaiRun => hentairun::pages(http, cfg, url).await,
         CmsEngine::ComicFury => comicfury::pages(http, cfg, url).await,
+        CmsEngine::ComiciViewer => comiciviewer::pages(http, cfg, url).await,
         CmsEngine::TheLibraryOfOhara => thelibraryofohara::pages(http, cfg, url).await,
         CmsEngine::Hentai3 => hentai3::pages(http, cfg, url).await,
         CmsEngine::HentaiHand => hentaihand::pages(http, cfg, url).await,
@@ -385,6 +410,7 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
         CmsEngine::ComicoMoe => comicomoe::pages(http, cfg, url).await,
         CmsEngine::Toonsutra => toonsutra::pages(http, cfg, url).await,
         CmsEngine::AsuraScans => asurascans::pages(http, cfg, url).await,
+        CmsEngine::Batoto => batoto::pages(http, cfg, url).await,
         CmsEngine::Manhwa18Net => manhwa18net::pages(http, cfg, url).await,
         CmsEngine::MangaPlusCreators => mangapluscreators::pages(http, cfg, url).await,
         CmsEngine::ZinMangaArt => zinmangaart::pages(http, cfg, url).await,
@@ -402,6 +428,9 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
         CmsEngine::Mangatown => mangatown::pages(http, cfg, url).await,
         CmsEngine::Tapas => tapas::pages(http, cfg, url).await,
         CmsEngine::Comix => comix::pages(http, cfg, url).await,
+        CmsEngine::MangaSwat => mangaswat::pages(http, cfg, url).await,
+        CmsEngine::Komga => servers::pages(http, cfg, url, false).await,
+        CmsEngine::Kavita => servers::pages(http, cfg, url, true).await,
         other => html_cms::pages(http, cfg, other, url).await,
     }
 }

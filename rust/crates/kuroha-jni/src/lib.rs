@@ -199,7 +199,7 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
         return;
     };
     if let Ok(reg) = current_registry() {
-        reg.http_client().inject_clearance(&host_str, cookie_str, ua_str);
+        reg.http_client().set_domain_clearance(&host_str, cookie_str, ua_str);
     }
 }
 
