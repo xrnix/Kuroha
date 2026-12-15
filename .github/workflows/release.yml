@@ -35,7 +35,7 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
