@@ -137,7 +137,10 @@ class SyncWorker @AssistedInject constructor(
 			if (intervalMinutes <= 0 || (!syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured)) {
 				return unschedule()
 			}
-			val request = PeriodicWorkRequestBuilder<SyncWorker>(intervalMinutes.toLong(), TimeUnit.MINUTES)
+			// Keep background WorkManager conservative when app is closed; foreground polling,
+			// 20s on-change debounce, and exit flushes handle responsive sync while active.
+			val backgroundMinutes = maxOf(intervalMinutes.toLong(), MIN_BACKGROUND_INTERVAL_MINUTES)
+			val request = PeriodicWorkRequestBuilder<SyncWorker>(backgroundMinutes, TimeUnit.MINUTES)
 				.setConstraints(constraints(syncSettings.isWifiOnly))
 				.addTag(TAG_PERIODIC)
 				.setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
@@ -180,6 +183,7 @@ class SyncWorker @AssistedInject constructor(
 		private const val TAG_PERIODIC = "gdrive_sync_periodic"
 		private const val TAG_SOON = "gdrive_sync_soon"
 		private const val MAX_ATTEMPTS = 3
+		private const val MIN_BACKGROUND_INTERVAL_MINUTES = 60L
 
 		fun createNotificationChannel(context: Context) {
 			val channel = NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)

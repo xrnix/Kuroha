@@ -8,10 +8,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,6 +58,7 @@ import org.koitharu.kotatsu.core.util.ext.call
 import org.koitharu.kotatsu.core.util.ext.firstNotNull
 import org.koitharu.kotatsu.core.util.ext.findCloudFlareException
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
+import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
 import org.koitharu.kotatsu.core.util.ext.requireValue
 import org.koitharu.kotatsu.details.data.MangaDetails
 import org.koitharu.kotatsu.details.domain.DetailsInteractor
@@ -82,6 +88,7 @@ import org.koitharu.kotatsu.reader.ui.pager.ReaderPage
 import org.koitharu.kotatsu.reader.ui.pager.ReaderUiState
 import org.koitharu.kotatsu.scrobbling.discord.ui.DiscordRpc
 import org.koitharu.kotatsu.stats.domain.StatsCollector
+import org.koitharu.kotatsu.sync.work.SyncTrigger
 import org.koitharu.kotatsu.tracker.domain.TrackingRepository
 import java.time.Instant
 import javax.inject.Inject
@@ -90,6 +97,7 @@ private const val BOUNDS_PAGE_OFFSET = 2
 private const val PREFETCH_LIMIT = 6
 private const val MAX_DETAILS_VERIFICATION_RETRIES = 2L
 private const val NEIGHBOUR_WAIT_MS = 1500L
+private const val SCROLL_SAVE_DEBOUNCE_MS = 1200L
 
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
@@ -108,6 +116,7 @@ class ReaderViewModel @Inject constructor(
     private val detectReaderModeUseCase: DetectReaderModeUseCase,
     private val statsCollector: StatsCollector,
     private val discordRpc: DiscordRpc,
+    private val syncTrigger: SyncTrigger,
     @LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>,
     interactor: DetailsInteractor,
     deleteLocalMangaUseCase: DeleteLocalMangaUseCase,
@@ -128,6 +137,7 @@ class ReaderViewModel @Inject constructor(
     private var pageSaveJob: Job? = null
     private var bookmarkJob: Job? = null
     private var stateChangeJob: Job? = null
+    private var scrollSaveJob: Job? = null
 
     init {
         mangaDetails.value = intent.manga?.let { MangaDetails(it) }
@@ -287,7 +297,30 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun saveCurrentState(state: ReaderState? = null) {
+    fun scheduleSaveCurrentState(state: ReaderState) {
+        readingState.value = state
+        savedStateHandle[ReaderIntent.EXTRA_STATE] = state
+        if (isIncognitoMode.value != false) {
+            return
+        }
+        val currentManga = getMangaOrNull() ?: return
+        scrollSaveJob?.cancel()
+        scrollSaveJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(SCROLL_SAVE_DEBOUNCE_MS)
+            val settled = readingState.value ?: state
+            runCatchingCancellable {
+                historyUpdateUseCase(
+                    manga = currentManga,
+                    readerState = settled,
+                    percent = computePercent(settled.chapterId, settled.page),
+                )
+            }.onFailure { it.printStackTraceDebug() }
+        }
+    }
+
+    fun saveCurrentState(state: ReaderState? = null, syncOnExit: Boolean = false) {
+        scrollSaveJob?.cancel()
+        scrollSaveJob = null
         if (state != null) {
             readingState.value = state
             savedStateHandle[ReaderIntent.EXTRA_STATE] = state
@@ -296,11 +329,24 @@ class ReaderViewModel @Inject constructor(
             return
         }
         val readerState = state ?: readingState.value ?: return
-        historyUpdateUseCase.invokeAsync(
-            manga = getMangaOrNull() ?: return,
-            readerState = readerState,
-            percent = computePercent(readerState.chapterId, readerState.page),
-        )
+        val currentManga = getMangaOrNull() ?: return
+        val percent = computePercent(readerState.chapterId, readerState.page)
+        if (syncOnExit) {
+            processLifecycleScope.launch(Dispatchers.Default, CoroutineStart.ATOMIC) {
+                runCatchingCancellable {
+                    withContext(NonCancellable) {
+                        historyUpdateUseCase(currentManga, readerState, percent)
+                    }
+                }.onFailure { it.printStackTraceDebug() }
+                syncTrigger.syncOnReaderExit()
+            }
+        } else {
+            historyUpdateUseCase.invokeAsync(
+                manga = currentManga,
+                readerState = readerState,
+                percent = percent,
+            )
+        }
     }
 
     fun getCurrentState() = readingState.value
@@ -405,8 +451,12 @@ class ReaderViewModel @Inject constructor(
             }
             val centerPos = (lowerPos + upperPos) / 2
             pages.getOrNull(centerPos)?.let { page ->
+                var updated: ReaderState? = null
                 readingState.update { cs ->
-                    cs?.copy(chapterId = page.chapterId, page = page.index)
+                    cs?.copy(chapterId = page.chapterId, page = page.index).also { updated = it }
+                }
+                if (readerMode.value != ReaderMode.WEBTOON) {
+                    updated?.let(::scheduleSaveCurrentState)
                 }
             }
             notifyStateChanged()

@@ -1453,6 +1453,11 @@ Optional — skip it and you appear as anon.</string>
 	<string name="sync_hide_email">Hide email</string>
 	<string name="sync_show_email">Show email</string>
 	<string name="sync_freq_off">Off</string>
+	<string name="sync_freq_manual">Manual</string>
+	<string name="sync_freq_on_change">On change</string>
+	<string name="sync_freq_5m">Every 5 minutes</string>
+	<string name="sync_freq_15m">Every 15 minutes</string>
+	<string name="sync_freq_60m">Hourly</string>
 	<string name="sync_freq_6h">Every 6 hours</string>
 	<string name="sync_freq_12h">Every 12 hours</string>
 	<string name="sync_freq_daily">Daily</string>

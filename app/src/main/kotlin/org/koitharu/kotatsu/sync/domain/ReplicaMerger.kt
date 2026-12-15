@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.sync.domain
 
+import org.koitharu.kotatsu.sync.data.model.RHistory
 import org.koitharu.kotatsu.sync.data.model.RTombstone
 import org.koitharu.kotatsu.sync.data.model.SyncRecord
 
@@ -64,12 +65,23 @@ object ReplicaMerger {
 		}
 	}
 
+	private fun effectiveVersion(record: SyncRecord): Long = when {
+		record is RHistory && record.deletedAt == 0L -> maxOf(record.v, record.updatedAt)
+		else -> record.v
+	}
+
 	/** Whether remote [candidate] should replace [current]; [adoptUnknown] makes a v0 tie go remote. */
-	internal fun beats(candidate: SyncRecord, current: SyncRecord, adoptUnknown: Boolean = false): Boolean = when {
-		candidate.v != current.v -> candidate.v > current.v
-		candidate == current -> false
-		adoptUnknown && candidate.v == 0L -> true
-		(candidate is RTombstone) != (current is RTombstone) -> candidate is RTombstone
-		else -> candidate.toString() > current.toString()
+	internal fun beats(candidate: SyncRecord, current: SyncRecord, adoptUnknown: Boolean = false): Boolean {
+		val candV = effectiveVersion(candidate)
+		val currV = effectiveVersion(current)
+		return when {
+			candV != currV -> candV > currV
+			candidate == current -> false
+			adoptUnknown && candV == 0L -> true
+			candidate is RHistory && current is RHistory && candidate.deletedAt == 0L && current.deletedAt == 0L &&
+				candidate.updatedAt != current.updatedAt -> candidate.updatedAt > current.updatedAt
+			(candidate is RTombstone) != (current is RTombstone) -> candidate is RTombstone
+			else -> candidate.toString() > current.toString()
+		}
 	}
 }

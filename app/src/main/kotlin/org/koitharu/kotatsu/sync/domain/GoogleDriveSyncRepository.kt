@@ -136,8 +136,10 @@ class GoogleDriveSyncRepository @Inject constructor(
 	/**
 	 * @param force wait for a running sync and then sync again (user-initiated); otherwise a sync
 	 * that is already running makes this a no-op.
+	 * @param forceFullMerge when true (manual "Sync now"), re-download and re-merge all remote
+	 * replicas regardless of cached MD5s and re-upload the local replica.
 	 */
-	suspend fun sync(force: Boolean = false): SyncResult {
+	suspend fun sync(force: Boolean = false, forceFullMerge: Boolean = false): SyncResult {
 		if (!syncSettings.isSignedIn) return SyncResult.SignInRequired
 		if (force) syncMutex.lock() else if (!syncMutex.tryLock()) return SyncResult.Success
 		isSyncing.value = true
@@ -145,7 +147,7 @@ class GoogleDriveSyncRepository @Inject constructor(
 			if (!syncSettings.isSignedIn) return SyncResult.SignInRequired
 			coroutineScope {
 				activeSyncJob = coroutineContext[Job]
-				auth.withToken { token -> performSync(token) }
+				auth.withToken { token -> performSync(token, forceFullMerge) }
 			}
 			syncSettings.lastSyncTimestamp = System.currentTimeMillis()
 			syncSettings.lastSyncError = null
@@ -173,7 +175,7 @@ class GoogleDriveSyncRepository @Inject constructor(
 		}
 	}
 
-	private suspend fun performSync(token: String) {
+	private suspend fun performSync(token: String, forceFullMerge: Boolean) {
 		val contentKeys = syncSettings.enabledContent
 		val content = SyncContent.fromKeys(contentKeys)
 		val syncDao = database.getSyncDao()
@@ -194,7 +196,11 @@ class GoogleDriveSyncRepository @Inject constructor(
 		// Our own last upload too: it's what a wiped or corrupted database is restored from.
 		val others = files.filter { (it.name.startsWith(REPLICA_PREFIX) && it.name != ownName) || it.name == LEGACY_NAME } +
 			listOfNotNull(own)
-		val changed = others.filter { it.md5 == null || merged[it.id] != it.md5 }
+		val changed = if (forceFullMerge) {
+			others
+		} else {
+			others.filter { it.md5 == null || merged[it.id] != it.md5 }
+		}
 
 		// Download failures throw: a transient error must never look like "nothing remote".
 		val downloadLimiter = Semaphore(MAX_CONCURRENT_TRANSFERS)
@@ -213,7 +219,7 @@ class GoogleDriveSyncRepository @Inject constructor(
 		var categoryUids = builder.categoryUids()
 		var prefs = if (SyncContent.SETTINGS in content) syncPrefs.detect(categoryUids) else emptyList()
 		var fingerprint = syncDao.fingerprint()
-		if (remotes.isEmpty() && own != null && fingerprint == syncSettings.lastBuildFingerprint) {
+		if (!forceFullMerge && remotes.isEmpty() && own != null && fingerprint == syncSettings.lastBuildFingerprint) {
 			Log.i(TAG, "nothing changed")
 			housekeeping(token, files)
 			return
@@ -287,7 +293,7 @@ class GoogleDriveSyncRepository @Inject constructor(
 		val payload = json.encodeToString(Replica.serializer(), local.replica).encodeToByteArray()
 		val hash = sha1(payload)
 		var ownId = own?.id
-		if (own == null || hash != syncSettings.lastUploadHash) {
+		if (own == null || forceFullMerge || hash != syncSettings.lastUploadHash) {
 			val body = GoogleDriveApi.body(gzip(payload))
 			val uploaded = if (own == null) {
 				api.create(token, ownName, body)

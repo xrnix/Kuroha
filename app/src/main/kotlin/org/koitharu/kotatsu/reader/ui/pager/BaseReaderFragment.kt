@@ -55,7 +55,7 @@ abstract class BaseReaderFragment<B : ViewBinding> : BaseFragment<B>(), ZoomCont
 
 	override fun onPause() {
 		super.onPause()
-		viewModel.saveCurrentState(getCurrentState())
+		viewModel.saveCurrentState(getCurrentState(), syncOnExit = true)
 	}
 
 	override fun onDestroyView() {

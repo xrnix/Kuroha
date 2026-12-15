@@ -138,17 +138,36 @@ class ReplicaBuilder @Inject constructor(
 				)
 			}
 			val fv = versions(SyncTriggers.FAVOURITES)
-			favourites = database.getFavouritesDao().findAllForSync().mapNotNull { f ->
+			val catDefaultDeleteV = HashMap<Long, Long>()
+			for (t in tombstones) {
+				if (t.table == SyncTriggers.FAVOURITES && t.recordKey.endsWith(":cat_default")) {
+					t.recordKey.substringBefore(':').toLongOrNull()?.let { mid ->
+						catDefaultDeleteV.merge(mid, t.v, ::maxOf)
+					}
+				}
+			}
+			val rawFavourites = database.getFavouritesDao().findAllForSync().mapNotNull { f ->
 				mangaIds += f.mangaId
+				val uid = categoryUids[f.categoryId.toInt()] ?: return@mapNotNull null
+				val version = fv["${f.mangaId}:${f.categoryId}"]?.version ?: 0L
+				if (uid == "cat_default" && f.deletedAt != 0L) {
+					catDefaultDeleteV.merge(f.mangaId, maxOf(version, f.deletedAt), ::maxOf)
+				}
 				RFavourite(
 					mangaId = f.mangaId,
-					categoryUid = categoryUids[f.categoryId.toInt()] ?: return@mapNotNull null,
+					categoryUid = uid,
 					sortKey = f.sortKey,
 					isPinned = f.isPinned,
 					createdAt = f.createdAt,
 					deletedAt = f.deletedAt,
-					v = fv["${f.mangaId}:${f.categoryId}"]?.version ?: 0L,
+					v = version,
 				)
+			}
+			// Keep cat_default moves safe: when moving a manga from cat_default to a named
+			// category, ensure the live named-category RFavourite has v >= any cat_default tombstone.
+			favourites = rawFavourites.map { f ->
+				val minV = if (f.deletedAt == 0L && f.categoryUid != "cat_default") catDefaultDeleteV[f.mangaId] else null
+				if (minV != null && f.v < minV) f.copy(v = minV) else f
 			}
 		}
 

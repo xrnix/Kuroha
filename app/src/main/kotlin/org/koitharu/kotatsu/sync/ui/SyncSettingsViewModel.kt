@@ -37,6 +37,7 @@ import org.koitharu.kotatsu.sync.domain.GoogleDriveSyncRepository
 import org.koitharu.kotatsu.sync.domain.SyncResult
 import org.koitharu.kotatsu.sync.domain.SyncYomiRepository
 import org.koitharu.kotatsu.sync.domain.SyncedDevice
+import org.koitharu.kotatsu.sync.work.SyncTrigger
 import org.koitharu.kotatsu.sync.work.SyncWorker
 import java.io.File
 import javax.inject.Inject
@@ -83,6 +84,7 @@ class SyncSettingsViewModel @Inject constructor(
 	private val repository: GoogleDriveSyncRepository,
 	private val syncYomiRepository: SyncYomiRepository,
 	private val scheduler: SyncWorker.Scheduler,
+	private val syncTrigger: SyncTrigger,
 	private val extensionLoader: MihonExtensionLoader,
 	private val extensionManager: MihonExtensionManager,
 	private val storeManager: ExtensionStoreManager,
@@ -133,16 +135,16 @@ class SyncSettingsViewModel @Inject constructor(
 	}
 
 	/** Runs a sync in the foreground and reports the outcome to the user. */
-	private suspend fun runSync() {
-		when (val result = repository.sync(force = true)) {
+	private suspend fun runSync(forceFullMerge: Boolean = false) {
+		when (val result = repository.sync(force = true, forceFullMerge = forceFullMerge)) {
 			is SyncResult.Success -> events.call(SyncEvent.Message(R.string.sync_completed))
-			is SyncResult.SignInRequired -> if (syncSettings.isSignedIn) reauthorize()
+			is SyncResult.SignInRequired -> if (syncSettings.isSignedIn) reauthorize(forceFullMerge)
 			is SyncResult.Error -> events.call(SyncEvent.Error(result.message))
 		}
 		refresh()
 	}
 
-	private suspend fun reauthorize() {
+	private suspend fun reauthorize(forceFullMerge: Boolean = false) {
 		val consent = runCatchingCancellable { repository.beginSignIn() }.getOrElse { e ->
 			events.call(SyncEvent.Error(e.message ?: e.javaClass.simpleName))
 			return
@@ -152,7 +154,7 @@ class SyncSettingsViewModel @Inject constructor(
 			return
 		}
 		refresh()
-		when (val retry = repository.sync(force = true)) {
+		when (val retry = repository.sync(force = true, forceFullMerge = forceFullMerge)) {
 			is SyncResult.Success -> events.call(SyncEvent.Message(R.string.sync_completed))
 			is SyncResult.SignInRequired -> events.call(SyncEvent.Error(syncSettings.lastSyncError))
 			is SyncResult.Error -> events.call(SyncEvent.Error(retry.message))
@@ -171,11 +173,12 @@ class SyncSettingsViewModel @Inject constructor(
 
 	fun syncNow() {
 		if (!syncSettings.isSignedIn) return
-		launchJob(Dispatchers.Default) { runSync() }
+		launchJob(Dispatchers.Default) { runSync(forceFullMerge = true) }
 	}
 
 	fun setInterval(minutes: Int) {
 		syncSettings.intervalMinutes = minutes
+		syncTrigger.notifyIntervalChanged()
 		launchJob(Dispatchers.Default) { scheduler.schedule() }
 		refresh()
 	}

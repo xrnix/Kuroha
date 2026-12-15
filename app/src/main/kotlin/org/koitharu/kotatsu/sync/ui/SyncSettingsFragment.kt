@@ -193,13 +193,13 @@ private fun SyncScreen(
 	var showDevicesDialog by remember { mutableStateOf(false) }
 	var showMissingExtDialog by remember { mutableStateOf(false) }
 
-	val freqValues = listOf("0", "360", "720", "1440", "10080")
+	val freqValues = listOf("0", "1", "5", "15", "60")
 	val freqEntries = listOf(
-		stringResource(R.string.sync_freq_off),
-		stringResource(R.string.sync_freq_6h),
-		stringResource(R.string.sync_freq_12h),
-		stringResource(R.string.sync_freq_daily),
-		stringResource(R.string.sync_freq_weekly),
+		stringResource(R.string.sync_freq_manual),
+		stringResource(R.string.sync_freq_on_change),
+		stringResource(R.string.sync_freq_5m),
+		stringResource(R.string.sync_freq_15m),
+		stringResource(R.string.sync_freq_60m),
 	)
 	val contentValues = SyncContent.entries.map { it.key }
 	val contentEntries = SyncContent.entries.map { stringResource(it.titleRes()) }

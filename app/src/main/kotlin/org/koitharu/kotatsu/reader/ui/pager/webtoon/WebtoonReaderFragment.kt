@@ -135,6 +135,7 @@ class WebtoonReaderFragment : BaseReaderFragment<FragmentReaderWebtoonBinding>()
 		lastVisiblePosition: Int,
 	) {
 		viewModel.onCurrentPageChanged(firstVisiblePosition, lastVisiblePosition)
+		getCurrentState()?.let(viewModel::scheduleSaveCurrentState)
 	}
 
 	override suspend fun onPagesChanged(pages: List<ReaderPage>, pendingState: ReaderState?) = coroutineScope {

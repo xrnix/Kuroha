@@ -177,7 +177,7 @@ class WebtoonHolder(
 		val rowToKeep = rowToKeepAtTop
 		rowToKeepAtTop = null
 		when {
-			restore != 0 -> binding.ssiv.scrollTo(restore)
+			restore != 0 -> binding.ssiv.scrollTo(restore.coerceIn(0, binding.ssiv.getScrollRange()))
 			rowToKeep != null && recyclerView != null -> itemView.post {
 				// After the layout it is about to have, as the view's height is part of how far it can scroll
 				putRowAtTop(rowToKeep, recyclerView)
@@ -192,10 +192,11 @@ class WebtoonHolder(
 	fun getScrollY() = binding.ssiv.getScroll()
 
 	fun restoreScroll(scroll: Int) {
+		val nonNegative = scroll.coerceAtLeast(0)
 		if (binding.ssiv.isReady) {
-			binding.ssiv.scrollTo(scroll)
+			binding.ssiv.scrollTo(nonNegative.coerceIn(0, binding.ssiv.getScrollRange()))
 		} else {
-			scrollToRestore = scroll
+			scrollToRestore = nonNegative
 		}
 	}
 }

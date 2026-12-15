@@ -170,7 +170,12 @@ class ReplicaApplier @Inject constructor(
 		inChunks(changes.history.upserts) { h ->
 			val pk = h.mangaId.toString()
 			if (h.deletedAt != 0L && syncDao.findRow(SyncTriggers.HISTORY, pk) == null) return@inChunks
-			if (!canWrite(SyncTriggers.HISTORY, pk, h.v) || !ensureManga(h.mangaId)) return@inChunks
+			val effectiveVersion = if (h.deletedAt == 0L) maxOf(h.v, h.updatedAt) else h.v
+			val localHistory = if (h.deletedAt == 0L) database.getHistoryDao().findIncludingDeleted(h.mangaId) else null
+			val remoteIsNewerByUpdatedAt = h.deletedAt == 0L && localHistory != null && h.updatedAt > localHistory.updatedAt
+			if ((!canWrite(SyncTriggers.HISTORY, pk, effectiveVersion) && !remoteIsNewerByUpdatedAt) || !ensureManga(h.mangaId)) {
+				return@inChunks
+			}
 			database.getHistoryDao().upsertForSync(
 				HistoryEntity(
 					mangaId = h.mangaId,
@@ -178,13 +183,13 @@ class ReplicaApplier @Inject constructor(
 					updatedAt = h.updatedAt,
 					chapterId = h.chapterId,
 					page = h.page,
-					scroll = h.scroll,
+					scroll = h.scroll.coerceAtLeast(0f),
 					percent = h.percent,
 					deletedAt = h.deletedAt,
 					chaptersCount = h.chaptersCount,
 				),
 			)
-			stamp(SyncTriggers.HISTORY, pk, h.v)
+			stamp(SyncTriggers.HISTORY, pk, effectiveVersion)
 			if (h.deletedAt == 0L) progress += h
 		}
 		inChunks(changes.history.deletes) { t ->
