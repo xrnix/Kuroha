@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
@@ -910,6 +911,7 @@ internal fun KurohaNovelReaderScreen(
 						}
 					}
 
+					val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 					LazyColumn(
 						state = listState,
 						modifier = Modifier
@@ -924,8 +926,8 @@ internal fun KurohaNovelReaderScreen(
 						contentPadding = PaddingValues(
 							start = pageHorizontal,
 							end = pageHorizontal,
-							top = pageVertical + 64.dp,
-							bottom = pageVertical + 128.dp,
+							top = statusBarTop + (if (prefs.showInfoBar) 44.dp else 16.dp) + pageVertical,
+							bottom = pageVertical + 112.dp,
 						),
 					) {
 						if (state.chapterTitle.isNotBlank()) {
@@ -1049,35 +1051,55 @@ internal fun KurohaNovelReaderScreen(
 				}
 			}
 
-			// Minimal reading info bar when chrome is hidden (matches ReaderInfoBarView)
-			if (!chromeVisible && !state.isLoading && state.errorMessage == null && prefs.showInfoBar) {
-				Row(
-					modifier = Modifier
-						.align(Alignment.BottomCenter)
-						.fillMaxWidth()
-						.navigationBarsPadding()
-						.padding(horizontal = 20.dp, vertical = 6.dp),
-					horizontalArrangement = Arrangement.SpaceBetween,
-					verticalAlignment = Alignment.CenterVertically,
+			// Thin Top Reading Info Bar matching the active novel background (App, Paper, Sepia, Dusk, Night, OLED, Custom)
+			AnimatedVisibility(
+				visible = !chromeVisible && !state.isLoading && state.errorMessage == null && prefs.showInfoBar,
+				enter = fadeIn(tween(180)),
+				exit = fadeOut(tween(140)),
+				modifier = Modifier.align(Alignment.TopCenter),
+			) {
+				Surface(
+					modifier = Modifier.fillMaxWidth(),
+					color = palette.bg,
+					tonalElevation = 0.dp,
+					shadowElevation = 0.dp,
 				) {
-					Text(
-						text = state.chapterTitle.ifBlank { state.bookTitle },
-						style = MaterialTheme.typography.labelSmall,
-						color = palette.secondary.copy(alpha = 0.72f),
-						maxLines = 1,
-						overflow = TextOverflow.Ellipsis,
-						modifier = Modifier.weight(1f),
-					)
-					Spacer(Modifier.width(12.dp))
-					Text(
-						text = "${(progressFraction * 100f).roundToInt()}% · ${minutesRemaining}m · ${state.chapterIndex + 1}/${max(1, state.chapters.size)}",
-						style = MaterialTheme.typography.labelSmall,
-						color = palette.secondary.copy(alpha = 0.72f),
-					)
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.statusBarsPadding(),
+					) {
+						Row(
+							modifier = Modifier
+								.fillMaxWidth()
+								.padding(horizontal = 20.dp, vertical = 10.dp),
+							horizontalArrangement = Arrangement.SpaceBetween,
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Text(
+								text = state.chapterTitle.ifBlank { state.bookTitle },
+								style = MaterialTheme.typography.labelMedium,
+								color = palette.secondary.copy(alpha = 0.82f),
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+								modifier = Modifier.weight(1f),
+							)
+							Spacer(Modifier.width(12.dp))
+							Text(
+								text = "${(progressFraction * 100f).roundToInt()}% · ${minutesRemaining}m · ${state.chapterIndex + 1}/${max(1, state.chapters.size)}",
+								style = MaterialTheme.typography.labelMedium,
+								color = palette.secondary.copy(alpha = 0.82f),
+							)
+						}
+						HorizontalDivider(
+							thickness = 0.5.dp,
+							color = palette.secondary.copy(alpha = 0.14f),
+						)
+					}
 				}
 			}
 
-			// Edge-to-edge Kuroha M3E Top App Bar (matches activity_reader.xml + ReaderMenuProvider.kt)
+			// Edge-to-edge Kuroha M3E Top App Bar (exact Manga Reader activity_reader.xml dimensions)
 			AnimatedVisibility(
 				visible = chromeVisible,
 				enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180)),
@@ -1099,7 +1121,7 @@ internal fun KurohaNovelReaderScreen(
 							modifier = Modifier
 								.fillMaxWidth()
 								.heightIn(min = 56.dp)
-								.padding(end = 4.dp),
+								.padding(start = 0.dp, end = 12.dp),
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							IconButton(
@@ -1323,20 +1345,25 @@ internal fun KurohaNovelReaderScreen(
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.heightIn(min = 64.dp)
-								.padding(horizontal = 10.dp, vertical = 8.dp),
+								.heightIn(min = 60.dp)
+								.padding(horizontal = 8.dp, vertical = 6.dp),
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							val hasPrev = state.chapterIndex > 0
 							val hasNext = state.chapterIndex < state.chapters.lastIndex
 
-							activeControls.forEach { ctrl ->
+							activeControls.forEachIndexed { idx, ctrl ->
+								val btnMod = if (idx == 0 && activeControls.size > 1 && ctrl != NovelBarControl.SLIDER) {
+									Modifier.padding(end = 8.dp).size(48.dp)
+								} else {
+									Modifier.size(48.dp)
+								}
 								when (ctrl) {
 									NovelBarControl.PREV_CHAPTER -> {
 										IconButton(
 											onClick = { if (hasPrev) callbacks.onSelectChapter(state.chapterIndex - 1) },
 											enabled = hasPrev,
-											modifier = Modifier.size(48.dp),
+											modifier = btnMod,
 										) {
 											Icon(
 												painter = painterResource(R.drawable.ic_prev),
@@ -2097,8 +2124,8 @@ private fun NovelConfigBottomSheet(
 						}
 						item { pos ->
 							SwitchSettingsItem(
-								title = "Reading info bar",
-								subtitle = "Show chapter progress and time remaining at bottom",
+								title = "Top reading info bar",
+								subtitle = "Show chapter progress and time remaining at top",
 								checked = prefs.showInfoBar,
 								onCheckedChange = { c -> onUpdatePrefs { it.copy(showInfoBar = c) } },
 								icon = R.drawable.ic_info_outline,
@@ -2443,14 +2470,14 @@ private fun NovelChaptersBookmarksSheet(
 		}
 	}
 
-	// Exact match to Kuroha Manga Reader ChaptersPagesSheet (icon tabs + HorizontalPager slide transition + connected [Search][⋮] + grouped M3E cards)
+	// Exact match to Kuroha Manga Reader ChaptersPagesSheet (Widget.Kotatsu.BottomSheet.Details + ThemeOverlay.Kotatsu.RaisedContainers + ChapterListItemAD)
 	ModalBottomSheet(
 		onDismissRequest = onDismiss,
 		sheetState = sheetState,
-		containerColor = cs.surface,
+		containerColor = cs.surfaceContainerLow,
 		contentColor = cs.onSurface,
 		tonalElevation = 0.dp,
-		shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+		shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
 	) {
 		Column(
 			modifier = Modifier
@@ -2476,7 +2503,7 @@ private fun NovelChaptersBookmarksSheet(
 					).forEach { (tabIdx, iconRes, desc) ->
 						val active = pagerState.currentPage == tabIdx
 						val pillBg by animateColorAsState(
-							targetValue = if (active) cs.surfaceContainer else Color.Transparent,
+							targetValue = if (active) cs.surfaceContainerHigh else Color.Transparent,
 							animationSpec = tween(200),
 							label = "chapter_tab_pill",
 						)
@@ -2672,12 +2699,28 @@ private fun NovelChaptersBookmarksSheet(
 								key = { _, pair -> "ch_${pair.first}" },
 							) { pos, (idx, item) ->
 								val isCurrent = idx == currentChapterIndex
+								val isRead = idx < currentChapterIndex
 								val isBookmarked = idx in bookmarkedChapters
 								val hasHighlight = idx in highlightedChapters
+								val cardColor = when {
+									isCurrent -> cs.surfaceContainerHighest
+									isRead -> cs.surfaceContainerLow
+									else -> cs.surfaceContainer
+								}
+								val titleColor = when {
+									isCurrent -> cs.primary
+									isRead -> cs.onSurfaceVariant
+									else -> cs.onSurface
+								}
+								val subtitleColor = when {
+									isCurrent -> cs.primary
+									isRead -> cs.onSurfaceVariant.copy(alpha = 0.8f)
+									else -> cs.onSurfaceVariant
+								}
 								Surface(
 									onClick = { onSelectChapter(idx) },
 									shape = groupedM3eCardShape(pos, filteredChapters.size),
-									color = if (isCurrent) cs.surfaceContainerHigh else cs.surfaceContainer,
+									color = cardColor,
 									modifier = Modifier.fillMaxWidth(),
 								) {
 									Row(
@@ -2689,7 +2732,7 @@ private fun NovelChaptersBookmarksSheet(
 												modifier = Modifier
 													.padding(end = 12.dp)
 													.width(4.dp)
-													.height(32.dp)
+													.height(28.dp)
 													.clip(CircleShape)
 													.background(cs.primary),
 											)
@@ -2703,7 +2746,7 @@ private fun NovelChaptersBookmarksSheet(
 												text = item.name,
 												style = MaterialTheme.typography.bodyLarge,
 												fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-												color = if (isCurrent) cs.primary else cs.onSurface,
+												color = titleColor,
 												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)
@@ -2717,7 +2760,7 @@ private fun NovelChaptersBookmarksSheet(
 													}
 												},
 												style = MaterialTheme.typography.bodySmall,
-												color = cs.onSurfaceVariant,
+												color = subtitleColor,
 												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)

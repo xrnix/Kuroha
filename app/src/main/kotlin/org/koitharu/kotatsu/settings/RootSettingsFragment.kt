@@ -141,7 +141,7 @@ enum class SettingsSection(
 		ReaderSettingsFragment::class.java,
 	),
 	NOVELS(
-		R.string.novel_settings, R.drawable.ic_auto_stories, "reader",
+		R.string.novel_settings, R.drawable.ic_book_page, "novels",
 		intArrayOf(R.string.novel_typography, R.string.novel_theme, R.string.local_epub_reader),
 		org.koitharu.kotatsu.settings.addons.NovelSettingsFragment::class.java,
 	),

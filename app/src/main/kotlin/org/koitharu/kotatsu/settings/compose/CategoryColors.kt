@@ -21,6 +21,7 @@ object CategoryPalette {
 	val Appearance = CategoryIconColors(Color(0xFFE5DEFA), Color(0xFF281B54))
 	val Extensions = CategoryIconColors(Color(0xFFFAD8E2), Color(0xFF471625))
 	val Reader = CategoryIconColors(Color(0xFFCFE6F7), Color(0xFF0A2E47))
+	val Novels = CategoryIconColors(Color(0xFFF3DCF8), Color(0xFF3E164A))
 	val Storage = CategoryIconColors(Color(0xFFC2EFE7), Color(0xFF07362F))
 	val Downloads = CategoryIconColors(Color(0xFFFBE2BD), Color(0xFF3E2907))
 	val Backup = CategoryIconColors(Color(0xFFCFEBD0), Color(0xFF103613))
@@ -34,6 +35,7 @@ object CategoryPalette {
 	private val AppearanceDark = CategoryIconColors(Color(0xFF453B6B), Color(0xFFE5DEFA))
 	private val ExtensionsDark = CategoryIconColors(Color(0xFF6B3848), Color(0xFFFAD8E2))
 	private val ReaderDark = CategoryIconColors(Color(0xFF1F4E6D), Color(0xFFCFE6F7))
+	private val NovelsDark = CategoryIconColors(Color(0xFF5A2E66), Color(0xFFF3DCF8))
 	private val StorageDark = CategoryIconColors(Color(0xFF1A524B), Color(0xFFC2EFE7))
 	private val DownloadsDark = CategoryIconColors(Color(0xFF5F4418), Color(0xFFFBE2BD))
 	private val BackupDark = CategoryIconColors(Color(0xFF2E5332), Color(0xFFCFEBD0))
@@ -52,6 +54,7 @@ object CategoryPalette {
 			"appearance" -> if (dark) AppearanceDark else Appearance
 			"extensions", "sources" -> if (dark) ExtensionsDark else Extensions
 			"reader" -> if (dark) ReaderDark else Reader
+			"novels" -> if (dark) NovelsDark else Novels
 			"storage", "network" -> if (dark) StorageDark else Storage
 			"downloads" -> if (dark) DownloadsDark else Downloads
 			"backup" -> if (dark) BackupDark else Backup

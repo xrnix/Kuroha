@@ -12,23 +12,28 @@ import org.koitharu.kotatsu.details.ui.pager.pages.PagesFragment
 class ChaptersPagesAdapter(
 	fragment: Fragment,
 	val isPagesTabEnabled: Boolean,
+	val isNovel: Boolean = false,
 ) : FragmentStateAdapter(fragment),
 	TabLayoutMediator.TabConfigurationStrategy {
 
-	override fun getItemCount(): Int = if (isPagesTabEnabled) 3 else 2
+	override fun getItemCount(): Int = if (isNovel || isPagesTabEnabled) 3 else 2
 
 	override fun createFragment(position: Int): Fragment = when (position) {
 		0 -> ChaptersFragment()
-		1 -> if (isPagesTabEnabled) PagesFragment() else BookmarksFragment()
+		1 -> when {
+			isNovel -> NovelHighlightsFragment()
+			isPagesTabEnabled -> PagesFragment()
+			else -> BookmarksFragment()
+		}
 		2 -> BookmarksFragment()
 		else -> throw IllegalArgumentException("Invalid position $position")
 	}
 
 	override fun onConfigureTab(tab: TabLayout.Tab, position: Int) {
-		val isPages = position == 1 && isPagesTabEnabled
 		when {
 			position == 0 -> tab.setIcon(R.drawable.ic_list).setContentDescription(R.string.chapters)
-			isPages -> tab.setIcon(R.drawable.ic_grid).setContentDescription(R.string.pages)
+			position == 1 && isNovel -> tab.setIcon(R.drawable.ic_edit).setContentDescription("Highlights")
+			position == 1 && isPagesTabEnabled -> tab.setIcon(R.drawable.ic_grid).setContentDescription(R.string.pages)
 			else -> tab.setIcon(R.drawable.ic_bookmark).setContentDescription(R.string.bookmarks)
 		}
 	}

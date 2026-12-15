@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -37,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -57,16 +56,19 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.novel.LocalEpubImporter
 import org.koitharu.kotatsu.novel.NovelBarControl
-import org.koitharu.kotatsu.settings.compose.ActionSettingsItem
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
-import org.koitharu.kotatsu.settings.compose.CategoryPalette
+import org.koitharu.kotatsu.settings.compose.ConfirmDialog
 import org.koitharu.kotatsu.settings.compose.InlineSliderSettingsRow
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.LocalSettingsItemColor
+import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
+import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
 import org.koitharu.kotatsu.settings.compose.SegmentedSettingsItem
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
 import org.koitharu.kotatsu.settings.compose.SettingsScaffold
@@ -243,6 +245,11 @@ private data class NovelReaderPrefsModel(
 	}
 }
 
+private fun countJsonArrayFile(file: File): Int {
+	if (!file.isFile) return 0
+	return runCatching { JSONArray(file.readText()).length() }.getOrDefault(0)
+}
+
 @Composable
 private fun NovelSettingsScreen(
 	initialTab: Int,
@@ -251,10 +258,20 @@ private fun NovelSettingsScreen(
 ) {
 	val context = LocalContext.current
 	val cs = MaterialTheme.colorScheme
-	val prefsFile = remember { File(context.filesDir, "novel_addon_data/reader_prefs.json") }
+	val dataDir = remember { File(context.filesDir, "novel_addon_data") }
+	val prefsFile = remember { File(dataDir, "reader_prefs.json") }
+	val highlightsFile = remember { File(dataDir, "novel_highlights.json") }
+	val bookmarksFile = remember { File(dataDir, "novel_bookmarks.json") }
 	var prefs by remember { mutableStateOf(NovelReaderPrefsModel.load(prefsFile)) }
 	var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
 	var showBarEditor by remember { mutableStateOf(false) }
+	var confirmResetDefaults by remember { mutableStateOf(false) }
+	var confirmClearHighlights by remember { mutableStateOf(false) }
+	var confirmClearBookmarks by remember { mutableStateOf(false) }
+	var dataReloadTick by remember { mutableIntStateOf(0) }
+
+	val highlightsCount = remember(dataReloadTick) { countJsonArrayFile(highlightsFile) }
+	val bookmarksCount = remember(dataReloadTick) { countJsonArrayFile(bookmarksFile) }
 
 	fun update(block: (NovelReaderPrefsModel) -> NovelReaderPrefsModel) {
 		val next = block(prefs)
@@ -266,404 +283,464 @@ private fun NovelSettingsScreen(
 	val themeLabels = listOf("App", "Paper", "Sepia", "Night", "OLED")
 	val fontKeys = listOf("serif", "sans", "mono", "custom")
 	val fontLabels = listOf("Serif", "Sans", "Mono", "Custom")
-	val readerPalette = CategoryPalette.forKey("reader")
 
-	SettingsScaffold {
-		// M3E 2-tab switcher: General | Reader Settings
-		item {
-			Surface(
-				shape = RoundedCornerShape(20.dp),
-				color = cs.surfaceContainer,
-				modifier = Modifier.fillMaxWidth(),
-			) {
-				Row(
-					modifier = Modifier
-						.fillMaxWidth()
-						.padding(4.dp),
-					horizontalArrangement = Arrangement.spacedBy(4.dp),
-				) {
-					listOf(
-						Triple(NovelSettingsFragment.TAB_GENERAL, "General", R.drawable.ic_auto_stories),
-						Triple(NovelSettingsFragment.TAB_READER, "Reader Settings", R.drawable.ic_settings),
-					).forEach { (tabId, label, iconRes) ->
-						val active = selectedTab == tabId
-						val pillColor by animateColorAsState(
-							targetValue = if (active) cs.secondaryContainer else Color.Transparent,
-							animationSpec = tween(200),
-							label = "tab_pill",
-						)
-						Surface(
-							onClick = {
-								selectedTab = tabId
-								if (tabId == NovelSettingsFragment.TAB_GENERAL) showBarEditor = false
-							},
-							shape = CircleShape,
-							color = pillColor,
-							modifier = Modifier.weight(1f),
-						) {
-							Row(
-								modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-								horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-								verticalAlignment = Alignment.CenterVertically,
-							) {
-								Icon(
-									painter = painterResource(iconRes),
-									contentDescription = null,
-									tint = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
-									modifier = Modifier.size(18.dp),
-								)
-								Text(
-									text = label,
-									style = MaterialTheme.typography.labelLarge,
-									fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-									color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
-								)
-							}
-						}
-					}
-				}
+	if (confirmResetDefaults) {
+		ConfirmDialog(
+			title = "Reset novel reader settings",
+			message = "Restore typography, theme, layout, bottom bar controls, and TTS settings to their defaults?",
+			confirmLabel = "Reset",
+			icon = R.drawable.ic_restart,
+			onConfirm = {
+				confirmResetDefaults = false
+				val defaults = NovelReaderPrefsModel()
+				prefs = defaults
+				defaults.save(prefsFile)
+				Toast.makeText(context, "Novel reader settings reset", Toast.LENGTH_SHORT).show()
+			},
+			onDismiss = { confirmResetDefaults = false },
+		)
+	}
+
+	if (confirmClearHighlights) {
+		ConfirmDialog(
+			title = "Clear all highlights",
+			message = "Remove all $highlightsCount saved novel highlights? This cannot be undone.",
+			confirmLabel = "Clear",
+			icon = R.drawable.ic_delete,
+			onConfirm = {
+				confirmClearHighlights = false
+				runCatching { highlightsFile.delete() }
+				dataReloadTick++
+				Toast.makeText(context, "Highlights cleared", Toast.LENGTH_SHORT).show()
+			},
+			onDismiss = { confirmClearHighlights = false },
+		)
+	}
+
+	if (confirmClearBookmarks) {
+		ConfirmDialog(
+			title = "Clear all novel bookmarks",
+			message = "Remove all $bookmarksCount saved novel bookmarks? This cannot be undone.",
+			confirmLabel = "Clear",
+			icon = R.drawable.ic_delete,
+			onConfirm = {
+				confirmClearBookmarks = false
+				runCatching { bookmarksFile.delete() }
+				dataReloadTick++
+				Toast.makeText(context, "Bookmarks cleared", Toast.LENGTH_SHORT).show()
+			},
+			onDismiss = { confirmClearBookmarks = false },
+		)
+	}
+
+	CompositionLocalProvider(LocalSettingsItemColor provides cs.surfaceContainer) {
+		SettingsScaffold {
+			// Kuroha fluid M3E PillSegmentedToggle (spring-animated gliding pill + stretch)
+			item {
+				PillSegmentedToggle(
+					options = listOf(
+						NovelSettingsFragment.TAB_GENERAL to "General",
+						NovelSettingsFragment.TAB_READER to "Reader Settings",
+					),
+					selected = selectedTab,
+					onSelect = { tabId ->
+						selectedTab = tabId
+						if (tabId == NovelSettingsFragment.TAB_GENERAL) showBarEditor = false
+					},
+					modifier = Modifier.fillMaxWidth(),
+				)
 			}
-		}
 
-		item { Spacer(Modifier.height(12.dp)) }
+			item { Spacer(Modifier.height(14.dp)) }
 
-		item {
-			AnimatedContent(
-				targetState = selectedTab to showBarEditor,
-				transitionSpec = {
-					val forward = targetState.first > initialState.first ||
-						(targetState.first == initialState.first && targetState.second && !initialState.second)
-					val spec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = FastOutSlowInEasing)
-					val fadeSpec = tween<Float>(200)
-					if (forward) {
-						(slideInHorizontally(spec) { it / 4 } + fadeIn(fadeSpec)) togetherWith
-							(slideOutHorizontally(spec) { -it / 4 } + fadeOut(fadeSpec))
-					} else {
-						(slideInHorizontally(spec) { -it / 4 } + fadeIn(fadeSpec)) togetherWith
-							(slideOutHorizontally(spec) { it / 4 } + fadeOut(fadeSpec))
-					}
-				},
-				label = "novel_settings_tab",
-			) { (tab, barEditor) ->
-				Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-					when {
-						tab == NovelSettingsFragment.TAB_GENERAL -> {
-							SettingsGroup(title = "Offline EPUB") {
-								item { pos ->
-									ActionSettingsItem(
-										title = "Import EPUB to library",
-										subtitle = "Adds cover, metadata & chapters to Library and History",
-										icon = R.drawable.ic_download,
-										iconColors = CategoryPalette.forKey("downloads"),
-										shape = pos.shape,
-										onClick = onImportEpub,
-									)
-								}
-							}
-							SettingsGroup(title = "Reader") {
-								item { pos ->
-									ActionSettingsItem(
-										title = "Novel reader settings",
-										subtitle = "Bottom bar controls, theme, typography, margins & TTS",
-										icon = R.drawable.ic_book_page,
-										iconColors = readerPalette,
-										shape = pos.shape,
-										onClick = { selectedTab = NovelSettingsFragment.TAB_READER },
-									)
-								}
-							}
+			item {
+				AnimatedContent(
+					targetState = selectedTab to showBarEditor,
+					transitionSpec = {
+						val forward = targetState.first > initialState.first ||
+							(targetState.first == initialState.first && targetState.second && !initialState.second)
+						val spec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = FastOutSlowInEasing)
+						val fadeSpec = tween<Float>(200)
+						if (forward) {
+							(slideInHorizontally(spec) { it / 4 } + fadeIn(fadeSpec)) togetherWith
+								(slideOutHorizontally(spec) { -it / 4 } + fadeOut(fadeSpec))
+						} else {
+							(slideInHorizontally(spec) { -it / 4 } + fadeIn(fadeSpec)) togetherWith
+								(slideOutHorizontally(spec) { it / 4 } + fadeOut(fadeSpec))
 						}
+					},
+					label = "novel_settings_tab",
+				) { (tab, barEditor) ->
+					Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+						when {
+							tab == NovelSettingsFragment.TAB_GENERAL -> {
+								val enabledControlsCount = prefs.bottomBarLayout.count { it.second }
+								SettingsGroup(title = "Reader") {
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Novel reader settings",
+											subtitle = "Theme, typography, margins, reading aids & TTS",
+											icon = R.drawable.ic_book_page,
+											shape = pos.shape,
+											onClick = { selectedTab = NovelSettingsFragment.TAB_READER },
+										)
+									}
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Reader controls in bottom bar",
+											subtitle = "$enabledControlsCount controls active · Choose and reorder buttons",
+											icon = R.drawable.ic_slider,
+											shape = pos.shape,
+											onClick = {
+												selectedTab = NovelSettingsFragment.TAB_READER
+												showBarEditor = true
+											},
+										)
+									}
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Reset reader defaults",
+											subtitle = "Restore typography, theme, controls & TTS to defaults",
+											icon = R.drawable.ic_restart,
+											shape = pos.shape,
+											onClick = { confirmResetDefaults = true },
+										)
+									}
+								}
 
-						barEditor -> {
-							NovelBarControlsEditor(
-								layout = prefs.bottomBarLayout,
-								onChange = { next -> update { it.copy(bottomBarLayout = next) } },
-								onBack = { showBarEditor = false },
-							)
-						}
+								SettingsGroup(title = "Offline EPUB") {
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Import EPUB to library",
+											subtitle = "Adds cover, metadata & chapters to Library and History",
+											icon = R.drawable.ic_download,
+											shape = pos.shape,
+											onClick = onImportEpub,
+										)
+									}
+								}
 
-						else -> {
-							val enabledCount = prefs.bottomBarLayout.count { it.second }
-							SettingsGroup(title = "Controls") {
-								item { pos ->
-									ActionSettingsItem(
-										title = "Reader controls in bottom bar",
-										subtitle = "$enabledCount controls active · Choose and reorder buttons",
-										icon = R.drawable.ic_slider,
-										iconColors = readerPalette,
-										shape = pos.shape,
-										onClick = { showBarEditor = true },
-									)
+								SettingsGroup(title = "Reading Data") {
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Saved highlights",
+											subtitle = if (highlightsCount == 0) {
+												"No highlights saved"
+											} else {
+												"$highlightsCount highlights across novels · Tap to clear"
+											},
+											icon = R.drawable.ic_edit,
+											shape = pos.shape,
+											enabled = highlightsCount > 0,
+											onClick = { confirmClearHighlights = true },
+										)
+									}
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Novel bookmarks",
+											subtitle = if (bookmarksCount == 0) {
+												"No bookmarks saved"
+											} else {
+												"$bookmarksCount bookmarks across novels · Tap to clear"
+											},
+											icon = R.drawable.ic_bookmark,
+											shape = pos.shape,
+											enabled = bookmarksCount > 0,
+											onClick = { confirmClearBookmarks = true },
+										)
+									}
 								}
 							}
 
-							SettingsGroup(title = "Appearance") {
-								item { pos ->
-									SegmentedSettingsItem(
-										title = "Reading theme",
-										labels = themeLabels,
-										selectedIndex = themeKeys.indexOf(prefs.theme).coerceAtLeast(0),
-										onSelected = { idx -> update { it.copy(theme = themeKeys[idx]) } },
-										icon = R.drawable.ic_appearance,
-										shape = pos.shape,
-									)
+							barEditor -> {
+								NovelBarControlsEditor(
+									layout = prefs.bottomBarLayout,
+									onChange = { next -> update { it.copy(bottomBarLayout = next) } },
+									onBack = { showBarEditor = false },
+								)
+							}
+
+							else -> {
+								val enabledCount = prefs.bottomBarLayout.count { it.second }
+								SettingsGroup(title = "Controls") {
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Reader controls in bottom bar",
+											subtitle = "$enabledCount controls active · Choose and reorder buttons",
+											icon = R.drawable.ic_slider,
+											shape = pos.shape,
+											onClick = { showBarEditor = true },
+										)
+									}
 								}
-								item { pos ->
-									SegmentedSettingsItem(
-										title = "Font family",
-										labels = fontLabels,
-										selectedIndex = fontKeys.indexOf(prefs.fontFamily).coerceAtLeast(0),
-										onSelected = { idx ->
-											val key = fontKeys[idx]
-											if (key == "custom" && prefs.customFontPath == null) {
+
+								SettingsGroup(title = "Appearance") {
+									item { pos ->
+										SegmentedSettingsItem(
+											title = "Reading theme",
+											labels = themeLabels,
+											selectedIndex = themeKeys.indexOf(prefs.theme).coerceAtLeast(0),
+											onSelected = { idx -> update { it.copy(theme = themeKeys[idx]) } },
+											icon = R.drawable.ic_appearance,
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SegmentedSettingsItem(
+											title = "Font family",
+											labels = fontLabels,
+											selectedIndex = fontKeys.indexOf(prefs.fontFamily).coerceAtLeast(0),
+											onSelected = { idx ->
+												val key = fontKeys[idx]
+												if (key == "custom" && prefs.customFontPath == null) {
+													onPickCustomFont { path ->
+														update { it.copy(fontFamily = "custom", customFontPath = path) }
+													}
+												} else {
+													update { it.copy(fontFamily = key) }
+												}
+											},
+											icon = R.drawable.ic_title,
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										val fontSummary = prefs.customFontPath?.let { File(it).name } ?: "Pick a .ttf or .otf file"
+										NavigationSettingsItem(
+											title = "Custom font file",
+											subtitle = fontSummary,
+											icon = R.drawable.ic_storage,
+											shape = pos.shape,
+											onClick = {
 												onPickCustomFont { path ->
 													update { it.copy(fontFamily = "custom", customFontPath = path) }
 												}
-											} else {
-												update { it.copy(fontFamily = key) }
-											}
-										},
-										icon = R.drawable.ic_title,
-										shape = pos.shape,
-									)
+											},
+										)
+									}
 								}
-								item { pos ->
-									val fontSummary = prefs.customFontPath?.let { File(it).name } ?: "Pick a .ttf or .otf file"
-									ActionSettingsItem(
-										title = "Custom font file",
-										subtitle = fontSummary,
-										icon = R.drawable.ic_storage,
-										iconColors = readerPalette,
-										shape = pos.shape,
-										onClick = {
-											onPickCustomFont { path ->
-												update { it.copy(fontFamily = "custom", customFontPath = path) }
-											}
-										},
-									)
-								}
-							}
 
-							SettingsGroup(title = "Layout & Typography") {
-								item { pos ->
-									SegmentedSettingsItem(
-										title = "Navigation mode",
-										labels = listOf("Scroll", "Paged"),
-										selectedIndex = if (prefs.pagedMode) 1 else 0,
-										onSelected = { idx -> update { it.copy(pagedMode = idx == 1) } },
-										icon = R.drawable.ic_book_page,
-										shape = pos.shape,
-									)
+								SettingsGroup(title = "Layout & Typography") {
+									item { pos ->
+										SegmentedSettingsItem(
+											title = "Navigation mode",
+											labels = listOf("Scroll", "Paged"),
+											selectedIndex = if (prefs.pagedMode) 1 else 0,
+											onSelected = { idx -> update { it.copy(pagedMode = idx == 1) } },
+											icon = R.drawable.ic_book_page,
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SegmentedSettingsItem(
+											title = "Reading direction",
+											labels = listOf("Left to right", "Right to left"),
+											selectedIndex = if (prefs.isRtl) 1 else 0,
+											onSelected = { idx -> update { it.copy(isRtl = idx == 1) } },
+											icon = R.drawable.ic_screen_rotation,
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SegmentedSettingsItem(
+											title = "Text alignment",
+											labels = listOf("Justified", "Side"),
+											selectedIndex = if (prefs.textAlign == "justify") 0 else 1,
+											onSelected = { idx ->
+												update {
+													it.copy(textAlign = if (idx == 0) "justify" else if (it.isRtl) "right" else "left")
+												}
+											},
+											icon = R.drawable.ic_list_detailed,
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Font size",
+											value = prefs.fontSizeSp.roundToInt(),
+											valueFrom = 12,
+											valueTo = 34,
+											stepSize = 1,
+											unitSuffix = " sp",
+											onValueChange = { v -> update { it.copy(fontSizeSp = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Line height",
+											value = (prefs.lineHeightMultiplier * 100f).roundToInt(),
+											valueFrom = 110,
+											valueTo = 240,
+											stepSize = 10,
+											unitSuffix = "%",
+											valueLabel = { v -> String.format(Locale.US, "%.1f×", v / 100f) },
+											onValueChange = { v -> update { it.copy(lineHeightMultiplier = v / 100f) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Paragraph spacing",
+											value = prefs.paragraphSpacingDp.roundToInt(),
+											valueFrom = 0,
+											valueTo = 36,
+											stepSize = 2,
+											unitSuffix = " dp",
+											onValueChange = { v -> update { it.copy(paragraphSpacingDp = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Paragraph indent",
+											value = prefs.paragraphIndentDp.roundToInt(),
+											valueFrom = 0,
+											valueTo = 32,
+											stepSize = 4,
+											unitSuffix = " dp",
+											onValueChange = { v -> update { it.copy(paragraphIndentDp = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Horizontal margin",
+											value = prefs.horizontalPaddingDp.roundToInt(),
+											valueFrom = 8,
+											valueTo = 56,
+											stepSize = 4,
+											unitSuffix = " dp",
+											onValueChange = { v -> update { it.copy(horizontalPaddingDp = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Vertical margin",
+											value = prefs.verticalPaddingDp.roundToInt(),
+											valueFrom = 12,
+											valueTo = 96,
+											stepSize = 4,
+											unitSuffix = " dp",
+											onValueChange = { v -> update { it.copy(verticalPaddingDp = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
 								}
-								item { pos ->
-									SegmentedSettingsItem(
-										title = "Reading direction",
-										labels = listOf("Left to right", "Right to left"),
-										selectedIndex = if (prefs.isRtl) 1 else 0,
-										onSelected = { idx -> update { it.copy(isRtl = idx == 1) } },
-										icon = R.drawable.ic_screen_rotation,
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SegmentedSettingsItem(
-										title = "Text alignment",
-										labels = listOf("Justified", "Side"),
-										selectedIndex = if (prefs.textAlign == "justify") 0 else 1,
-										onSelected = { idx ->
-											update {
-												it.copy(textAlign = if (idx == 0) "justify" else if (it.isRtl) "right" else "left")
-											}
-										},
-										icon = R.drawable.ic_list_detailed,
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Font size",
-										value = prefs.fontSizeSp.roundToInt(),
-										valueFrom = 12,
-										valueTo = 34,
-										stepSize = 1,
-										unitSuffix = " sp",
-										onValueChange = { v -> update { it.copy(fontSizeSp = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Line height",
-										value = (prefs.lineHeightMultiplier * 100f).roundToInt(),
-										valueFrom = 110,
-										valueTo = 240,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { v -> String.format(Locale.US, "%.1f×", v / 100f) },
-										onValueChange = { v -> update { it.copy(lineHeightMultiplier = v / 100f) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Paragraph spacing",
-										value = prefs.paragraphSpacingDp.roundToInt(),
-										valueFrom = 0,
-										valueTo = 36,
-										stepSize = 2,
-										unitSuffix = " dp",
-										onValueChange = { v -> update { it.copy(paragraphSpacingDp = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Paragraph indent",
-										value = prefs.paragraphIndentDp.roundToInt(),
-										valueFrom = 0,
-										valueTo = 32,
-										stepSize = 4,
-										unitSuffix = " dp",
-										onValueChange = { v -> update { it.copy(paragraphIndentDp = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Horizontal margin",
-										value = prefs.horizontalPaddingDp.roundToInt(),
-										valueFrom = 8,
-										valueTo = 56,
-										stepSize = 4,
-										unitSuffix = " dp",
-										onValueChange = { v -> update { it.copy(horizontalPaddingDp = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Vertical margin",
-										value = prefs.verticalPaddingDp.roundToInt(),
-										valueFrom = 12,
-										valueTo = 96,
-										stepSize = 4,
-										unitSuffix = " dp",
-										onValueChange = { v -> update { it.copy(verticalPaddingDp = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-							}
 
-							SettingsGroup(title = "Reading Aids") {
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Bionic reading",
-										subtitle = "Bold word beginnings to guide eye focus",
-										icon = R.drawable.ic_bolt,
-										checked = prefs.bionicReading,
-										onCheckedChange = { checked -> update { it.copy(bionicReading = checked) } },
-										shape = pos.shape,
-									)
+								SettingsGroup(title = "Reading Aids") {
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Bionic reading",
+											subtitle = "Bold word beginnings to guide eye focus",
+											icon = R.drawable.ic_bolt,
+											checked = prefs.bionicReading,
+											onCheckedChange = { checked -> update { it.copy(bionicReading = checked) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Paged tap gestures",
+											subtitle = "Tap left or right edges to turn pages in Paged mode",
+											icon = R.drawable.ic_tap,
+											checked = prefs.pagedTapGestures,
+											onCheckedChange = { checked -> update { it.copy(pagedTapGestures = checked) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Chapter dividers",
+											subtitle = "Show subtle dividers under titles and scene breaks",
+											icon = R.drawable.ic_auto_fix,
+											checked = prefs.chapterDivider,
+											onCheckedChange = { checked -> update { it.copy(chapterDivider = checked) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Volume keys page turn",
+											subtitle = "Use volume buttons to scroll up or down",
+											icon = R.drawable.ic_tap_reorder,
+											checked = prefs.volumeKeyNav,
+											onCheckedChange = { checked -> update { it.copy(volumeKeyNav = checked) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Keep screen on",
+											subtitle = "Prevent screen sleep while reading novels",
+											icon = R.drawable.ic_eye,
+											checked = prefs.keepScreenOn,
+											onCheckedChange = { checked -> update { it.copy(keepScreenOn = checked) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										SwitchSettingsItem(
+											title = "Top reading info bar",
+											subtitle = "Show chapter title, progress and time remaining at top",
+											icon = R.drawable.ic_info_outline,
+											checked = prefs.showInfoBar,
+											onCheckedChange = { checked -> update { it.copy(showInfoBar = checked) } },
+											shape = pos.shape,
+										)
+									}
 								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Paged tap gestures",
-										subtitle = "Tap left or right edges to turn pages in Paged mode",
-										icon = R.drawable.ic_tap,
-										checked = prefs.pagedTapGestures,
-										onCheckedChange = { checked -> update { it.copy(pagedTapGestures = checked) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Chapter dividers",
-										subtitle = "Show subtle dividers under titles and scene breaks",
-										icon = R.drawable.ic_auto_fix,
-										checked = prefs.chapterDivider,
-										onCheckedChange = { checked -> update { it.copy(chapterDivider = checked) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Volume keys page turn",
-										subtitle = "Use volume buttons to scroll up or down",
-										icon = R.drawable.ic_tap_reorder,
-										checked = prefs.volumeKeyNav,
-										onCheckedChange = { checked -> update { it.copy(volumeKeyNav = checked) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Keep screen on",
-										subtitle = "Prevent screen sleep while reading novels",
-										icon = R.drawable.ic_eye,
-										checked = prefs.keepScreenOn,
-										onCheckedChange = { checked -> update { it.copy(keepScreenOn = checked) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									SwitchSettingsItem(
-										title = "Reading info bar",
-										subtitle = "Show chapter progress and time remaining at bottom",
-										icon = R.drawable.ic_info_outline,
-										checked = prefs.showInfoBar,
-										onCheckedChange = { checked -> update { it.copy(showInfoBar = checked) } },
-										shape = pos.shape,
-									)
-								}
-							}
 
-							SettingsGroup(title = "Auto-Scroll & Audio (TTS)") {
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "Auto-scroll speed",
-										value = prefs.autoScrollSpeed.roundToInt(),
-										valueFrom = 1,
-										valueTo = 10,
-										stepSize = 1,
-										unitSuffix = "/10",
-										onValueChange = { v -> update { it.copy(autoScrollSpeed = v.toFloat()) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "TTS speech rate",
-										value = (prefs.ttsSpeed * 100f).roundToInt(),
-										valueFrom = 50,
-										valueTo = 300,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { v -> String.format(Locale.US, "%.2g×", v / 100f) },
-										onValueChange = { v -> update { it.copy(ttsSpeed = v / 100f) } },
-										shape = pos.shape,
-									)
-								}
-								item { pos ->
-									InlineSliderSettingsRow(
-										title = "TTS pitch",
-										value = (prefs.ttsPitch * 100f).roundToInt(),
-										valueFrom = 50,
-										valueTo = 200,
-										stepSize = 10,
-										unitSuffix = "%",
-										valueLabel = { v -> String.format(Locale.US, "%.1f×", v / 100f) },
-										onValueChange = { v -> update { it.copy(ttsPitch = v / 100f) } },
-										shape = pos.shape,
-									)
+								SettingsGroup(title = "Auto-Scroll & Audio (TTS)") {
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "Auto-scroll speed",
+											value = prefs.autoScrollSpeed.roundToInt(),
+											valueFrom = 1,
+											valueTo = 10,
+											stepSize = 1,
+											unitSuffix = "/10",
+											onValueChange = { v -> update { it.copy(autoScrollSpeed = v.toFloat()) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "TTS speech rate",
+											value = (prefs.ttsSpeed * 100f).roundToInt(),
+											valueFrom = 50,
+											valueTo = 300,
+											stepSize = 10,
+											unitSuffix = "%",
+											valueLabel = { v -> String.format(Locale.US, "%.2g×", v / 100f) },
+											onValueChange = { v -> update { it.copy(ttsSpeed = v / 100f) } },
+											shape = pos.shape,
+										)
+									}
+									item { pos ->
+										InlineSliderSettingsRow(
+											title = "TTS pitch",
+											value = (prefs.ttsPitch * 100f).roundToInt(),
+											valueFrom = 50,
+											valueTo = 200,
+											stepSize = 10,
+											unitSuffix = "%",
+											valueLabel = { v -> String.format(Locale.US, "%.1f×", v / 100f) },
+											onValueChange = { v -> update { it.copy(ttsPitch = v / 100f) } },
+											shape = pos.shape,
+										)
+									}
 								}
 							}
 						}
 					}
 				}
 			}
-		}
 
-		item { Spacer(Modifier.height(24.dp)) }
+			item { Spacer(Modifier.height(24.dp)) }
+		}
 	}
 }
 
@@ -702,7 +779,7 @@ private fun NovelBarControlsEditor(
 			}
 		}
 
-		// Live floating toolbar preview (mirrors ReaderBarSettingsFragment BottomBarPreview)
+		// Live floating toolbar preview (exact Manga Reader FloatingToolbarLayout proportions)
 		Surface(
 			shape = CircleShape,
 			color = cs.surfaceContainer,
@@ -712,10 +789,9 @@ private fun NovelBarControlsEditor(
 			Row(
 				modifier = Modifier
 					.fillMaxWidth()
-					.heightIn(min = 64.dp)
-					.padding(horizontal = 12.dp, vertical = 8.dp),
+					.heightIn(min = 60.dp)
+					.padding(horizontal = 8.dp, vertical = 4.dp),
 				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(4.dp),
 			) {
 				if (activeControls.isEmpty()) {
 					Text(
@@ -745,7 +821,7 @@ private fun NovelBarControlsEditor(
 							}
 						} else {
 							Box(
-								modifier = Modifier.size(40.dp),
+								modifier = Modifier.size(44.dp),
 								contentAlignment = Alignment.Center,
 							) {
 								Icon(
@@ -761,7 +837,7 @@ private fun NovelBarControlsEditor(
 			}
 		}
 
-		// Reorderable + toggleable M3E grouped list
+		// Reorderable + toggleable M3E grouped list (monochrome glyphs only)
 		Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
 			layout.forEachIndexed { index, (control, enabled) ->
 				val outer = 24.dp

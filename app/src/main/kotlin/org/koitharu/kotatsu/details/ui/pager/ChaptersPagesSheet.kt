@@ -80,8 +80,10 @@ class ChaptersPagesSheet : BaseAdaptiveSheet<SheetChaptersPagesBinding>(),
 
 		val args = arguments ?: Bundle.EMPTY
 		var defaultTab = args.getInt(AppRouter.KEY_TAB, settings.defaultDetailsTab)
-		val adapter = ChaptersPagesAdapter(this, settings.isPagesTabEnabled)
-		if (!adapter.isPagesTabEnabled) {
+		val isNovel = viewModel.mangaDetails.value?.toManga()?.source?.name
+			?.startsWith(org.koitharu.kotatsu.novel.NovelMangaSource.PREFIX) == true
+		val adapter = ChaptersPagesAdapter(this, settings.isPagesTabEnabled, isNovel = isNovel)
+		if (!adapter.isPagesTabEnabled && !isNovel) {
 			defaultTab = (defaultTab - 1).coerceAtLeast(TAB_CHAPTERS)
 		}
 		if (dialog == null) {
