@@ -11,8 +11,13 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +33,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,19 +43,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -159,6 +166,7 @@ private data class NovelPrefs(
 	val ttsSpeed: Float = 1.0f,
 	val ttsPitch: Float = 1.0f,
 	val ttsVoiceName: String? = null,
+	val bottomBarLayout: List<Pair<NovelBarControl, Boolean>> = NovelBarControl.DEFAULT_LAYOUT,
 )
 
 private data class NovelBookmark(
@@ -254,6 +262,7 @@ private fun loadNovelPrefs(dir: File): NovelPrefs {
 			ttsSpeed = obj.optDouble("ttsSpeed", 1.0).toFloat().coerceIn(0.5f, 3.0f),
 			ttsPitch = obj.optDouble("ttsPitch", 1.0).toFloat().coerceIn(0.5f, 2.0f),
 			ttsVoiceName = obj.optString("ttsVoiceName", "").ifBlank { null },
+			bottomBarLayout = NovelBarControl.parseLayout(obj.optString("bottomBarControls", "")),
 		)
 	}.getOrElse { NovelPrefs() }
 }
@@ -287,6 +296,7 @@ private fun saveNovelPrefs(dir: File, prefs: NovelPrefs) {
 			put("ttsSpeed", prefs.ttsSpeed.toDouble())
 			put("ttsPitch", prefs.ttsPitch.toDouble())
 			put("ttsVoiceName", prefs.ttsVoiceName ?: "")
+			put("bottomBarControls", NovelBarControl.serializeLayout(prefs.bottomBarLayout))
 		}
 		File(dir, PREFS_FILE).writeText(obj.toString())
 	}
@@ -568,7 +578,6 @@ internal fun KurohaNovelReaderScreen(
 	var showConfigSheet by remember { mutableStateOf(false) }
 	var showChaptersSheet by remember { mutableStateOf(false) }
 	var chaptersInitialTab by remember { mutableIntStateOf(0) }
-	var showTopMenu by remember { mutableStateOf(false) }
 	var showSearchBar by remember { mutableStateOf(false) }
 	var searchQuery by remember { mutableStateOf("") }
 	var autoScrollActive by remember { mutableStateOf(false) }
@@ -1068,11 +1077,11 @@ internal fun KurohaNovelReaderScreen(
 				}
 			}
 
-			// Edge-to-edge Kuroha M3E Top App Bar (matches activity_reader.xml AppBarLayout + MaterialToolbar)
+			// Edge-to-edge Kuroha M3E Top App Bar (matches activity_reader.xml + ReaderMenuProvider.kt)
 			AnimatedVisibility(
 				visible = chromeVisible,
-				enter = slideInVertically { -it } + fadeIn(),
-				exit = slideOutVertically { -it } + fadeOut(),
+				enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180)),
+				exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(160)),
 				modifier = Modifier.align(Alignment.TopCenter),
 			) {
 				Surface(
@@ -1137,106 +1146,24 @@ internal fun KurohaNovelReaderScreen(
 									tint = if (showSearchBar) cs.primary else cs.onSurface,
 								)
 							}
-							Box {
-								IconButton(
-									onClick = { showTopMenu = true },
-									modifier = Modifier.size(48.dp),
-								) {
-									Icon(
-										painter = painterResource(R.drawable.ic_more_vert),
-										contentDescription = "Menu",
-										tint = cs.onSurface,
-									)
-								}
-								DropdownMenu(
-									expanded = showTopMenu,
-									onDismissRequest = { showTopMenu = false },
-									containerColor = cs.surfaceContainerHigh,
-									shape = RoundedCornerShape(16.dp),
-								) {
-									DropdownMenuItem(
-										text = { Text("Reader options") },
-										leadingIcon = {
-											Icon(
-												painter = painterResource(R.drawable.ic_appearance),
-												contentDescription = null,
-											)
-										},
-										onClick = {
-											showTopMenu = false
-											showConfigSheet = true
-										},
-									)
-									DropdownMenuItem(
-										text = { Text("Novel reader settings") },
-										leadingIcon = {
-											Icon(
-												painter = painterResource(R.drawable.ic_settings),
-												contentDescription = null,
-											)
-										},
-										onClick = {
-											showTopMenu = false
-											openFullReaderSettings()
-										},
-									)
-									DropdownMenuItem(
-										text = { Text(if (isCurrentBookmarked) "Remove bookmark" else "Bookmark chapter") },
-										leadingIcon = {
-											Icon(
-												painter = painterResource(
-													if (isCurrentBookmarked) R.drawable.ic_bookmark_checked else R.drawable.ic_bookmark,
-												),
-												contentDescription = null,
-											)
-										},
-										onClick = {
-											showTopMenu = false
-											val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
-											val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
-												?.ifBlank { state.chapterTitle }
-												?: state.chapterTitle
-											if (isCurrentBookmarked) {
-												persistNovelBookmarkChange(addonDataDir) { list ->
-													list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
-												}
-											} else {
-												persistNovelBookmarkChange(addonDataDir) { list ->
-													list.add(
-														NovelBookmark(
-															id = "${state.chapterIndex}_${System.currentTimeMillis()}",
-															bookTitle = state.bookTitle,
-															chapterIndex = state.chapterIndex,
-															chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
-															blockIndex = blockIdx,
-															excerpt = excerpt,
-															createdAt = System.currentTimeMillis(),
-														),
-													)
-												}
-											}
-											bookmarks = loadNovelBookmarks(addonDataDir, state.bookTitle)
-										},
-									)
-									DropdownMenuItem(
-										text = { Text("Highlights") },
-										leadingIcon = {
-											Icon(
-												painter = painterResource(R.drawable.ic_edit),
-												contentDescription = null,
-											)
-										},
-										onClick = {
-											showTopMenu = false
-											chaptersInitialTab = 1
-											showChaptersSheet = true
-										},
-									)
-								}
+							// Matches Manga Reader opt_reader.xml: tapping 3-dot directly opens the M3E ReaderConfigSheet
+							IconButton(
+								onClick = { showConfigSheet = true },
+								modifier = Modifier.size(48.dp),
+							) {
+								Icon(
+									painter = painterResource(R.drawable.ic_more_vert),
+									contentDescription = "Reader options",
+									tint = cs.onSurface,
+								)
 							}
 						}
 
-						if (showSearchBar) {
+						AnimatedVisibility(
+							visible = showSearchBar,
+							enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(160)),
+							exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+						) {
 							Row(
 								modifier = Modifier
 									.fillMaxWidth()
@@ -1371,133 +1298,224 @@ internal fun KurohaNovelReaderScreen(
 				}
 			}
 
-			// Centered Kuroha M3E Floating Bottom Toolbar (aligned to Manga Reader FloatingToolbarLayout: 68dp height, generous vertical padding)
+			val tappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+
+			// Centered Kuroha M3E Floating Bottom Toolbar (exact Manga Reader FloatingToolbarLayout position & customizable controls)
 			AnimatedVisibility(
 				visible = chromeVisible,
-				enter = slideInVertically { it } + fadeIn(),
-				exit = slideOutVertically { it } + fadeOut(),
+				enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+				exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
 				modifier = Modifier
 					.align(Alignment.BottomCenter)
-					.navigationBarsPadding()
-					.padding(horizontal = 16.dp, vertical = 16.dp),
+					.padding(start = 16.dp, end = 16.dp, bottom = tappableBottom + 16.dp),
 			) {
-				Surface(
-					shape = CircleShape,
-					color = cs.surfaceContainer,
-					tonalElevation = 0.dp,
-					shadowElevation = 6.dp,
-					modifier = Modifier.widthIn(max = 580.dp),
-				) {
-					Row(
-						modifier = Modifier
-							.fillMaxWidth()
-							.heightIn(min = 68.dp)
-							.padding(horizontal = 12.dp, vertical = 10.dp),
-						verticalAlignment = Alignment.CenterVertically,
+				val activeControls = remember(prefs.bottomBarLayout) {
+					prefs.bottomBarLayout.filter { it.second }.map { it.first }
+				}
+				if (activeControls.isNotEmpty()) {
+					Surface(
+						shape = CircleShape,
+						color = cs.surfaceContainer,
+						tonalElevation = 0.dp,
+						shadowElevation = 6.dp,
+						modifier = Modifier.widthIn(max = 580.dp),
 					) {
-						val hasPrev = state.chapterIndex > 0
-						val hasNext = state.chapterIndex < state.chapters.lastIndex
-
-						IconButton(
-							onClick = { if (hasPrev) callbacks.onSelectChapter(state.chapterIndex - 1) },
-							enabled = hasPrev,
+						Row(
 							modifier = Modifier
-								.padding(end = 4.dp)
-								.size(48.dp),
+								.fillMaxWidth()
+								.heightIn(min = 64.dp)
+								.padding(horizontal = 10.dp, vertical = 8.dp),
+							verticalAlignment = Alignment.CenterVertically,
 						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_prev),
-								contentDescription = "Previous chapter",
-								tint = if (hasPrev) cs.onSurface else cs.onSurface.copy(alpha = 0.38f),
-							)
-						}
+							val hasPrev = state.chapterIndex > 0
+							val hasNext = state.chapterIndex < state.chapters.lastIndex
 
-						var sliderValue by remember(progressFraction) { mutableFloatStateOf(progressFraction) }
-						Slider(
-							value = sliderValue,
-							onValueChange = { sliderValue = it },
-							onValueChangeFinished = {
-								if (blocks.isNotEmpty()) {
-									val targetChar = (sliderValue * totalChars).toInt()
-									val idx = blockStartOffsets.indexOfLast { it <= targetChar }.coerceAtLeast(0)
-									scope.launch { listState.scrollToItem(idx) }
+							activeControls.forEach { ctrl ->
+								when (ctrl) {
+									NovelBarControl.PREV_CHAPTER -> {
+										IconButton(
+											onClick = { if (hasPrev) callbacks.onSelectChapter(state.chapterIndex - 1) },
+											enabled = hasPrev,
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_prev),
+												contentDescription = "Previous chapter",
+												tint = if (hasPrev) cs.onSurface else cs.onSurface.copy(alpha = 0.38f),
+											)
+										}
+									}
+
+									NovelBarControl.SLIDER -> {
+										var sliderValue by remember(progressFraction) { mutableFloatStateOf(progressFraction) }
+										Slider(
+											value = sliderValue,
+											onValueChange = { sliderValue = it },
+											onValueChangeFinished = {
+												if (blocks.isNotEmpty()) {
+													val targetChar = (sliderValue * totalChars).toInt()
+													val idx = blockStartOffsets.indexOfLast { it <= targetChar }.coerceAtLeast(0)
+													scope.launch { listState.scrollToItem(idx) }
+												}
+											},
+											colors = SliderDefaults.colors(
+												thumbColor = cs.primary,
+												activeTrackColor = cs.primary,
+												inactiveTrackColor = cs.surfaceContainerHighest,
+											),
+											modifier = Modifier
+												.weight(1f)
+												.padding(horizontal = 4.dp),
+										)
+									}
+
+									NovelBarControl.NEXT_CHAPTER -> {
+										IconButton(
+											onClick = { if (hasNext) callbacks.onSelectChapter(state.chapterIndex + 1) },
+											enabled = hasNext,
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_action_skip),
+												contentDescription = "Next chapter",
+												tint = if (hasNext) cs.onSurface else cs.onSurface.copy(alpha = 0.38f),
+											)
+										}
+									}
+
+									NovelBarControl.CHAPTERS -> {
+										IconButton(
+											onClick = {
+												chaptersInitialTab = 0
+												showChaptersSheet = true
+											},
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_list),
+												contentDescription = "Chapters",
+												tint = cs.onSurface,
+											)
+										}
+									}
+
+									NovelBarControl.TIMER -> {
+										IconButton(
+											onClick = { autoScrollActive = !autoScrollActive },
+											colors = if (autoScrollActive) {
+												IconButtonDefaults.filledTonalIconButtonColors(
+													containerColor = cs.primary,
+													contentColor = cs.onPrimary,
+												)
+											} else {
+												IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
+											},
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(if (autoScrollActive) R.drawable.ic_timer_run else R.drawable.ic_timer),
+												contentDescription = "Auto-scroll",
+											)
+										}
+									}
+
+									NovelBarControl.TTS -> {
+										IconButton(
+											onClick = {
+												if (ttsActive) {
+													stopTts()
+												} else {
+													val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
+													speakFrom(startIdx)
+												}
+											},
+											colors = if (ttsActive) {
+												IconButtonDefaults.filledTonalIconButtonColors(
+													containerColor = cs.primary,
+													contentColor = cs.onPrimary,
+												)
+											} else {
+												IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
+											},
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_read_aloud),
+												contentDescription = "Read aloud",
+											)
+										}
+									}
+
+									NovelBarControl.BOOKMARK -> {
+										IconButton(
+											onClick = {
+												val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
+												val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
+													?.ifBlank { state.chapterTitle }
+													?: state.chapterTitle
+												if (isCurrentBookmarked) {
+													persistNovelBookmarkChange(addonDataDir) { list ->
+														list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
+													}
+												} else {
+													persistNovelBookmarkChange(addonDataDir) { list ->
+														list.add(
+															NovelBookmark(
+																id = "${state.chapterIndex}_${System.currentTimeMillis()}",
+																bookTitle = state.bookTitle,
+																chapterIndex = state.chapterIndex,
+																chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
+																blockIndex = blockIdx,
+																excerpt = excerpt,
+																createdAt = System.currentTimeMillis(),
+															),
+														)
+													}
+												}
+												bookmarks = loadNovelBookmarks(addonDataDir, state.bookTitle)
+											},
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(
+													if (isCurrentBookmarked) R.drawable.ic_bookmark_checked else R.drawable.ic_bookmark,
+												),
+												contentDescription = "Bookmark",
+												tint = if (isCurrentBookmarked) cs.primary else cs.onSurface,
+											)
+										}
+									}
+
+									NovelBarControl.HIGHLIGHTS -> {
+										IconButton(
+											onClick = {
+												chaptersInitialTab = 1
+												showChaptersSheet = true
+											},
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_edit),
+												contentDescription = "Highlights",
+												tint = cs.onSurface,
+											)
+										}
+									}
+
+									NovelBarControl.OPTIONS -> {
+										IconButton(
+											onClick = { showConfigSheet = true },
+											modifier = Modifier.size(48.dp),
+										) {
+											Icon(
+												painter = painterResource(R.drawable.ic_more_vert),
+												contentDescription = "Reader options",
+												tint = cs.onSurface,
+											)
+										}
+									}
 								}
-							},
-							colors = SliderDefaults.colors(
-								thumbColor = cs.primary,
-								activeTrackColor = cs.primary,
-								inactiveTrackColor = cs.surfaceContainerHighest,
-							),
-							modifier = Modifier.weight(1f),
-						)
-
-						IconButton(
-							onClick = { if (hasNext) callbacks.onSelectChapter(state.chapterIndex + 1) },
-							enabled = hasNext,
-							modifier = Modifier.size(48.dp),
-						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_action_skip),
-								contentDescription = "Next chapter",
-								tint = if (hasNext) cs.onSurface else cs.onSurface.copy(alpha = 0.38f),
-							)
-						}
-
-						IconButton(
-							onClick = {
-								chaptersInitialTab = 0
-								showChaptersSheet = true
-							},
-							modifier = Modifier.size(48.dp),
-						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_list),
-								contentDescription = "Chapters",
-								tint = cs.onSurface,
-							)
-						}
-
-						IconButton(
-							onClick = { autoScrollActive = !autoScrollActive },
-							colors = if (autoScrollActive) {
-								IconButtonDefaults.filledTonalIconButtonColors(
-									containerColor = cs.primary,
-									contentColor = cs.onPrimary,
-								)
-							} else {
-								IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
-							},
-							modifier = Modifier.size(48.dp),
-						) {
-							Icon(
-								painter = painterResource(if (autoScrollActive) R.drawable.ic_timer_run else R.drawable.ic_timer),
-								contentDescription = "Auto-scroll",
-							)
-						}
-
-						IconButton(
-							onClick = {
-								if (ttsActive) {
-									stopTts()
-								} else {
-									val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
-									speakFrom(startIdx)
-								}
-							},
-							colors = if (ttsActive) {
-								IconButtonDefaults.filledTonalIconButtonColors(
-									containerColor = cs.primary,
-									contentColor = cs.onPrimary,
-								)
-							} else {
-								IconButtonDefaults.iconButtonColors(contentColor = cs.onSurface)
-							},
-							modifier = Modifier.size(48.dp),
-						) {
-							Icon(
-								painter = painterResource(R.drawable.ic_voice_input),
-								contentDescription = "Read aloud",
-							)
+							}
 						}
 					}
 				}
@@ -1836,7 +1854,7 @@ private fun NovelConfigBottomSheet(
 								onClick = onToggleAutoScroll,
 							),
 							SheetAction(
-								icon = R.drawable.ic_voice_input,
+								icon = R.drawable.ic_read_aloud,
 								label = "Read aloud",
 								checked = ttsActive,
 								onClick = onToggleTts,
@@ -2123,7 +2141,7 @@ private fun NovelConfigBottomSheet(
 								NavigationSettingsItem(
 									title = "Voice",
 									subtitle = prefs.ttsVoiceName ?: "System default (${availableVoices.size} offline voices)",
-									icon = R.drawable.ic_voice_input,
+									icon = R.drawable.ic_read_aloud,
 									shape = pos.shape,
 									onClick = {
 										val curIdx = availableVoices.indexOf(prefs.ttsVoiceName)
@@ -2400,9 +2418,9 @@ private fun NovelChaptersBookmarksSheet(
 ) {
 	val cs = MaterialTheme.colorScheme
 	val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-	var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+	val pagerState = rememberPagerState(initialPage = initialTab.coerceIn(0, 2), pageCount = { 3 })
 	var showSearch by remember { mutableStateOf(false) }
-	var showOverflowMenu by remember { mutableStateOf(false) }
+	var showQuickActions by remember { mutableStateOf(false) }
 	var query by remember { mutableStateOf("") }
 	var reversed by remember { mutableStateOf(false) }
 	val bookmarkedChapters = remember(bookmarks) { bookmarks.map { it.chapterIndex }.toSet() }
@@ -2418,14 +2436,14 @@ private fun NovelChaptersBookmarksSheet(
 
 	val chaptersListState = rememberLazyListState()
 	val scope = rememberCoroutineScope()
-	LaunchedEffect(selectedTab, currentChapterIndex, reversed, query) {
-		if (selectedTab == 0 && query.isBlank() && filteredChapters.isNotEmpty()) {
+	LaunchedEffect(currentChapterIndex, reversed, query) {
+		if (query.isBlank() && filteredChapters.isNotEmpty()) {
 			val pos = filteredChapters.indexOfFirst { it.first == currentChapterIndex }
 			if (pos >= 0) chaptersListState.scrollToItem((pos - 2).coerceAtLeast(0))
 		}
 	}
 
-	// Exact match to Kuroha Manga Reader ChaptersPagesSheet (icon tabs + connected [Search][⋮] + grouped M3E cards)
+	// Exact match to Kuroha Manga Reader ChaptersPagesSheet (icon tabs + HorizontalPager slide transition + connected [Search][⋮] + grouped M3E cards)
 	ModalBottomSheet(
 		onDismissRequest = onDismiss,
 		sheetState = sheetState,
@@ -2444,7 +2462,7 @@ private fun NovelChaptersBookmarksSheet(
 			Row(
 				modifier = Modifier
 					.fillMaxWidth()
-					.padding(horizontal = 14.dp, vertical = 6.dp),
+					.padding(horizontal = 16.dp, vertical = 6.dp),
 				verticalAlignment = Alignment.CenterVertically,
 			) {
 				Row(
@@ -2456,18 +2474,28 @@ private fun NovelChaptersBookmarksSheet(
 						Triple(1, R.drawable.ic_edit, "Highlights"),
 						Triple(2, R.drawable.ic_bookmark, "Bookmarks"),
 					).forEach { (tabIdx, iconRes, desc) ->
-						val active = selectedTab == tabIdx
+						val active = pagerState.currentPage == tabIdx
+						val pillBg by animateColorAsState(
+							targetValue = if (active) cs.surfaceContainer else Color.Transparent,
+							animationSpec = tween(200),
+							label = "chapter_tab_pill",
+						)
+						val iconTint by animateColorAsState(
+							targetValue = if (active) cs.onSurface else cs.onSurfaceVariant,
+							animationSpec = tween(200),
+							label = "chapter_tab_icon",
+						)
 						Surface(
-							onClick = { selectedTab = tabIdx },
+							onClick = { scope.launch { pagerState.animateScrollToPage(tabIdx) } },
 							shape = RoundedCornerShape(14.dp),
-							color = if (active) cs.surfaceContainerHigh else Color.Transparent,
-							modifier = Modifier.size(width = 56.dp, height = 42.dp),
+							color = pillBg,
+							modifier = Modifier.size(width = 60.dp, height = 42.dp),
 						) {
 							Box(contentAlignment = Alignment.Center) {
 								Icon(
 									painter = painterResource(iconRes),
 									contentDescription = desc,
-									tint = if (active) cs.onSurface else cs.onSurfaceVariant,
+									tint = iconTint,
 									modifier = Modifier.size(22.dp),
 								)
 							}
@@ -2506,74 +2534,114 @@ private fun NovelChaptersBookmarksSheet(
 						}
 					}
 
-					Box {
-						Surface(
-							onClick = { showOverflowMenu = true },
-							shape = RoundedCornerShape(
-								topStart = 6.dp,
-								bottomStart = 6.dp,
-								topEnd = 22.dp,
-								bottomEnd = 22.dp,
-							),
-							color = cs.surfaceContainerHigh,
-							modifier = Modifier.size(44.dp),
-						) {
-							Box(contentAlignment = Alignment.Center) {
-								Icon(
-									painter = painterResource(R.drawable.ic_more_vert),
-									contentDescription = "More options",
-									tint = cs.onSurface,
-									modifier = Modifier.size(20.dp),
-								)
-							}
-						}
-						DropdownMenu(
-							expanded = showOverflowMenu,
-							onDismissRequest = { showOverflowMenu = false },
-							containerColor = cs.surfaceContainerHigh,
-							shape = RoundedCornerShape(16.dp),
-						) {
-							DropdownMenuItem(
-								text = { Text(if (reversed) "Oldest first" else "Newest first") },
-								leadingIcon = {
-									Icon(
-										painter = painterResource(if (reversed) R.drawable.ic_sort_asc else R.drawable.ic_sort_desc),
-										contentDescription = null,
-									)
-								},
-								onClick = {
-									showOverflowMenu = false
-									reversed = !reversed
-								},
+					Surface(
+						onClick = { showQuickActions = !showQuickActions },
+						shape = RoundedCornerShape(
+							topStart = 6.dp,
+							bottomStart = 6.dp,
+							topEnd = 22.dp,
+							bottomEnd = 22.dp,
+						),
+						color = if (showQuickActions) cs.secondaryContainer else cs.surfaceContainerHigh,
+						modifier = Modifier.size(44.dp),
+					) {
+						Box(contentAlignment = Alignment.Center) {
+							Icon(
+								painter = painterResource(R.drawable.ic_more_vert),
+								contentDescription = "Chapter actions",
+								tint = if (showQuickActions) cs.onSecondaryContainer else cs.onSurface,
+								modifier = Modifier.size(20.dp),
 							)
-							if (selectedTab == 0) {
-								DropdownMenuItem(
-									text = { Text("Jump to current chapter") },
-									leadingIcon = {
-										Icon(
-											painter = painterResource(R.drawable.ic_eye),
-											contentDescription = null,
-										)
-									},
-									onClick = {
-										showOverflowMenu = false
-										val pos = filteredChapters.indexOfFirst { it.first == currentChapterIndex }
-										if (pos >= 0) {
-											scope.launch { chaptersListState.animateScrollToItem((pos - 2).coerceAtLeast(0)) }
-										}
-									},
-								)
-							}
 						}
 					}
 				}
 			}
 
-			if (selectedTab == 0 && showSearch) {
+			AnimatedVisibility(
+				visible = showQuickActions,
+				enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(160)),
+				exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+			) {
+				Row(
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(horizontal = 16.dp, vertical = 4.dp),
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+				) {
+					Surface(
+						onClick = { reversed = !reversed },
+						shape = CircleShape,
+						color = if (reversed) cs.secondaryContainer else cs.surfaceContainerHigh,
+						modifier = Modifier.weight(1f),
+					) {
+						Row(
+							modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+							horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Icon(
+								painter = painterResource(if (reversed) R.drawable.ic_sort_asc else R.drawable.ic_sort_desc),
+								contentDescription = null,
+								tint = if (reversed) cs.onSecondaryContainer else cs.onSurface,
+								modifier = Modifier.size(18.dp),
+							)
+							Text(
+								text = if (reversed) "Oldest first" else "Newest first",
+								style = MaterialTheme.typography.labelLarge,
+								color = if (reversed) cs.onSecondaryContainer else cs.onSurface,
+							)
+						}
+					}
+					Surface(
+						onClick = {
+							scope.launch {
+								if (pagerState.currentPage != 0) pagerState.animateScrollToPage(0)
+								val pos = filteredChapters.indexOfFirst { it.first == currentChapterIndex }
+								if (pos >= 0) chaptersListState.animateScrollToItem((pos - 2).coerceAtLeast(0))
+							}
+						},
+						shape = CircleShape,
+						color = cs.surfaceContainerHigh,
+						modifier = Modifier.weight(1f),
+					) {
+						Row(
+							modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+							horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Icon(
+								painter = painterResource(R.drawable.ic_eye),
+								contentDescription = null,
+								tint = cs.onSurface,
+								modifier = Modifier.size(18.dp),
+							)
+							Text(
+								text = "Current chapter",
+								style = MaterialTheme.typography.labelLarge,
+								color = cs.onSurface,
+							)
+						}
+					}
+				}
+			}
+
+			AnimatedVisibility(
+				visible = showSearch,
+				enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(160)),
+				exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+			) {
 				OutlinedTextField(
 					value = query,
 					onValueChange = { query = it },
-					placeholder = { Text("Search chapters") },
+					placeholder = {
+						Text(
+							when (pagerState.currentPage) {
+								0 -> "Search chapters"
+								1 -> "Search highlights"
+								else -> "Search bookmarks"
+							},
+						)
+					},
 					singleLine = true,
 					shape = CircleShape,
 					modifier = Modifier
@@ -2584,181 +2652,92 @@ private fun NovelChaptersBookmarksSheet(
 
 			Spacer(Modifier.height(6.dp))
 
-			when (selectedTab) {
-				0 -> {
-					LazyColumn(
-						state = chaptersListState,
-						modifier = Modifier
-							.fillMaxWidth()
-							.height(460.dp),
-						verticalArrangement = Arrangement.spacedBy(2.dp),
-						contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-					) {
-						itemsIndexed(
-							items = filteredChapters,
-							key = { _, pair -> "ch_${pair.first}" },
-						) { pos, (idx, item) ->
-							val isCurrent = idx == currentChapterIndex
-							val isBookmarked = idx in bookmarkedChapters
-							val hasHighlight = idx in highlightedChapters
-							Surface(
-								onClick = { onSelectChapter(idx) },
-								shape = groupedM3eCardShape(pos, filteredChapters.size),
-								color = if (isCurrent) cs.surfaceContainerHigh else cs.surfaceContainer,
-								modifier = Modifier.fillMaxWidth(),
-							) {
-								Row(
-									modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-									verticalAlignment = Alignment.CenterVertically,
-								) {
-									if (isCurrent) {
-										Box(
-											modifier = Modifier
-												.padding(end = 12.dp)
-												.width(4.dp)
-												.height(32.dp)
-												.clip(CircleShape)
-												.background(cs.primary),
-										)
-									}
-									Column(
-										modifier = Modifier
-											.weight(1f)
-											.padding(end = 8.dp),
-									) {
-										Text(
-											text = item.name,
-											style = MaterialTheme.typography.bodyLarge,
-											fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-											color = if (isCurrent) cs.primary else cs.onSurface,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-										)
-										Spacer(Modifier.height(2.dp))
-										Text(
-											text = buildString {
-												append("#${idx + 1}")
-												item.releaseTime?.takeIf { it.isNotBlank() }?.let {
-													append(" · ")
-													append(it)
-												}
-											},
-											style = MaterialTheme.typography.bodySmall,
-											color = cs.onSurfaceVariant,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-										)
-									}
-									if (hasHighlight) {
-										Icon(
-											painter = painterResource(R.drawable.ic_edit),
-											contentDescription = "Has highlights",
-											tint = cs.tertiary,
-											modifier = Modifier
-												.padding(end = if (isBookmarked) 6.dp else 0.dp)
-												.size(18.dp),
-										)
-									}
-									if (isBookmarked) {
-										Icon(
-											painter = painterResource(R.drawable.ic_bookmark_added),
-											contentDescription = "Bookmarked",
-											tint = cs.primary,
-											modifier = Modifier.size(18.dp),
-										)
-									}
-								}
-							}
-						}
-					}
-				}
-
-				1 -> {
-					val filteredHighlights = remember(highlights, query) {
-						if (query.isBlank()) highlights else highlights.filter {
-							it.excerpt.contains(query, ignoreCase = true) ||
-								it.chapterTitle.contains(query, ignoreCase = true)
-						}
-					}
-					if (filteredHighlights.isEmpty()) {
-						Box(
-							modifier = Modifier
-								.fillMaxWidth()
-								.height(260.dp),
-							contentAlignment = Alignment.Center,
-						) {
-							Column(
-								horizontalAlignment = Alignment.CenterHorizontally,
-								verticalArrangement = Arrangement.spacedBy(8.dp),
-								modifier = Modifier.padding(24.dp),
-							) {
-								Icon(
-									painter = painterResource(R.drawable.ic_edit),
-									contentDescription = null,
-									tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
-									modifier = Modifier.size(32.dp),
-								)
-								Text(
-									text = "No highlights yet. Long-press any paragraph while reading to highlight it.",
-									style = MaterialTheme.typography.bodyMedium,
-									color = cs.onSurfaceVariant,
-									textAlign = TextAlign.Center,
-								)
-							}
-						}
-					} else {
+			// Smooth ViewPager2-equivalent HorizontalPager transition across Chapters | Highlights | Bookmarks
+			HorizontalPager(
+				state = pagerState,
+				modifier = Modifier
+					.fillMaxWidth()
+					.height(460.dp),
+			) { page ->
+				when (page) {
+					0 -> {
 						LazyColumn(
-							modifier = Modifier
-								.fillMaxWidth()
-								.height(460.dp),
+							state = chaptersListState,
+							modifier = Modifier.fillMaxSize(),
 							verticalArrangement = Arrangement.spacedBy(2.dp),
 							contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 						) {
 							itemsIndexed(
-								items = filteredHighlights,
-								key = { _, hl -> hl.id },
-							) { pos, hl ->
+								items = filteredChapters,
+								key = { _, pair -> "ch_${pair.first}" },
+							) { pos, (idx, item) ->
+								val isCurrent = idx == currentChapterIndex
+								val isBookmarked = idx in bookmarkedChapters
+								val hasHighlight = idx in highlightedChapters
 								Surface(
-									onClick = { onSelectHighlight(hl) },
-									shape = groupedM3eCardShape(pos, filteredHighlights.size),
-									color = cs.surfaceContainer,
+									onClick = { onSelectChapter(idx) },
+									shape = groupedM3eCardShape(pos, filteredChapters.size),
+									color = if (isCurrent) cs.surfaceContainerHigh else cs.surfaceContainer,
 									modifier = Modifier.fillMaxWidth(),
 								) {
 									Row(
 										modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
 										verticalAlignment = Alignment.CenterVertically,
 									) {
-										Box(
+										if (isCurrent) {
+											Box(
+												modifier = Modifier
+													.padding(end = 12.dp)
+													.width(4.dp)
+													.height(32.dp)
+													.clip(CircleShape)
+													.background(cs.primary),
+											)
+										}
+										Column(
 											modifier = Modifier
-												.padding(end = 12.dp)
-												.width(4.dp)
-												.height(36.dp)
-												.clip(CircleShape)
-												.background(cs.tertiary),
-										)
-										Column(modifier = Modifier.weight(1f)) {
+												.weight(1f)
+												.padding(end = 8.dp),
+										) {
 											Text(
-												text = hl.excerpt,
-												style = MaterialTheme.typography.bodyMedium,
-												color = cs.onSurface,
-												maxLines = 3,
+												text = item.name,
+												style = MaterialTheme.typography.bodyLarge,
+												fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+												color = if (isCurrent) cs.primary else cs.onSurface,
+												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)
-											Spacer(Modifier.height(4.dp))
+											Spacer(Modifier.height(2.dp))
 											Text(
-												text = "${hl.chapterTitle} · #${hl.chapterIndex + 1}",
+												text = buildString {
+													append("#${idx + 1}")
+													item.releaseTime?.takeIf { it.isNotBlank() }?.let {
+														append(" · ")
+														append(it)
+													}
+												},
 												style = MaterialTheme.typography.bodySmall,
 												color = cs.onSurfaceVariant,
 												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)
 										}
-										IconButton(onClick = { onDeleteHighlight(hl) }) {
+										if (hasHighlight) {
 											Icon(
-												painter = painterResource(R.drawable.ic_delete),
-												contentDescription = "Remove highlight",
-												tint = cs.onSurfaceVariant,
-												modifier = Modifier.size(20.dp),
+												painter = painterResource(R.drawable.ic_edit),
+												contentDescription = "Has highlights",
+												tint = cs.tertiary,
+												modifier = Modifier
+													.padding(end = if (isBookmarked) 6.dp else 0.dp)
+													.size(18.dp),
+											)
+										}
+										if (isBookmarked) {
+											Icon(
+												painter = painterResource(R.drawable.ic_bookmark_added),
+												contentDescription = "Bookmarked",
+												tint = cs.primary,
+												modifier = Modifier.size(18.dp),
 											)
 										}
 									}
@@ -2766,90 +2745,177 @@ private fun NovelChaptersBookmarksSheet(
 							}
 						}
 					}
-				}
 
-				else -> {
-					val filteredBookmarks = remember(bookmarks, query) {
-						if (query.isBlank()) bookmarks else bookmarks.filter {
-							it.chapterTitle.contains(query, ignoreCase = true) ||
-								it.excerpt.contains(query, ignoreCase = true)
-						}
-					}
-					if (filteredBookmarks.isEmpty()) {
-						Box(
-							modifier = Modifier
-								.fillMaxWidth()
-								.height(260.dp),
-							contentAlignment = Alignment.Center,
-						) {
-							Column(
-								horizontalAlignment = Alignment.CenterHorizontally,
-								verticalArrangement = Arrangement.spacedBy(8.dp),
-								modifier = Modifier.padding(24.dp),
-							) {
-								Icon(
-									painter = painterResource(R.drawable.ic_bookmark),
-									contentDescription = null,
-									tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
-									modifier = Modifier.size(32.dp),
-								)
-								Text(
-									text = "No bookmarks yet. Use the top menu to bookmark a chapter.",
-									style = MaterialTheme.typography.bodyMedium,
-									color = cs.onSurfaceVariant,
-									textAlign = TextAlign.Center,
-								)
+					1 -> {
+						val filteredHighlights = remember(highlights, query) {
+							if (query.isBlank()) highlights else highlights.filter {
+								it.excerpt.contains(query, ignoreCase = true) ||
+									it.chapterTitle.contains(query, ignoreCase = true)
 							}
 						}
-					} else {
-						LazyColumn(
-							modifier = Modifier
-								.fillMaxWidth()
-								.height(460.dp),
-							verticalArrangement = Arrangement.spacedBy(2.dp),
-							contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-						) {
-							itemsIndexed(
-								items = filteredBookmarks,
-								key = { _, bm -> bm.id },
-							) { pos, bm ->
-								Surface(
-									onClick = { onSelectBookmark(bm) },
-									shape = groupedM3eCardShape(pos, filteredBookmarks.size),
-									color = cs.surfaceContainer,
-									modifier = Modifier.fillMaxWidth(),
+						if (filteredHighlights.isEmpty()) {
+							Box(
+								modifier = Modifier.fillMaxSize(),
+								contentAlignment = Alignment.Center,
+							) {
+								Column(
+									horizontalAlignment = Alignment.CenterHorizontally,
+									verticalArrangement = Arrangement.spacedBy(8.dp),
+									modifier = Modifier.padding(24.dp),
 								) {
-									Row(
-										modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-										verticalAlignment = Alignment.CenterVertically,
+									Icon(
+										painter = painterResource(R.drawable.ic_edit),
+										contentDescription = null,
+										tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
+										modifier = Modifier.size(32.dp),
+									)
+									Text(
+										text = "No highlights yet. Long-press any paragraph while reading to highlight it.",
+										style = MaterialTheme.typography.bodyMedium,
+										color = cs.onSurfaceVariant,
+										textAlign = TextAlign.Center,
+									)
+								}
+							}
+						} else {
+							LazyColumn(
+								modifier = Modifier.fillMaxSize(),
+								verticalArrangement = Arrangement.spacedBy(2.dp),
+								contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+							) {
+								itemsIndexed(
+									items = filteredHighlights,
+									key = { _, hl -> hl.id },
+								) { pos, hl ->
+									Surface(
+										onClick = { onSelectHighlight(hl) },
+										shape = groupedM3eCardShape(pos, filteredHighlights.size),
+										color = cs.surfaceContainer,
+										modifier = Modifier.fillMaxWidth(),
 									) {
-										Column(modifier = Modifier.weight(1f)) {
-											Text(
-												text = bm.chapterTitle,
-												style = MaterialTheme.typography.bodyLarge,
-												fontWeight = FontWeight.Medium,
-												color = cs.onSurface,
-												maxLines = 1,
-												overflow = TextOverflow.Ellipsis,
+										Row(
+											modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											Box(
+												modifier = Modifier
+													.padding(end = 12.dp)
+													.width(4.dp)
+													.height(36.dp)
+													.clip(CircleShape)
+													.background(cs.tertiary),
 											)
-											if (bm.excerpt.isNotBlank()) {
-												Spacer(Modifier.height(3.dp))
+											Column(modifier = Modifier.weight(1f)) {
 												Text(
-													text = bm.excerpt,
+													text = hl.excerpt,
+													style = MaterialTheme.typography.bodyMedium,
+													color = cs.onSurface,
+													maxLines = 3,
+													overflow = TextOverflow.Ellipsis,
+												)
+												Spacer(Modifier.height(4.dp))
+												Text(
+													text = "${hl.chapterTitle} · #${hl.chapterIndex + 1}",
 													style = MaterialTheme.typography.bodySmall,
 													color = cs.onSurfaceVariant,
-													maxLines = 2,
+													maxLines = 1,
 													overflow = TextOverflow.Ellipsis,
 												)
 											}
+											IconButton(onClick = { onDeleteHighlight(hl) }) {
+												Icon(
+													painter = painterResource(R.drawable.ic_delete),
+													contentDescription = "Remove highlight",
+													tint = cs.onSurfaceVariant,
+													modifier = Modifier.size(20.dp),
+												)
+											}
 										}
-										IconButton(onClick = { onDeleteBookmark(bm) }) {
-											Icon(
-												painter = painterResource(R.drawable.ic_delete),
-												contentDescription = "Remove bookmark",
-												tint = cs.onSurfaceVariant,
-												modifier = Modifier.size(20.dp),
-											)
+									}
+								}
+							}
+						}
+					}
+
+					else -> {
+						val filteredBookmarks = remember(bookmarks, query) {
+							if (query.isBlank()) bookmarks else bookmarks.filter {
+								it.chapterTitle.contains(query, ignoreCase = true) ||
+									it.excerpt.contains(query, ignoreCase = true)
+							}
+						}
+						if (filteredBookmarks.isEmpty()) {
+							Box(
+								modifier = Modifier.fillMaxSize(),
+								contentAlignment = Alignment.Center,
+							) {
+								Column(
+									horizontalAlignment = Alignment.CenterHorizontally,
+									verticalArrangement = Arrangement.spacedBy(8.dp),
+									modifier = Modifier.padding(24.dp),
+								) {
+									Icon(
+										painter = painterResource(R.drawable.ic_bookmark),
+										contentDescription = null,
+										tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
+										modifier = Modifier.size(32.dp),
+									)
+									Text(
+										text = "No bookmarks yet. Bookmark a chapter from Reader Options.",
+										style = MaterialTheme.typography.bodyMedium,
+										color = cs.onSurfaceVariant,
+										textAlign = TextAlign.Center,
+									)
+								}
+							}
+						} else {
+							LazyColumn(
+								modifier = Modifier.fillMaxSize(),
+								verticalArrangement = Arrangement.spacedBy(2.dp),
+								contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+							) {
+								itemsIndexed(
+									items = filteredBookmarks,
+									key = { _, bm -> bm.id },
+								) { pos, bm ->
+									Surface(
+										onClick = { onSelectBookmark(bm) },
+										shape = groupedM3eCardShape(pos, filteredBookmarks.size),
+										color = cs.surfaceContainer,
+										modifier = Modifier.fillMaxWidth(),
+									) {
+										Row(
+											modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											Column(modifier = Modifier.weight(1f)) {
+												Text(
+													text = bm.chapterTitle,
+													style = MaterialTheme.typography.bodyLarge,
+													fontWeight = FontWeight.Medium,
+													color = cs.onSurface,
+													maxLines = 1,
+													overflow = TextOverflow.Ellipsis,
+												)
+												if (bm.excerpt.isNotBlank()) {
+													Spacer(Modifier.height(3.dp))
+													Text(
+														text = bm.excerpt,
+														style = MaterialTheme.typography.bodySmall,
+														color = cs.onSurfaceVariant,
+														maxLines = 2,
+														overflow = TextOverflow.Ellipsis,
+													)
+												}
+											}
+											IconButton(onClick = { onDeleteBookmark(bm) }) {
+												Icon(
+													painter = painterResource(R.drawable.ic_delete),
+													contentDescription = "Remove bookmark",
+													tint = cs.onSurfaceVariant,
+													modifier = Modifier.size(20.dp),
+												)
+											}
 										}
 									}
 								}
