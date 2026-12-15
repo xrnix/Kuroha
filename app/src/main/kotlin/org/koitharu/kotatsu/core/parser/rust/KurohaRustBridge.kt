@@ -365,6 +365,7 @@ data class RustSourceSummary(
 	@SerialName("requires_webview") val requiresWebview: Boolean = false,
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),
+	@SerialName("icon_url") val iconUrl: String? = null,
 )
 
 @Serializable

@@ -107,7 +107,8 @@ class FaviconFetcher(
 			options.size.width.pxOrElse { FALLBACK_SIZE },
 			options.size.height.pxOrElse { FALLBACK_SIZE },
 		)
-		val cacheKey = options.diskCacheKey ?: "${repository.source.name}_$sizePx"
+		val iconKeySuffix = repository.source.iconUrl?.takeIf { it.isNotBlank() }?.let { "_i${it.hashCode()}" }.orEmpty()
+		val cacheKey = options.diskCacheKey ?: "${repository.source.name}${iconKeySuffix}_$sizePx"
 		if (options.diskCachePolicy.readEnabled) {
 			val cached = withContext(Dispatchers.IO) {
 				localStorageCache[cacheKey]?.let { file ->

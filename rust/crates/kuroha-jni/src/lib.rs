@@ -126,6 +126,8 @@ struct SourceSummary {
     requires_webview: bool,
     engine: Option<CmsEngine>,
     headers: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -228,6 +230,7 @@ fn load_signed_index_impl(
             requires_webview: c.requires_webview,
             engine: c.engine,
             headers: c.headers.clone(),
+            icon_url: c.icon_url.clone(),
         })
         .collect();
     let mut guard = registry_lock()

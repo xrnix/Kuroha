@@ -132,6 +132,9 @@ class RustImageFetcher(
 			if (scheme != "http" && scheme != "https") {
 				return null
 			}
+			if (data.authority.equals("raw.githubusercontent.com", ignoreCase = true)) {
+				return null
+			}
 			val unwrapped = options.extras[mangaSourceKey]?.unwrap() ?: return null
 			val targetSource: MangaSource = when (unwrapped) {
 				is ParserMangaSource -> unwrapped

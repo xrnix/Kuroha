@@ -21,6 +21,7 @@ data class SourceVariant(
 	val requiresWebview: Boolean = false,
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),
+	val iconUrl: String? = null,
 ) : Serializable {
 	companion object {
 		private const val serialVersionUID: Long = 1L
@@ -38,6 +39,7 @@ open class ParserMangaSource(
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),
 	val variants: List<SourceVariant> = emptyList(),
+	val iconUrl: String? = null,
 ) : MangaSource, Serializable {
 
 	val availableLanguages: List<String>

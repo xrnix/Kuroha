@@ -64,6 +64,7 @@ class RustMangaParser(
 			requiresWebview = source.requiresWebview,
 			engine = source.engine,
 			headers = source.headers,
+			iconUrl = source.iconUrl,
 		)
 	}
 
@@ -326,11 +327,21 @@ class RustMangaParser(
 	override suspend fun getFilterOptions(): MangaListFilterOptions = MangaListFilterOptions()
 
 	override suspend fun getFavicons(): Favicons {
-		val base = activeVariant().baseUrl.trimEnd('/')
-		if (base.isEmpty()) return Favicons.EMPTY
+		val variant = activeVariant()
+		val base = variant.baseUrl.trimEnd('/')
+		val iconUrl = variant.iconUrl?.takeIf { it.isNotBlank() }
+			?: source.iconUrl?.takeIf { it.isNotBlank() }
+		val list = ArrayList<Favicon>(2)
+		if (iconUrl != null) {
+			list.add(Favicon(iconUrl, 192, "png"))
+		}
+		if (base.isNotEmpty()) {
+			list.add(Favicon("$base/favicon.ico", 32, "icon"))
+		}
+		if (list.isEmpty()) return Favicons.EMPTY
 		return Favicons(
-			listOf(Favicon("$base/favicon.ico", 32, "icon")),
-			referer = "$base/",
+			list,
+			referer = if (iconUrl != null) "" else "$base/",
 		)
 	}
 

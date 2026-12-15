@@ -62,6 +62,7 @@ class RustParsersBundle(
 					requiresWebview = s.requiresWebview,
 					engine = s.engine,
 					headers = s.headers,
+					iconUrl = s.iconUrl?.takeIf { it.isNotBlank() },
 				)
 			}.sortedWith(
 				compareBy<SourceVariant>(
@@ -74,6 +75,8 @@ class RustParsersBundle(
 
 			val defaultVariant = variants.first()
 			val displayTitle = pickCanonicalTitle(group)
+			val brandIconUrl = defaultVariant.iconUrl
+				?: variants.firstNotNullOfOrNull { it.iconUrl }
 
 			val brandName = if (variants.size == 1) {
 				defaultVariant.id
@@ -107,6 +110,7 @@ class RustParsersBundle(
 				engine = defaultVariant.engine,
 				headers = defaultVariant.headers,
 				variants = variants,
+				iconUrl = brandIconUrl,
 			)
 
 			builtSources.add(brandSource)
