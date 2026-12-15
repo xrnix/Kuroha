@@ -10,8 +10,18 @@ import org.koitharu.kotatsu.parsers.exception.NotFoundException
 import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 object KurohaRustBridge {
+
+	private const val COOKIE_SYNC_TTL_MS = 10_000L
+
+	private data class CookieSyncEntry(
+		val syncedAtMs: Long,
+		val fingerprint: Int,
+	)
+
+	private val cookieSyncCache = ConcurrentHashMap<String, CookieSyncEntry>()
 
 	private val json = Json {
 		ignoreUnknownKeys = true
@@ -52,6 +62,13 @@ object KurohaRustBridge {
 	): String
 
 	@JvmStatic
+	private external fun nativeLoadSignedIndexFromFile(
+		filePath: String,
+		publicKeyB64: String,
+		timeoutSecs: Long,
+	): String
+
+	@JvmStatic
 	private external fun nativeClearIndex()
 
 	@JvmStatic
@@ -79,6 +96,9 @@ object KurohaRustBridge {
 	private external fun nativeChapters(sourceId: String, url: String): String
 
 	@JvmStatic
+	private external fun nativeDetailsAndChapters(sourceId: String, url: String): String
+
+	@JvmStatic
 	private external fun nativePages(sourceId: String, url: String): String
 
 	@JvmStatic
@@ -95,16 +115,53 @@ object KurohaRustBridge {
 		return decodeEnvelope(raw, source = null, headers = Headers.EMPTY, fallbackUrl = "")
 	}
 
+	fun loadSignedIndexFromFile(
+		filePath: String,
+		publicKeyB64: String,
+		timeoutSecs: Long = 30L,
+	): List<RustSourceSummary> {
+		requireLoaded()
+		val raw = nativeLoadSignedIndexFromFile(filePath, publicKeyB64, timeoutSecs)
+		return decodeEnvelope(raw, source = null, headers = Headers.EMPTY, fallbackUrl = "")
+	}
+
 	fun clearIndex() {
+		cookieSyncCache.clear()
 		if (isLoaded) {
 			nativeClearIndex()
 		}
 	}
 
-	fun injectCookies(host: String, cookieHeader: String, userAgent: String) {
-		if (isLoaded && host.isNotBlank() && cookieHeader.isNotBlank()) {
-			nativeInjectCookies(host, cookieHeader, userAgent)
+	fun needsCookieSync(host: String): Boolean {
+		val key = host.lowercase()
+		val entry = cookieSyncCache[key] ?: return true
+		return (System.currentTimeMillis() - entry.syncedAtMs) >= COOKIE_SYNC_TTL_MS
+	}
+
+	fun markCookiesChecked(host: String) {
+		val key = host.lowercase()
+		val now = System.currentTimeMillis()
+		val existing = cookieSyncCache[key]
+		cookieSyncCache[key] = CookieSyncEntry(now, existing?.fingerprint ?: 0)
+	}
+
+	fun invalidateCookieSync(host: String) {
+		if (host.isNotBlank()) {
+			cookieSyncCache.remove(host.lowercase())
 		}
+	}
+
+	fun injectCookies(host: String, cookieHeader: String, userAgent: String) {
+		if (!isLoaded || host.isBlank() || cookieHeader.isBlank()) return
+		val key = host.lowercase()
+		val now = System.currentTimeMillis()
+		val fp = (cookieHeader.hashCode() * 31) + userAgent.hashCode()
+		val prev = cookieSyncCache[key]
+		if (prev != null && prev.fingerprint == fp && (now - prev.syncedAtMs) < COOKIE_SYNC_TTL_MS) {
+			return
+		}
+		nativeInjectCookies(host, cookieHeader, userAgent)
+		cookieSyncCache[key] = CookieSyncEntry(now, fp)
 	}
 
 	fun popular(
@@ -158,6 +215,18 @@ object KurohaRustBridge {
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
 
+	fun detailsAndChapters(
+		source: MangaSource,
+		sourceId: String,
+		url: String,
+		headers: Headers,
+		fallbackUrl: String = url,
+	): RustDetailsAndChapters {
+		requireLoaded()
+		val raw = nativeDetailsAndChapters(sourceId, url)
+		return decodeEnvelope(raw, source, headers, fallbackUrl)
+	}
+
 	fun pages(
 		source: MangaSource,
 		sourceId: String,
@@ -186,6 +255,9 @@ object KurohaRustBridge {
 			if (msg.startsWith("CLOUDFLARE|")) {
 				val parts = msg.split('|', limit = 3)
 				val url = resolveChallengeUrl(parts.getOrNull(1), fallbackUrl.ifEmpty { page.referer.orEmpty() }.ifEmpty { page.imageUrl })
+				url.removePrefix("https://").removePrefix("http://").substringBefore('/').let {
+					invalidateCookieSync(it)
+				}
 				throw CloudFlareProtectedException(url, source, headers)
 			}
 			if (msg.startsWith("HTTP|")) {
@@ -251,6 +323,9 @@ object KurohaRustBridge {
 		val errUrl = env.url.orEmpty().ifEmpty { fallbackUrl }
 		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked")) {
 			val challengeUrl = resolveChallengeUrl(env.url, fallbackUrl)
+			challengeUrl.removePrefix("https://").removePrefix("http://").substringBefore('/').let {
+				invalidateCookieSync(it)
+			}
 			throw CloudFlareProtectedException(challengeUrl, source, headers)
 		}
 		if (env.status == 404 || env.status == 410) {
@@ -262,6 +337,12 @@ object KurohaRustBridge {
 		throw IOException(errMsg)
 	}
 }
+
+@Serializable
+data class RustDetailsAndChapters(
+	val details: RustManga? = null,
+	val chapters: List<RustChapter> = emptyList(),
+)
 
 @Serializable
 private data class RustEnvelope<T>(

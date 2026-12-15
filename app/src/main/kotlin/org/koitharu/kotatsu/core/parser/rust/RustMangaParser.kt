@@ -70,7 +70,7 @@ class RustMangaParser(
 	private val variants: List<SourceVariant>
 		get() = source.variants.ifEmpty { listOf(fallbackVariant) }
 
-	override val availableSortOrders: Set<SortOrder> = setOf(SortOrder.POPULARITY)
+	override val availableSortOrders: Set<SortOrder> = setOf(SortOrder.POPULARITY, SortOrder.UPDATED)
 
 	override val searchQueryCapabilities: MangaSearchQueryCapabilities = MangaSearchQueryCapabilities()
 
@@ -152,24 +152,38 @@ class RustMangaParser(
 	}
 
 	private fun syncCookiesToRust(variant: SourceVariant, targetUrl: String) {
-		val ua = (config as? SourceSettings)?.cloudFlareUserAgent ?: context.getDefaultUserAgent()
-		val urls = LinkedHashSet<String>()
+		val urls = LinkedHashSet<String>(2)
 		if (variant.baseUrl.isNotEmpty()) urls.add(variant.baseUrl)
 		if (targetUrl.isNotEmpty()) urls.add(targetUrl)
-		val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+
+		var ua: String? = null
+		var cookieManager: CookieManager? = null
+		var cookieManagerResolved = false
+
 		for (u in urls) {
 			val httpUrl = u.toHttpUrlOrNull() ?: continue
+			val host = httpUrl.host
+			if (!KurohaRustBridge.needsCookieSync(host)) continue
+			if (!cookieManagerResolved) {
+				cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+				cookieManagerResolved = true
+			}
 			val rawWebViewCookies = runCatching { cookieManager?.getCookie(u) }.getOrNull()?.trim().orEmpty()
-			val jarCookies = context.cookieJar.loadForRequest(httpUrl)
 			val merged = if (rawWebViewCookies.isNotEmpty()) {
 				rawWebViewCookies
-			} else if (jarCookies.isNotEmpty()) {
-				jarCookies.joinToString("; ") { "${it.name}=${it.value}" }
 			} else {
-				""
+				val jarCookies = context.cookieJar.loadForRequest(httpUrl)
+				if (jarCookies.isNotEmpty()) {
+					jarCookies.joinToString("; ") { "${it.name}=${it.value}" }
+				} else {
+					""
+				}
 			}
 			if (merged.isNotEmpty()) {
-				KurohaRustBridge.injectCookies(httpUrl.host, merged, ua)
+				val resolvedUa = ua ?: ((config as? SourceSettings)?.cloudFlareUserAgent ?: context.getDefaultUserAgent()).also { ua = it }
+				KurohaRustBridge.injectCookies(host, merged, resolvedUa)
+			} else {
+				KurohaRustBridge.markCookiesChecked(host)
 			}
 		}
 	}
@@ -208,11 +222,16 @@ class RustMangaParser(
 			}
 		}
 
-		val items = if (q.isNotEmpty() || filter.hasNonSearchOptions()) {
+		val items = if (q.isNotEmpty() || filter.hasNonSearchOptions() || order == SortOrder.UPDATED) {
+			val sortKey = when (order) {
+				SortOrder.UPDATED -> "latest"
+				SortOrder.POPULARITY -> "popular"
+				else -> order.name.lowercase(Locale.ROOT)
+			}
 			val filters = RustSearchFilters(
 				genres = filter.tags.map { it.key },
 				status = filter.states.firstOrNull()?.name?.lowercase(Locale.ROOT),
-				sort = order.name.lowercase(Locale.ROOT),
+				sort = sortKey,
 			)
 			KurohaRustBridge.search(source, variant.id, q, page, filters, headers, variant.baseUrl)
 		} else {
@@ -248,11 +267,9 @@ class RustMangaParser(
 		syncCookiesToRust(variant, mangaUrl)
 		val headers = getRequestHeaders()
 		val fallbackUrl = resolveSourceUrl(manga.publicUrl.ifEmpty { variant.baseUrl }, variant)
-		val details = runCatching {
-			KurohaRustBridge.details(source, variant.id, mangaUrl, headers, fallbackUrl)
-		}.getOrNull()
-		val rawChapters = KurohaRustBridge.chapters(source, variant.id, mangaUrl, headers, fallbackUrl)
-		val orderedChapters = normalizeChapterOrder(rawChapters)
+		val combined = KurohaRustBridge.detailsAndChapters(source, variant.id, mangaUrl, headers, fallbackUrl)
+		val details = combined.details
+		val orderedChapters = normalizeChapterOrder(combined.chapters)
 		val mappedChapters = orderedChapters.mapIndexed { idx, ch ->
 			val cleanUrl = resolveSourceUrl(ch.url, variant)
 			MangaChapter(
@@ -284,6 +301,9 @@ class RustMangaParser(
 		syncCookiesToRust(variant, chapterUrl)
 		val headers = getRequestHeaders()
 		val rustPages = KurohaRustBridge.pages(source, variant.id, chapterUrl, headers, variant.baseUrl)
+		if (pageMetaCache.size > MAX_PAGE_META_CACHE) {
+			pageMetaCache.clear()
+		}
 		rustPages.mapIndexed { idx, rp ->
 			val decodedUrl = resolveSourceUrl(rp.imageUrl, variant)
 			val normalizedPage = rp.copy(
@@ -421,6 +441,20 @@ class RustMangaParser(
 	}
 
 	companion object {
+		private const val MAX_PAGE_META_CACHE = 1024
+
+		private val dateFormats = ThreadLocal.withInitial {
+			val utc = TimeZone.getTimeZone("UTC")
+			listOf(
+				"yyyy-MM-dd'T'HH:mm:ssXXX",
+				"yyyy-MM-dd'T'HH:mm:ss'Z'",
+				"yyyy-MM-dd'T'HH:mm:ss",
+				"yyyy-MM-dd",
+			).map { pattern ->
+				SimpleDateFormat(pattern, Locale.US).apply { timeZone = utc }
+			}
+		}
+
 		fun decodeUrl(url: String): String = url.trim().replace("&amp;", "&")
 
 		private fun formatLanguageName(code: String): String {
@@ -467,17 +501,9 @@ class RustMangaParser(
 			trimmed.toLongOrNull()?.let { n ->
 				return if (n > 10_000_000_000L) n else n * 1000L
 			}
-			val formats = arrayOf(
-				"yyyy-MM-dd'T'HH:mm:ssXXX",
-				"yyyy-MM-dd'T'HH:mm:ss'Z'",
-				"yyyy-MM-dd'T'HH:mm:ss",
-				"yyyy-MM-dd",
-			)
-			for (pattern in formats) {
+			val formats = dateFormats.get() ?: return 0L
+			for (sdf in formats) {
 				try {
-					val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-						timeZone = TimeZone.getTimeZone("UTC")
-					}
 					sdf.parse(trimmed)?.time?.let { return it }
 				} catch (_: Throwable) {
 				}

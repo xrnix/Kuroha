@@ -65,9 +65,8 @@ class KurohaSourcesManager @Inject constructor(
 			startup.loader = Thread.currentThread()
 			try {
 				if (indexFile.isFile && KurohaRustBridge.isLoaded) {
-					val raw = indexFile.readText(Charsets.UTF_8)
-					val summaries = KurohaRustBridge.loadSignedIndex(
-						signedJson = raw,
+					val summaries = KurohaRustBridge.loadSignedIndexFromFile(
+						filePath = indexFile.absolutePath,
 						publicKeyB64 = PINNED_PUBLIC_KEY_B64,
 						timeoutSecs = DEFAULT_TIMEOUT_SECS,
 					)
