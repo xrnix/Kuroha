@@ -173,6 +173,12 @@ class NovelReaderActivity : ComponentActivity() {
 						callbacks = callbacks,
 						volumeKeyEvents = volumeKeyEvents,
 						onVolumeKeyNavChanged = { volumeKeyNavEnabled = it },
+						onFetchChapterHtml = { idx -> fetchChapterHtml(idx) },
+						onActiveChapterChanged = { idx, title ->
+							readerState.update { cur ->
+								if (cur.chapterIndex == idx) cur else cur.copy(chapterIndex = idx, chapterTitle = title)
+							}
+						},
 					)
 				} else {
 					AddonRequiredScreen(
@@ -336,6 +342,26 @@ class NovelReaderActivity : ComponentActivity() {
 				readerState.update {
 					it.copy(isLoading = false, errorMessage = err.message ?: "Failed to load novel")
 				}
+			}
+		}
+	}
+
+	private suspend fun fetchChapterHtml(index: Int): Result<String> = runCatching {
+		val engine = addonManager.getEngineOrNull()
+			?: throw IllegalStateException("Novel add-on not available")
+		val chapter = readerState.value.chapters.getOrNull(index)
+			?: throw IndexOutOfBoundsException("Chapter $index out of bounds")
+		withContext(Dispatchers.IO) {
+			val epub = currentEpubFile
+			val manga = currentManga
+			when {
+				epub != null -> engine.readEpubChapterHtml(epub, chapter.path)
+				manga != null -> {
+					val source = manga.source.unwrap() as? NovelMangaSource
+						?: throw IllegalStateException("Not a novel source")
+					engine.getChapterHtml(source.pluginId, chapter.path)
+				}
+				else -> throw IllegalStateException("No active book")
 			}
 		}
 	}

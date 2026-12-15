@@ -1,14 +1,20 @@
 package org.koitharu.kotatsu.novel
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Typeface
+import android.os.BatteryManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import android.widget.Toast
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -88,6 +94,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -453,6 +460,58 @@ private fun isColorDark(color: Color): Boolean {
 	return (0.299f * r + 0.587f * g + 0.114f * b) < 0.5f
 }
 
+private data class ContinuousChapter(
+	val chapterIndex: Int,
+	val chapterTitle: String,
+	val blocks: List<NovelBlock>,
+	val blockStartOffsets: List<Int>,
+	val totalChars: Int,
+	val totalWords: Int,
+)
+
+private sealed interface StreamItem {
+	val key: String
+	val chapterIndex: Int
+	val chapterTitle: String
+
+	data class ChapterHeader(
+		override val chapterIndex: Int,
+		override val chapterTitle: String,
+		val isFirstInStream: Boolean,
+	) : StreamItem {
+		override val key: String = "hdr_$chapterIndex"
+	}
+
+	data class BlockItem(
+		override val chapterIndex: Int,
+		override val chapterTitle: String,
+		val blockIndexInChapter: Int,
+		val block: NovelBlock,
+	) : StreamItem {
+		override val key: String = "blk_${chapterIndex}_$blockIndexInChapter"
+	}
+}
+
+private fun buildContinuousChapter(index: Int, title: String, html: String): ContinuousChapter {
+	val blocks = NovelHtmlParser.parse(html, bionicReading = false)
+	var acc = 0
+	val starts = blocks.map { block ->
+		val start = acc
+		acc += blockPlainText(block).length + 1
+		start
+	}
+	val totalChars = blocks.sumOf { blockPlainText(it).length }.coerceAtLeast(1)
+	val totalWords = blocks.sumOf { blockPlainText(it).split(' ', '\n', '\t').count { w -> w.isNotBlank() } }
+	return ContinuousChapter(
+		chapterIndex = index,
+		chapterTitle = title,
+		blocks = blocks,
+		blockStartOffsets = starts,
+		totalChars = totalChars,
+		totalWords = totalWords,
+	)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun KurohaNovelReaderScreen(
@@ -461,6 +520,8 @@ internal fun KurohaNovelReaderScreen(
 	callbacks: NovelReaderCallbacks,
 	volumeKeyEvents: Flow<Int> = emptyFlow(),
 	onVolumeKeyNavChanged: (Boolean) -> Unit = {},
+	onFetchChapterHtml: suspend (Int) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+	onActiveChapterChanged: (Int, String) -> Unit = { _, _ -> },
 ) {
 	val context = LocalContext.current
 	val view = LocalView.current
@@ -556,22 +617,77 @@ internal fun KurohaNovelReaderScreen(
 		}
 	}
 
-	val blocks = remember(state.htmlContent) {
+	// Continuous multi-chapter stream (like Webtoons)
+	var loadedChapters by remember { mutableStateOf<List<ContinuousChapter>>(emptyList()) }
+	var appendingNext by remember { mutableStateOf(false) }
+	var appendError by remember { mutableStateOf<String?>(null) }
+	var streamResetCounter by remember { mutableIntStateOf(0) }
+
+	// Reset stream only when Activity loads a new anchor chapter (explicit open, chapter picker, prev/next)
+	LaunchedEffect(state.htmlContent) {
 		val html = state.htmlContent
-		if (html.isNullOrBlank()) emptyList() else NovelHtmlParser.parse(html, bionicReading = false)
+		if (html.isNullOrBlank()) {
+			loadedChapters = emptyList()
+		} else {
+			loadedChapters = listOf(
+				buildContinuousChapter(
+					index = state.chapterIndex,
+					title = state.chapterTitle,
+					html = html,
+				),
+			)
+			appendingNext = false
+			appendError = null
+			streamResetCounter++
+		}
 	}
-	val totalChars = remember(blocks) {
-		blocks.sumOf { blockPlainText(it).length }.coerceAtLeast(1)
+
+	val streamItems = remember(loadedChapters) {
+		buildList {
+			loadedChapters.forEachIndexed { chPos, ch ->
+				if (ch.chapterTitle.isNotBlank()) {
+					add(StreamItem.ChapterHeader(ch.chapterIndex, ch.chapterTitle, isFirstInStream = chPos == 0))
+				}
+				ch.blocks.forEachIndexed { blkIdx, block ->
+					add(StreamItem.BlockItem(ch.chapterIndex, ch.chapterTitle, blkIdx, block))
+				}
+			}
+		}
 	}
-	val totalWords = remember(blocks) {
-		blocks.sumOf { blockPlainText(it).split(' ', '\n', '\t').count { w -> w.isNotBlank() } }
-	}
-	val blockStartOffsets = remember(blocks) {
-		var acc = 0
-		blocks.map { block ->
-			val start = acc
-			acc += blockPlainText(block).length + 1
-			start
+
+	// Live battery % + local time for Top Info Bar (matching Manga Reader's ReaderInfoBarView data)
+	val timeFormat = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
+	var timeText by remember { mutableStateOf(timeFormat.format(LocalTime.now())) }
+	var batteryPercent by remember { mutableIntStateOf(-1) }
+	var isBatteryCharging by remember { mutableStateOf(false) }
+
+	DisposableEffect(context) {
+		fun updateFromIntent(intent: Intent?) {
+			if (intent != null) {
+				val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+				val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+				if (level >= 0 && scale > 0) {
+					batteryPercent = (level * 100) / scale
+				}
+				val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+				isBatteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+					status == BatteryManager.BATTERY_STATUS_FULL
+			}
+			timeText = timeFormat.format(LocalTime.now())
+		}
+		updateFromIntent(context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+		val receiver = object : BroadcastReceiver() {
+			override fun onReceive(ctx: Context?, intent: Intent?) {
+				updateFromIntent(intent)
+			}
+		}
+		val filter = IntentFilter().apply {
+			addAction(Intent.ACTION_TIME_TICK)
+			addAction(Intent.ACTION_BATTERY_CHANGED)
+		}
+		context.registerReceiver(receiver, filter)
+		onDispose {
+			runCatching { context.unregisterReceiver(receiver) }
 		}
 	}
 
@@ -583,6 +699,32 @@ internal fun KurohaNovelReaderScreen(
 	var searchQuery by remember { mutableStateOf("") }
 	var autoScrollActive by remember { mutableStateOf(false) }
 
+	val listState = rememberLazyListState()
+
+	// Derive currently active chapter from scroll position
+	val activeItem by remember(streamItems) {
+		derivedStateOf {
+			streamItems.getOrNull(listState.firstVisibleItemIndex.coerceIn(0, max(0, streamItems.lastIndex)))
+		}
+	}
+	val activeChapterIndex by remember(state.chapterIndex, activeItem) {
+		derivedStateOf { activeItem?.chapterIndex ?: state.chapterIndex }
+	}
+	val activeChapterTitle by remember(state.chapterTitle, activeItem) {
+		derivedStateOf { activeItem?.chapterTitle ?: state.chapterTitle }
+	}
+	val activeChapter by remember(loadedChapters, activeChapterIndex) {
+		derivedStateOf {
+			loadedChapters.firstOrNull { it.chapterIndex == activeChapterIndex } ?: loadedChapters.firstOrNull()
+		}
+	}
+
+	LaunchedEffect(activeChapterIndex, activeChapterTitle) {
+		if (loadedChapters.isNotEmpty()) {
+			onActiveChapterChanged(activeChapterIndex, activeChapterTitle)
+		}
+	}
+
 	// Bookmarks & highlights for current book
 	var bookmarks by remember(state.bookTitle) {
 		mutableStateOf(loadNovelBookmarks(addonDataDir, state.bookTitle))
@@ -590,15 +732,15 @@ internal fun KurohaNovelReaderScreen(
 	var highlights by remember(state.bookTitle) {
 		mutableStateOf(loadNovelHighlights(addonDataDir, state.bookTitle))
 	}
-	val currentChapterHighlightedBlocks = remember(highlights, state.chapterIndex) {
-		highlights.filter { it.chapterIndex == state.chapterIndex }.map { it.blockIndex }.toSet()
+	val highlightedKeys = remember(highlights) {
+		highlights.map { it.chapterIndex to it.blockIndex }.toSet()
 	}
 
-	fun toggleHighlight(blockIdx: Int) {
-		val text = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.trim().orEmpty()
+	fun toggleHighlight(chapterIndex: Int, chapterTitle: String, blockIdx: Int, block: NovelBlock) {
+		val text = blockPlainText(block).trim()
 		if (text.isBlank()) return
 		val existing = highlights.firstOrNull {
-			it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex && it.blockIndex == blockIdx
+			it.bookTitle == state.bookTitle && it.chapterIndex == chapterIndex && it.blockIndex == blockIdx
 		}
 		if (existing != null) {
 			persistNovelHighlightChange(addonDataDir) { list ->
@@ -609,10 +751,10 @@ internal fun KurohaNovelReaderScreen(
 			persistNovelHighlightChange(addonDataDir) { list ->
 				list.add(
 					NovelHighlight(
-						id = "hl_${state.chapterIndex}_${blockIdx}_${System.currentTimeMillis()}",
+						id = "hl_${chapterIndex}_${blockIdx}_${System.currentTimeMillis()}",
 						bookTitle = state.bookTitle,
-						chapterIndex = state.chapterIndex,
-						chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
+						chapterIndex = chapterIndex,
+						chapterTitle = chapterTitle.ifBlank { "Chapter ${chapterIndex + 1}" },
 						blockIndex = blockIdx,
 						excerpt = text.take(160),
 						createdAt = System.currentTimeMillis(),
@@ -637,7 +779,7 @@ internal fun KurohaNovelReaderScreen(
 	// Android TextToSpeech with voice selection
 	var ttsActive by remember { mutableStateOf(false) }
 	var ttsPaused by remember { mutableStateOf(false) }
-	var ttsBlockIndex by remember { mutableIntStateOf(-1) }
+	var ttsStreamIndex by remember { mutableIntStateOf(-1) }
 	var ttsReady by remember { mutableStateOf(false) }
 	var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
 	var availableVoices by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -666,58 +808,97 @@ internal fun KurohaNovelReaderScreen(
 		}
 	}
 
-	val listState = rememberLazyListState()
-
-	// Restore initial offset when chapter loads
-	LaunchedEffect(state.chapterIndex, blocks) {
-		if (blocks.isNotEmpty()) {
+	// Restore initial offset when anchor chapter loads
+	LaunchedEffect(streamResetCounter) {
+		val firstChapter = loadedChapters.firstOrNull() ?: return@LaunchedEffect
+		if (firstChapter.blocks.isNotEmpty()) {
 			val target = state.initialCharOffset
-			val targetIndex = if (target > 0) {
-				blockStartOffsets.indexOfLast { it <= target }.coerceAtLeast(0)
+			val blockIdx = if (target > 0) {
+				firstChapter.blockStartOffsets.indexOfLast { it <= target }.coerceAtLeast(0)
 			} else {
 				0
 			}
-			listState.scrollToItem(targetIndex)
+			val headerOffset = if (firstChapter.chapterTitle.isNotBlank()) 1 else 0
+			val targetStreamIdx = if (target > 0) blockIdx + headerOffset else 0
+			listState.scrollToItem(targetStreamIdx.coerceIn(0, max(0, streamItems.lastIndex)))
 		}
 	}
 
-	val progressFraction by remember(blocks, blockStartOffsets, totalChars) {
-		derivedStateOf {
-			if (blocks.isEmpty()) 0f
-			else {
-				val layout = listState.layoutInfo
-				val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-				if (lastVisible >= blocks.lastIndex && !listState.canScrollForward) 1f
-				else {
-					val idx = listState.firstVisibleItemIndex.coerceIn(0, blocks.lastIndex)
-					val off = blockStartOffsets.getOrElse(idx) { 0 }
-					(off.toFloat() / totalChars.toFloat()).coerceIn(0f, 1f)
+	// Seamless continuous chapter appending (like Webtoons) when approaching end of loaded stream
+	LaunchedEffect(loadedChapters, state.chapters.size, appendError) {
+		if (loadedChapters.isEmpty() || appendError != null) return@LaunchedEffect
+		snapshotFlow {
+			val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+			val total = streamItems.size
+			total > 0 && (lastVisible >= total - 8 || !listState.canScrollForward)
+		}.collect { nearEnd ->
+			val lastLoadedIdx = loadedChapters.lastOrNull()?.chapterIndex ?: return@collect
+			val nextIdx = lastLoadedIdx + 1
+			if (nearEnd && !appendingNext && nextIdx < state.chapters.size) {
+				appendingNext = true
+				appendError = null
+				val result = onFetchChapterHtml(nextIdx)
+				result.onSuccess { html ->
+					if (loadedChapters.none { it.chapterIndex == nextIdx }) {
+						val nextTitle = state.chapters.getOrNull(nextIdx)?.name ?: "Chapter ${nextIdx + 1}"
+						loadedChapters = loadedChapters + buildContinuousChapter(nextIdx, nextTitle, html)
+					}
+					appendingNext = false
+				}.onFailure { err ->
+					appendError = err.message ?: "Failed to load next chapter"
+					appendingNext = false
 				}
 			}
 		}
 	}
 
-	val isCurrentBookmarked by remember(bookmarks, state.chapterIndex, listState.firstVisibleItemIndex) {
+	val progressFraction by remember(activeChapter, activeItem, streamItems) {
 		derivedStateOf {
-			bookmarks.any { it.chapterIndex == state.chapterIndex }
+			val ch = activeChapter ?: return@derivedStateOf 0f
+			if (ch.blocks.isEmpty()) return@derivedStateOf 0f
+			val layout = listState.layoutInfo
+			val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+			if (loadedChapters.lastOrNull()?.chapterIndex == ch.chapterIndex &&
+				lastVisible >= streamItems.lastIndex && !listState.canScrollForward
+			) {
+				1f
+			} else {
+				val blockIdx = when (val item = activeItem) {
+					is StreamItem.BlockItem -> item.blockIndexInChapter.coerceIn(0, ch.blocks.lastIndex)
+					else -> 0
+				}
+				val off = ch.blockStartOffsets.getOrElse(blockIdx) { 0 }
+				(off.toFloat() / ch.totalChars.toFloat()).coerceIn(0f, 1f)
+			}
 		}
 	}
 
-	// Persist progress on scroll
-	LaunchedEffect(state.chapterIndex, listState.firstVisibleItemIndex, blocks) {
-		if (blocks.isEmpty()) return@LaunchedEffect
-		val idx = listState.firstVisibleItemIndex.coerceIn(0, blocks.lastIndex)
-		val charOffset = blockStartOffsets.getOrElse(idx) { 0 }
-		callbacks.onCharOffsetChanged(state.chapterIndex, charOffset, progressFraction)
+	val isCurrentBookmarked by remember(bookmarks, activeChapterIndex) {
+		derivedStateOf {
+			bookmarks.any { it.chapterIndex == activeChapterIndex }
+		}
 	}
 
-	// Auto-scroll loop
-	LaunchedEffect(autoScrollActive, prefs.autoScrollSpeed, state.chapterIndex) {
+	// Persist progress on scroll across continuous chapters
+	LaunchedEffect(activeChapterIndex, listState.firstVisibleItemIndex, loadedChapters) {
+		val ch = activeChapter ?: return@LaunchedEffect
+		if (ch.blocks.isEmpty()) return@LaunchedEffect
+		val blockIdx = when (val item = activeItem) {
+			is StreamItem.BlockItem -> item.blockIndexInChapter.coerceIn(0, ch.blocks.lastIndex)
+			else -> 0
+		}
+		val charOffset = ch.blockStartOffsets.getOrElse(blockIdx) { 0 }
+		callbacks.onCharOffsetChanged(ch.chapterIndex, charOffset, progressFraction)
+	}
+
+	// Auto-scroll loop (flows seamlessly across chapters as they auto-append)
+	LaunchedEffect(autoScrollActive, prefs.autoScrollSpeed) {
 		if (!autoScrollActive) return@LaunchedEffect
 		while (autoScrollActive) {
 			val pxPerFrame = prefs.autoScrollSpeed * 0.9f
 			val consumed = listState.scrollBy(pxPerFrame)
-			if (consumed == 0f && !listState.canScrollForward) {
+			val hasMoreChapters = (loadedChapters.lastOrNull()?.chapterIndex ?: 0) < state.chapters.lastIndex
+			if (consumed == 0f && !listState.canScrollForward && !appendingNext && !hasMoreChapters) {
 				autoScrollActive = false
 			}
 			delay(16L)
@@ -725,40 +906,37 @@ internal fun KurohaNovelReaderScreen(
 	}
 
 	// Volume key page turn handler
-	LaunchedEffect(volumeKeyEvents, prefs.isRtl, state.chapterIndex, blocks) {
+	LaunchedEffect(volumeKeyEvents, prefs.isRtl, streamItems) {
 		volumeKeyEvents.collect { dir ->
 			val step = (listState.layoutInfo.viewportSize.height * 0.85f).coerceAtLeast(300f)
 			if (dir > 0) {
-				val scrolled = listState.scrollBy(step)
-				if (scrolled == 0f && !listState.canScrollForward && state.chapterIndex < state.chapters.lastIndex) {
-					callbacks.onSelectChapter(state.chapterIndex + 1)
-				}
+				listState.scrollBy(step)
 			} else {
 				val scrolled = listState.scrollBy(-step)
-				if (scrolled == 0f && !listState.canScrollBackward && state.chapterIndex > 0) {
-					callbacks.onSelectChapter(state.chapterIndex - 1)
+				if (scrolled == 0f && !listState.canScrollBackward && activeChapterIndex > 0) {
+					callbacks.onSelectChapter(activeChapterIndex - 1)
 				}
 			}
 		}
 	}
 
-	fun speakFrom(index: Int) {
+	fun speakFrom(streamIdx: Int) {
 		val engine = ttsEngine ?: return
-		if (!ttsReady || blocks.isEmpty()) return
-		var nextIdx = index.coerceAtLeast(0)
-		while (nextIdx < blocks.size && blockPlainText(blocks[nextIdx]).isBlank()) {
+		if (!ttsReady || streamItems.isEmpty()) return
+		var nextIdx = streamIdx.coerceAtLeast(0)
+		while (nextIdx < streamItems.size) {
+			val item = streamItems[nextIdx]
+			if (item is StreamItem.BlockItem && blockPlainText(item.block).isNotBlank()) break
 			nextIdx++
 		}
-		if (nextIdx >= blocks.size) {
+		if (nextIdx >= streamItems.size) {
 			ttsActive = false
 			ttsPaused = false
-			ttsBlockIndex = -1
-			if (state.chapterIndex < state.chapters.lastIndex) {
-				callbacks.onSelectChapter(state.chapterIndex + 1)
-			}
+			ttsStreamIndex = -1
 			return
 		}
-		ttsBlockIndex = nextIdx
+		val item = streamItems[nextIdx] as StreamItem.BlockItem
+		ttsStreamIndex = nextIdx
 		ttsActive = true
 		ttsPaused = false
 		prefs.ttsVoiceName?.let { wanted ->
@@ -788,31 +966,32 @@ internal fun KurohaNovelReaderScreen(
 		scope.launch {
 			listState.animateScrollToItem((nextIdx - 1).coerceAtLeast(0))
 		}
-		engine.speak(blockPlainText(blocks[nextIdx]), TextToSpeech.QUEUE_FLUSH, null, "blk_$nextIdx")
+		engine.speak(blockPlainText(item.block), TextToSpeech.QUEUE_FLUSH, null, "blk_$nextIdx")
 	}
 
 	fun stopTts() {
 		ttsEngine?.stop()
 		ttsActive = false
 		ttsPaused = false
-		ttsBlockIndex = -1
+		ttsStreamIndex = -1
 	}
 
-	LaunchedEffect(state.chapterIndex) {
+	LaunchedEffect(streamResetCounter) {
 		if (ttsActive) stopTts()
 	}
 
-	val searchMatchIndices = remember(blocks, searchQuery) {
+	val searchMatchIndices = remember(streamItems, searchQuery) {
 		val q = searchQuery.trim()
 		if (q.isEmpty()) emptyList()
-		else blocks.mapIndexedNotNull { idx, block ->
-			if (blockPlainText(block).contains(q, ignoreCase = true)) idx else null
+		else streamItems.mapIndexedNotNull { idx, item ->
+			if (item is StreamItem.BlockItem && blockPlainText(item.block).contains(q, ignoreCase = true)) idx else null
 		}
 	}
-	var currentMatchCursor by remember(searchQuery, state.chapterIndex) { mutableIntStateOf(0) }
+	var currentMatchCursor by remember(searchQuery, streamResetCounter) { mutableIntStateOf(0) }
 
-	val minutesRemaining = remember(totalWords, progressFraction) {
-		val wordsLeft = (totalWords * (1f - progressFraction)).roundToInt().coerceAtLeast(0)
+	val minutesRemaining = remember(activeChapter, progressFraction) {
+		val words = activeChapter?.totalWords ?: 0
+		val wordsLeft = (words * (1f - progressFraction)).roundToInt().coerceAtLeast(0)
 		ceil(wordsLeft / 230.0).toInt().coerceAtLeast(1)
 	}
 
@@ -927,122 +1106,114 @@ internal fun KurohaNovelReaderScreen(
 							start = pageHorizontal,
 							end = pageHorizontal,
 							top = statusBarTop + (if (prefs.showInfoBar) 44.dp else 16.dp) + pageVertical,
-							bottom = pageVertical + 112.dp,
+							bottom = pageVertical + 128.dp,
 						),
 					) {
-						if (state.chapterTitle.isNotBlank()) {
-							item(key = "chapter_header") {
-								Column(modifier = Modifier.padding(bottom = 22.dp)) {
-									Text(
-										text = state.chapterTitle,
-										fontSize = (prefs.fontSizeSp + 5f).sp,
-										lineHeight = ((prefs.fontSizeSp + 5f) * 1.25f).sp,
-										fontFamily = fontFamily,
-										fontWeight = FontWeight.Bold,
-										color = palette.text,
-									)
-									if (prefs.chapterDivider) {
-										Spacer(Modifier.height(14.dp))
-										HorizontalDivider(
-											thickness = 1.dp,
-											color = palette.secondary.copy(alpha = 0.25f),
+						itemsIndexed(
+							items = streamItems,
+							key = { _, item -> item.key },
+						) { streamIdx, item ->
+							when (item) {
+								is StreamItem.ChapterHeader -> {
+									Column(
+										modifier = Modifier
+											.fillMaxWidth()
+											.padding(
+												top = if (item.isFirstInStream) 0.dp else 44.dp,
+												bottom = 22.dp,
+											),
+									) {
+										if (!item.isFirstInStream && prefs.chapterDivider) {
+											HorizontalDivider(
+												thickness = 1.dp,
+												color = palette.secondary.copy(alpha = 0.22f),
+											)
+											Spacer(Modifier.height(28.dp))
+										}
+										Text(
+											text = item.chapterTitle,
+											fontSize = (prefs.fontSizeSp + 5f).sp,
+											lineHeight = ((prefs.fontSizeSp + 5f) * 1.25f).sp,
+											fontFamily = fontFamily,
+											fontWeight = FontWeight.Bold,
+											color = palette.text,
+										)
+										if (prefs.chapterDivider) {
+											Spacer(Modifier.height(14.dp))
+											HorizontalDivider(
+												thickness = 1.dp,
+												color = palette.secondary.copy(alpha = 0.25f),
+											)
+										}
+									}
+								}
+
+								is StreamItem.BlockItem -> {
+									val isSpoken = ttsActive && ttsStreamIndex == streamIdx
+									val isHighlighted = (item.chapterIndex to item.blockIndexInChapter) in highlightedKeys
+									val blockModifier = when {
+										isSpoken -> Modifier
+											.fillMaxWidth()
+											.clip(MaterialTheme.shapes.small)
+											.background(cs.primaryContainer.copy(alpha = 0.35f))
+											.padding(horizontal = 8.dp, vertical = 4.dp)
+										isHighlighted -> Modifier
+											.fillMaxWidth()
+											.clip(MaterialTheme.shapes.small)
+											.background(cs.tertiaryContainer.copy(alpha = 0.30f))
+											.padding(horizontal = 8.dp, vertical = 4.dp)
+										else -> Modifier.fillMaxWidth()
+									}.pointerInput(item.key, prefs.pagedMode, prefs.pagedTapGestures, prefs.isRtl) {
+										detectTapGestures(
+											onTap = { offset ->
+												val vp = listState.layoutInfo.viewportSize
+												handleTap(offset.x, vp.width.toFloat(), vp.height.toFloat())
+											},
+											onLongPress = {
+												toggleHighlight(
+													chapterIndex = item.chapterIndex,
+													chapterTitle = item.chapterTitle,
+													blockIdx = item.blockIndexInChapter,
+													block = item.block,
+												)
+											},
 										)
 									}
+									NovelBlockView(
+										block = item.block,
+										prefs = prefs,
+										palette = palette,
+										fontFamily = fontFamily,
+										bodyTextAlign = bodyTextAlign,
+										highlightQuery = searchQuery.trim(),
+										highlightColor = cs.tertiaryContainer,
+										modifier = blockModifier,
+									)
 								}
 							}
 						}
 
-						itemsIndexed(
-							items = blocks,
-							key = { idx, _ -> "blk_${state.chapterIndex}_$idx" },
-						) { idx, block ->
-							val isSpoken = ttsActive && ttsBlockIndex == idx
-							val isHighlighted = idx in currentChapterHighlightedBlocks
-							val blockModifier = when {
-								isSpoken -> Modifier
-									.fillMaxWidth()
-									.clip(MaterialTheme.shapes.small)
-									.background(cs.primaryContainer.copy(alpha = 0.35f))
-									.padding(horizontal = 8.dp, vertical = 4.dp)
-								isHighlighted -> Modifier
-									.fillMaxWidth()
-									.clip(MaterialTheme.shapes.small)
-									.background(cs.tertiaryContainer.copy(alpha = 0.30f))
-									.padding(horizontal = 8.dp, vertical = 4.dp)
-								else -> Modifier.fillMaxWidth()
-							}.pointerInput(idx, prefs.pagedMode, prefs.pagedTapGestures, prefs.isRtl) {
-								detectTapGestures(
-									onTap = { offset ->
-										val vp = listState.layoutInfo.viewportSize
-										handleTap(offset.x, vp.width.toFloat(), vp.height.toFloat())
-									},
-									onLongPress = { toggleHighlight(idx) },
-								)
-							}
-							NovelBlockView(
-								block = block,
-								prefs = prefs,
-								palette = palette,
-								fontFamily = fontFamily,
-								bodyTextAlign = bodyTextAlign,
-								highlightQuery = searchQuery.trim(),
-								highlightColor = cs.tertiaryContainer,
-								modifier = blockModifier,
-							)
-						}
-
-						item(key = "chapter_end_nav") {
-							val hasPrev = state.chapterIndex > 0
-							val hasNext = state.chapterIndex < state.chapters.lastIndex
-							Surface(
-								modifier = Modifier
-									.fillMaxWidth()
-									.padding(top = 36.dp),
-								shape = MaterialTheme.shapes.extraLarge,
-								color = cs.surfaceContainerHigh,
-								tonalElevation = 1.dp,
-							) {
-								Column(
-									modifier = Modifier.padding(20.dp),
-									verticalArrangement = Arrangement.spacedBy(12.dp),
+						if (appendingNext) {
+							item(key = "continuous_loading") {
+								Box(
+									modifier = Modifier
+										.fillMaxWidth()
+										.padding(vertical = 28.dp),
+									contentAlignment = Alignment.Center,
 								) {
-									Text(
-										text = if (hasNext) "End of chapter" else "Latest chapter reached",
-										style = MaterialTheme.typography.labelLarge,
-										color = cs.primary,
-									)
-									if (hasNext) {
-										val nextTitle = state.chapters.getOrNull(state.chapterIndex + 1)?.name
-											?: "Chapter ${state.chapterIndex + 2}"
-										Text(
-											text = nextTitle,
-											style = MaterialTheme.typography.titleMedium,
-											fontWeight = FontWeight.SemiBold,
-											color = cs.onSurface,
-											maxLines = 2,
-											overflow = TextOverflow.Ellipsis,
-										)
-									}
-									Row(
-										modifier = Modifier.fillMaxWidth(),
-										horizontalArrangement = Arrangement.spacedBy(10.dp),
-									) {
-										if (hasPrev) {
-											OutlinedButton(
-												onClick = { callbacks.onSelectChapter(state.chapterIndex - 1) },
-												modifier = Modifier.weight(1f),
-											) {
-												Text("Previous")
-											}
-										}
-										if (hasNext) {
-											Button(
-												onClick = { callbacks.onSelectChapter(state.chapterIndex + 1) },
-												modifier = Modifier.weight(1f),
-											) {
-												Text("Next chapter")
-											}
-										}
+									LoadingIndicator(modifier = Modifier.size(32.dp))
+								}
+							}
+						} else if (appendError != null) {
+							item(key = "continuous_retry") {
+								Box(
+									modifier = Modifier
+										.fillMaxWidth()
+										.padding(vertical = 20.dp),
+									contentAlignment = Alignment.Center,
+								) {
+									OutlinedButton(onClick = { appendError = null }) {
+										Text("Retry loading next chapter")
 									}
 								}
 							}
@@ -1069,6 +1240,7 @@ internal fun KurohaNovelReaderScreen(
 							.fillMaxWidth()
 							.statusBarsPadding(),
 					) {
+						val infoTint = palette.secondary.copy(alpha = 0.82f)
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
@@ -1077,19 +1249,49 @@ internal fun KurohaNovelReaderScreen(
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							Text(
-								text = state.chapterTitle.ifBlank { state.bookTitle },
+								text = activeChapterTitle.ifBlank { state.bookTitle },
 								style = MaterialTheme.typography.labelMedium,
-								color = palette.secondary.copy(alpha = 0.82f),
+								color = infoTint,
 								maxLines = 1,
 								overflow = TextOverflow.Ellipsis,
 								modifier = Modifier.weight(1f),
 							)
-							Spacer(Modifier.width(12.dp))
-							Text(
-								text = "${(progressFraction * 100f).roundToInt()}% · ${minutesRemaining}m · ${state.chapterIndex + 1}/${max(1, state.chapters.size)}",
-								style = MaterialTheme.typography.labelMedium,
-								color = palette.secondary.copy(alpha = 0.82f),
-							)
+							Spacer(Modifier.width(10.dp))
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								horizontalArrangement = Arrangement.spacedBy(8.dp),
+							) {
+								Text(
+									text = "${activeChapterIndex + 1}/${max(1, state.chapters.size)} · ${(progressFraction * 100f).roundToInt()}% · ${minutesRemaining}m",
+									style = MaterialTheme.typography.labelMedium,
+									color = infoTint,
+								)
+								if (batteryPercent >= 0) {
+									Row(
+										verticalAlignment = Alignment.CenterVertically,
+										horizontalArrangement = Arrangement.spacedBy(2.dp),
+									) {
+										Icon(
+											painter = painterResource(
+												if (isBatteryCharging) R.drawable.ic_battery_charging else R.drawable.ic_battery_outline,
+											),
+											contentDescription = null,
+											tint = infoTint,
+											modifier = Modifier.size(14.dp),
+										)
+										Text(
+											text = "$batteryPercent%",
+											style = MaterialTheme.typography.labelMedium,
+											color = infoTint,
+										)
+									}
+								}
+								Text(
+									text = timeText,
+									style = MaterialTheme.typography.labelMedium,
+									color = infoTint,
+								)
+							}
 						}
 						HorizontalDivider(
 							thickness = 0.5.dp,
@@ -1099,7 +1301,7 @@ internal fun KurohaNovelReaderScreen(
 				}
 			}
 
-			// Edge-to-edge Kuroha M3E Top App Bar (exact Manga Reader activity_reader.xml dimensions)
+			// Edge-to-edge Kuroha M3E Top App Bar (exact Manga Reader MaterialToolbar 64.dp proportions)
 			AnimatedVisibility(
 				visible = chromeVisible,
 				enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180)),
@@ -1120,8 +1322,8 @@ internal fun KurohaNovelReaderScreen(
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.heightIn(min = 56.dp)
-								.padding(start = 0.dp, end = 12.dp),
+								.heightIn(min = 64.dp)
+								.padding(start = 4.dp, end = 12.dp),
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							IconButton(
@@ -1134,6 +1336,7 @@ internal fun KurohaNovelReaderScreen(
 									tint = cs.onSurface,
 								)
 							}
+							Spacer(Modifier.width(12.dp))
 							Column(
 								modifier = Modifier
 									.weight(1f)
@@ -1147,10 +1350,10 @@ internal fun KurohaNovelReaderScreen(
 									maxLines = 1,
 									overflow = TextOverflow.Ellipsis,
 								)
-								if (state.chapterTitle.isNotBlank()) {
+								if (activeChapterTitle.isNotBlank()) {
 									Spacer(Modifier.height(3.dp))
 									Text(
-										text = state.chapterTitle,
+										text = activeChapterTitle,
 										style = MaterialTheme.typography.bodySmall,
 										color = cs.onSurfaceVariant,
 										maxLines = 1,
@@ -1245,7 +1448,7 @@ internal fun KurohaNovelReaderScreen(
 				modifier = Modifier
 					.align(Alignment.BottomCenter)
 					.navigationBarsPadding()
-					.padding(bottom = if (chromeVisible) 88.dp else 20.dp, start = 16.dp, end = 16.dp),
+					.padding(bottom = if (chromeVisible) 104.dp else 20.dp, start = 16.dp, end = 16.dp),
 			) {
 				Surface(
 					shape = CircleShape,
@@ -1259,7 +1462,7 @@ internal fun KurohaNovelReaderScreen(
 						horizontalArrangement = Arrangement.spacedBy(4.dp),
 					) {
 						IconButton(
-							onClick = { speakFrom((ttsBlockIndex - 1).coerceAtLeast(0)) },
+							onClick = { speakFrom((ttsStreamIndex - 1).coerceAtLeast(0)) },
 							modifier = Modifier.size(40.dp),
 						) {
 							Icon(
@@ -1271,7 +1474,7 @@ internal fun KurohaNovelReaderScreen(
 						FilledIconButton(
 							onClick = {
 								if (ttsPaused) {
-									speakFrom(ttsBlockIndex.coerceAtLeast(0))
+									speakFrom(ttsStreamIndex.coerceAtLeast(0))
 								} else {
 									ttsEngine?.stop()
 									ttsPaused = true
@@ -1285,7 +1488,7 @@ internal fun KurohaNovelReaderScreen(
 							)
 						}
 						IconButton(
-							onClick = { speakFrom(ttsBlockIndex + 1) },
+							onClick = { speakFrom(ttsStreamIndex + 1) },
 							modifier = Modifier.size(40.dp),
 						) {
 							Icon(
@@ -1299,7 +1502,7 @@ internal fun KurohaNovelReaderScreen(
 								val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f)
 								val next = speeds.firstOrNull { it > prefs.ttsSpeed + 0.05f } ?: speeds.first()
 								updatePrefs { it.copy(ttsSpeed = next) }
-								if (!ttsPaused) speakFrom(ttsBlockIndex.coerceAtLeast(0))
+								if (!ttsPaused) speakFrom(ttsStreamIndex.coerceAtLeast(0))
 							},
 							contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
 							modifier = Modifier.height(36.dp),
@@ -1320,16 +1523,15 @@ internal fun KurohaNovelReaderScreen(
 				}
 			}
 
-			val tappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
-
-			// Centered Kuroha M3E Floating Bottom Toolbar (exact Manga Reader FloatingToolbarLayout position & customizable controls)
+			// Centered Kuroha M3E Floating Bottom Toolbar (exact Manga Reader FloatingToolbarLayout proportions & position)
 			AnimatedVisibility(
 				visible = chromeVisible,
 				enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
 				exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
 				modifier = Modifier
 					.align(Alignment.BottomCenter)
-					.padding(start = 16.dp, end = 16.dp, bottom = tappableBottom + 16.dp),
+					.navigationBarsPadding()
+					.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
 			) {
 				val activeControls = remember(prefs.bottomBarLayout) {
 					prefs.bottomBarLayout.filter { it.second }.map { it.first }
@@ -1345,25 +1547,21 @@ internal fun KurohaNovelReaderScreen(
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.heightIn(min = 60.dp)
-								.padding(horizontal = 8.dp, vertical = 6.dp),
+								.heightIn(min = 76.dp)
+								.padding(horizontal = 16.dp, vertical = 12.dp),
 							verticalAlignment = Alignment.CenterVertically,
+							horizontalArrangement = Arrangement.spacedBy(4.dp),
 						) {
-							val hasPrev = state.chapterIndex > 0
-							val hasNext = state.chapterIndex < state.chapters.lastIndex
+							val hasPrev = activeChapterIndex > 0
+							val hasNext = activeChapterIndex < state.chapters.lastIndex
 
-							activeControls.forEachIndexed { idx, ctrl ->
-								val btnMod = if (idx == 0 && activeControls.size > 1 && ctrl != NovelBarControl.SLIDER) {
-									Modifier.padding(end = 8.dp).size(48.dp)
-								} else {
-									Modifier.size(48.dp)
-								}
+							activeControls.forEachIndexed { _, ctrl ->
 								when (ctrl) {
 									NovelBarControl.PREV_CHAPTER -> {
 										IconButton(
-											onClick = { if (hasPrev) callbacks.onSelectChapter(state.chapterIndex - 1) },
+											onClick = { if (hasPrev) callbacks.onSelectChapter(activeChapterIndex - 1) },
 											enabled = hasPrev,
-											modifier = btnMod,
+											modifier = Modifier.size(48.dp),
 										) {
 											Icon(
 												painter = painterResource(R.drawable.ic_prev),
@@ -1379,10 +1577,18 @@ internal fun KurohaNovelReaderScreen(
 											value = sliderValue,
 											onValueChange = { sliderValue = it },
 											onValueChangeFinished = {
-												if (blocks.isNotEmpty()) {
-													val targetChar = (sliderValue * totalChars).toInt()
-													val idx = blockStartOffsets.indexOfLast { it <= targetChar }.coerceAtLeast(0)
-													scope.launch { listState.scrollToItem(idx) }
+												val ch = activeChapter
+												if (ch != null && ch.blocks.isNotEmpty()) {
+													val targetChar = (sliderValue * ch.totalChars).toInt()
+													val targetBlockIdx = ch.blockStartOffsets.indexOfLast { it <= targetChar }.coerceAtLeast(0)
+													val targetStreamIdx = streamItems.indexOfFirst {
+														it is StreamItem.BlockItem &&
+															it.chapterIndex == ch.chapterIndex &&
+															it.blockIndexInChapter == targetBlockIdx
+													}
+													if (targetStreamIdx >= 0) {
+														scope.launch { listState.scrollToItem(targetStreamIdx) }
+													}
 												}
 											},
 											colors = SliderDefaults.colors(
@@ -1392,13 +1598,13 @@ internal fun KurohaNovelReaderScreen(
 											),
 											modifier = Modifier
 												.weight(1f)
-												.padding(horizontal = 4.dp),
+												.padding(horizontal = 10.dp),
 										)
 									}
 
 									NovelBarControl.NEXT_CHAPTER -> {
 										IconButton(
-											onClick = { if (hasNext) callbacks.onSelectChapter(state.chapterIndex + 1) },
+											onClick = { if (hasNext) callbacks.onSelectChapter(activeChapterIndex + 1) },
 											enabled = hasNext,
 											modifier = Modifier.size(48.dp),
 										) {
@@ -1452,7 +1658,7 @@ internal fun KurohaNovelReaderScreen(
 												if (ttsActive) {
 													stopTts()
 												} else {
-													val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
+													val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, streamItems.lastIndex))
 													speakFrom(startIdx)
 												}
 											},
@@ -1476,22 +1682,23 @@ internal fun KurohaNovelReaderScreen(
 									NovelBarControl.BOOKMARK -> {
 										IconButton(
 											onClick = {
-												val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
-												val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
-													?.ifBlank { state.chapterTitle }
-													?: state.chapterTitle
+												val curItem = activeItem
+												val blockIdx = (curItem as? StreamItem.BlockItem)?.blockIndexInChapter ?: 0
+												val excerpt = (curItem as? StreamItem.BlockItem)?.let { blockPlainText(it.block).take(90) }
+													?.ifBlank { activeChapterTitle }
+													?: activeChapterTitle
 												if (isCurrentBookmarked) {
 													persistNovelBookmarkChange(addonDataDir) { list ->
-														list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
+														list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == activeChapterIndex }
 													}
 												} else {
 													persistNovelBookmarkChange(addonDataDir) { list ->
 														list.add(
 															NovelBookmark(
-																id = "${state.chapterIndex}_${System.currentTimeMillis()}",
+																id = "${activeChapterIndex}_${System.currentTimeMillis()}",
 																bookTitle = state.bookTitle,
-																chapterIndex = state.chapterIndex,
-																chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
+																chapterIndex = activeChapterIndex,
+																chapterTitle = activeChapterTitle.ifBlank { "Chapter ${activeChapterIndex + 1}" },
 																blockIndex = blockIdx,
 																excerpt = excerpt,
 																createdAt = System.currentTimeMillis(),
@@ -1560,22 +1767,23 @@ internal fun KurohaNovelReaderScreen(
 			availableVoices = availableVoices,
 			onUpdatePrefs = ::updatePrefs,
 			onToggleBookmark = {
-				val blockIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
-				val excerpt = blocks.getOrNull(blockIdx)?.let(::blockPlainText)?.take(90)
-					?.ifBlank { state.chapterTitle }
-					?: state.chapterTitle
+				val curItem = activeItem
+				val blockIdx = (curItem as? StreamItem.BlockItem)?.blockIndexInChapter ?: 0
+				val excerpt = (curItem as? StreamItem.BlockItem)?.let { blockPlainText(it.block).take(90) }
+					?.ifBlank { activeChapterTitle }
+					?: activeChapterTitle
 				if (isCurrentBookmarked) {
 					persistNovelBookmarkChange(addonDataDir) { list ->
-						list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == state.chapterIndex }
+						list.removeAll { it.bookTitle == state.bookTitle && it.chapterIndex == activeChapterIndex }
 					}
 				} else {
 					persistNovelBookmarkChange(addonDataDir) { list ->
 						list.add(
 							NovelBookmark(
-								id = "${state.chapterIndex}_${System.currentTimeMillis()}",
+								id = "${activeChapterIndex}_${System.currentTimeMillis()}",
 								bookTitle = state.bookTitle,
-								chapterIndex = state.chapterIndex,
-								chapterTitle = state.chapterTitle.ifBlank { "Chapter ${state.chapterIndex + 1}" },
+								chapterIndex = activeChapterIndex,
+								chapterTitle = activeChapterTitle.ifBlank { "Chapter ${activeChapterIndex + 1}" },
 								blockIndex = blockIdx,
 								excerpt = excerpt,
 								createdAt = System.currentTimeMillis(),
@@ -1593,7 +1801,7 @@ internal fun KurohaNovelReaderScreen(
 				if (ttsActive) {
 					stopTts()
 				} else {
-					val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, blocks.lastIndex))
+					val startIdx = listState.firstVisibleItemIndex.coerceIn(0, max(0, streamItems.lastIndex))
 					speakFrom(startIdx)
 				}
 				showConfigSheet = false
@@ -1617,7 +1825,7 @@ internal fun KurohaNovelReaderScreen(
 	if (showChaptersSheet) {
 		NovelChaptersBookmarksSheet(
 			chapters = state.chapters,
-			currentChapterIndex = state.chapterIndex,
+			currentChapterIndex = activeChapterIndex,
 			highlights = highlights,
 			bookmarks = bookmarks,
 			initialTab = chaptersInitialTab,
@@ -1629,8 +1837,11 @@ internal fun KurohaNovelReaderScreen(
 			onSelectHighlight = { hl ->
 				showChaptersSheet = false
 				chromeVisible = false
-				if (hl.chapterIndex == state.chapterIndex) {
-					scope.launch { listState.animateScrollToItem(hl.blockIndex.coerceAtLeast(0)) }
+				val targetStreamIdx = streamItems.indexOfFirst {
+					it is StreamItem.BlockItem && it.chapterIndex == hl.chapterIndex && it.blockIndexInChapter == hl.blockIndex
+				}
+				if (targetStreamIdx >= 0) {
+					scope.launch { listState.animateScrollToItem(targetStreamIdx) }
 				} else {
 					callbacks.onSelectChapter(hl.chapterIndex)
 				}
@@ -1644,8 +1855,11 @@ internal fun KurohaNovelReaderScreen(
 			onSelectBookmark = { bm ->
 				showChaptersSheet = false
 				chromeVisible = false
-				if (bm.chapterIndex == state.chapterIndex) {
-					scope.launch { listState.animateScrollToItem(bm.blockIndex.coerceAtLeast(0)) }
+				val targetStreamIdx = streamItems.indexOfFirst {
+					it is StreamItem.BlockItem && it.chapterIndex == bm.chapterIndex && it.blockIndexInChapter == bm.blockIndex
+				}
+				if (targetStreamIdx >= 0) {
+					scope.launch { listState.animateScrollToItem(targetStreamIdx) }
 				} else {
 					callbacks.onSelectChapter(bm.chapterIndex)
 				}
@@ -2342,7 +2556,7 @@ private fun NovelThemeEditorContent(
 }
 
 @Composable
-private fun ExpressiveChoiceRow(
+internal fun ExpressiveChoiceRow(
 	title: String,
 	choices: List<Pair<String, String>>,
 	selected: String,

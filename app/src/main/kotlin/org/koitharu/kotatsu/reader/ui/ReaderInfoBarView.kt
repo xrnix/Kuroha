@@ -244,6 +244,8 @@ class ReaderInfoBarView @JvmOverloads constructor(
 	@SuppressLint("StringFormatMatches")
 	fun update(state: ReaderUiState?) {
 		text = if (state != null) {
+			val remainingPages = (state.totalPages - state.currentPage).coerceAtLeast(1)
+			val estMinutes = kotlin.math.ceil(remainingPages / 4.0).toInt().coerceAtLeast(1)
 			context.getString(
 				R.string.reader_info_pattern,
 				state.chapterNumber,
@@ -254,7 +256,7 @@ class ReaderInfoBarView @JvmOverloads constructor(
 				"     " + context.getString(R.string.percent_string_pattern, (state.percent * 100).format())
 			} else {
 				""
-			}
+			} + "     ${estMinutes}m"
 		} else {
 			""
 		}
