@@ -35,7 +35,7 @@
 			android:ellipsize="end"
 			android:maxLines="1"
 			android:paddingHorizontal="16dp"
-			android:paddingBottom="6dp"
+			android:paddingBottom="8dp"
 			android:textAppearance="?attr/textAppearanceBodySmall"
 			android:textColor="?colorOnSurfaceVariant"
 			android:visibility="gone"
@@ -47,11 +47,13 @@
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
 			android:layout_marginHorizontal="16dp"
-			android:layout_marginBottom="4dp"
+			android:layout_marginBottom="6dp"
 			android:indeterminate="true"
 			android:visibility="gone"
 			app:hideAnimationBehavior="escape"
+			app:indicatorColor="?colorPrimary"
 			app:showAnimationBehavior="inward"
+			app:trackColor="?colorSurfaceContainerHighest"
 			app:trackCornerRadius="4dp"
 			app:trackThickness="4dp" />
 
@@ -61,15 +63,16 @@
 			android:layout_height="wrap_content"
 			android:clipToPadding="false"
 			android:paddingHorizontal="16dp"
-			android:paddingBottom="4dp"
+			android:paddingBottom="8dp"
 			android:scrollbars="none">
 
 			<org.koitharu.kotatsu.core.ui.widgets.ChipsView
 				android:id="@+id/chipsSummary"
 				android:layout_width="wrap_content"
 				android:layout_height="wrap_content"
-				android:paddingVertical="4dp"
-				app:chipStyle="@style/Widget.Kotatsu.Expressive.Chip.Filter"
+				android:paddingVertical="2dp"
+				app:chipSpacingHorizontal="8dp"
+				app:chipStyle="@style/Widget.Kotatsu.Expressive.Chip.DownloadsPill"
 				app:singleLine="true"
 				tools:ignore="SpeakableTextPresentCheck" />
 
@@ -125,7 +128,8 @@
 		android:layout_height="match_parent"
 		android:clipToPadding="false"
 		android:orientation="vertical"
-		android:padding="@dimen/list_spacing_normal"
+		android:paddingHorizontal="16dp"
+		android:paddingVertical="8dp"
 		android:scrollbars="vertical"
 		app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
 		app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior"

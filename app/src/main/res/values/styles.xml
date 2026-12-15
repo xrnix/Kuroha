@@ -683,6 +683,18 @@
 		<item name="android:includeFontPadding">false</item>
 	</style>
 
+	<style name="Widget.Kotatsu.Expressive.Chip.DownloadsPill" parent="Widget.Material3.Chip.Assist">
+		<item name="android:includeFontPadding">false</item>
+		<item name="chipBackgroundColor">?colorSurfaceContainer</item>
+		<item name="chipStrokeWidth">0dp</item>
+		<item name="chipCornerRadius">999dp</item>
+		<item name="chipMinHeight">34dp</item>
+		<item name="ensureMinTouchTargetSize">false</item>
+		<item name="android:textColor">?colorOnSurfaceVariant</item>
+		<item name="chipIconTint">?colorOnSurfaceVariant</item>
+		<item name="closeIconTint">?colorOnSurfaceVariant</item>
+	</style>
+
 	<style name="Widget.Kotatsu.Expressive.TabLayout" parent="Widget.Material3.TabLayout">
 		<item name="android:includeFontPadding">false</item>
 	</style>

@@ -66,6 +66,7 @@ object RustSourcesBridge {
 
 	init {
 		isNativeLoaded = try {
+			runCatching { System.loadLibrary("c++_shared") }
 			System.loadLibrary("kuroha_sources_jni")
 			true
 		} catch (e: UnsatisfiedLinkError) {
