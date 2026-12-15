@@ -1,16 +1,17 @@
 [package]
-name = "kuroha-sources-jni"
+name = "kuroha-jni"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "kuroha_sources_jni"
-crate-type = ["cdylib", "rlib"]
+name = "kuroha_sources"
+crate-type = ["cdylib"]
 
 [dependencies]
-jni = "0.21"
 kuroha-sources = { path = "../kuroha-sources" }
+jni = "0.21"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "time"] }
+url = "2.5"

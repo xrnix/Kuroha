@@ -765,8 +765,8 @@ private fun DownloadCard(
 				if ((isRunning || isQueued) && item.max > 0) {
 					Surface(
 						shape = RoundedCornerShape(50),
-						color = if (item.canPause) colors.primaryContainer else colors.surfaceContainerHigh,
-						contentColor = if (item.canPause) colors.onPrimaryContainer else colors.onSurfaceVariant,
+						color = if (item.canPause) colors.primary else colors.surfaceContainerHigh,
+						contentColor = if (item.canPause) colors.onPrimary else colors.onSurfaceVariant,
 					) {
 						Text(
 							text = "${(item.percent * 100f).roundToInt()}%",
@@ -805,7 +805,7 @@ private fun DownloadCard(
 					verticalAlignment = Alignment.CenterVertically,
 				) {
 					if (item.canPause) {
-						FilledTonalButton(
+						Button(
 							onClick = {
 								haptic(HapticEffect.CONFIRM)
 								onPauseClick()

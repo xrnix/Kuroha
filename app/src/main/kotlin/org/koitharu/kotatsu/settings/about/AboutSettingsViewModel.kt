@@ -14,7 +14,7 @@ import org.koitharu.kotatsu.core.github.AppUpdateRepository
 import org.koitharu.kotatsu.core.github.AppVersion
 import org.koitharu.kotatsu.core.logs.AppLogger
 import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
+import org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseViewModel
 import org.koitharu.kotatsu.core.util.ext.MutableEventFlow
@@ -25,14 +25,13 @@ import javax.inject.Inject
 @HiltViewModel
 class AboutSettingsViewModel @Inject constructor(
 	private val appUpdateRepository: AppUpdateRepository,
-	private val parsersUpdater: ParsersUpdater,
+	private val kurohaSourcesManager: KurohaSourcesManager,
 	private val settings: AppSettings,
 	private val appLogger: AppLogger,
 ) : BaseViewModel() {
 
-	/** Whether this build, on this phone, takes newer parsers than its own, and the user has not turned that off. */
 	val isParsersUpdateSupported: Boolean
-		get() = parsersUpdater.isOn
+		get() = kurohaSourcesManager.isActivated
 
 	/** The parsers in use, and again whenever newer ones are. */
 	val parsers = ActiveParsers.observe().map {
@@ -70,7 +69,7 @@ class AboutSettingsViewModel @Inject constructor(
 
 	fun checkParsers() {
 		launchLoadingJob {
-			onParsersChecked.call(runCatchingCancellable { parsersUpdater.checkNow() })
+			onParsersChecked.call(kurohaSourcesManager.refresh().map { it > 0 })
 		}
 	}
 

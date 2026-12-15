@@ -38,6 +38,8 @@ import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaHandler
 import org.koitharu.kotatsu.core.image.AvifImageDecoder
 import org.koitharu.kotatsu.core.image.CbzFetcher
 import org.koitharu.kotatsu.core.image.MihonImageFetcher
+import org.koitharu.kotatsu.core.image.RustImageFetcher
+import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.mihon.MihonExtensionManager
 import org.koitharu.kotatsu.core.image.JxlImageDecoder
 import org.koitharu.kotatsu.core.image.MangaSourceHeaderInterceptor
@@ -115,6 +117,7 @@ interface AppModule {
 			networkStateProvider: Provider<NetworkState>,
 			captchaHandler: CaptchaHandler,
 			mihonExtensionManagerProvider: Provider<MihonExtensionManager>,
+			mangaRepositoryFactoryProvider: Provider<MangaRepository.Factory>,
 		): ImageLoader {
 			val diskCacheFactory = {
 				val rootDir = context.externalCacheDir ?: context.cacheDir
@@ -139,6 +142,13 @@ interface AppModule {
 					add(
 						MihonImageFetcher.Factory(
 							extensionManager = mihonExtensionManagerProvider,
+						),
+					)
+					// Must precede OkHttpNetworkFetcherFactory so Rust-source covers/posters are
+					// fetched through kuroha-sources fetch_image (BoringSSL TLS + referer + headers).
+					add(
+						RustImageFetcher.Factory(
+							repositoryFactory = mangaRepositoryFactoryProvider,
 						),
 					)
 					add(

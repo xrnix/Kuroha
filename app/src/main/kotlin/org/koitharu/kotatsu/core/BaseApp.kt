@@ -25,7 +25,7 @@ import org.koitharu.kotatsu.sourcescore.domain.DismissalConsent
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.os.AppValidator
 import org.koitharu.kotatsu.core.os.RomCompat
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
+import org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.CrashReportActivity
 import org.koitharu.kotatsu.core.util.ext.applyNightMode
@@ -67,7 +67,7 @@ open class BaseApp : Application(), Configuration.Provider {
 	lateinit var workScheduleManager: WorkScheduleManager
 
 	@Inject
-	lateinit var parsersUpdater: ParsersUpdater
+	lateinit var kurohaSourcesManager: KurohaSourcesManager
 
 	@Inject
 	lateinit var appLogger: org.koitharu.kotatsu.core.logs.AppLogger
@@ -90,10 +90,8 @@ open class BaseApp : Application(), Configuration.Provider {
 		if (ACRA.isACRASenderServiceProcess()) {
 			return
 		}
-		// Initialize Rust parsers as the primary engine; fall back to Kotatsu DEX updater only if native lib is absent
-		if (!org.koitharu.kotatsu.core.parser.bundle.ActiveParsers.initRustParsers(this)) {
-			parsersUpdater.start(this)
-		}
+		// Re-verify and activate any cached Ed25519-signed external source repository
+		kurohaSourcesManager.start()
 		appLogger.setEnabled(settings.isVerboseLoggingEnabled)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			processLifecycleScope.launch(Dispatchers.Default) { applyNightMode(settings.theme) }

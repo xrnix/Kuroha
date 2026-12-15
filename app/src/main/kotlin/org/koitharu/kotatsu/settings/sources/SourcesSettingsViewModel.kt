@@ -17,7 +17,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
+import org.koitharu.kotatsu.core.parser.rust.KurohaRepoStatus
+import org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseViewModel
 import org.koitharu.kotatsu.core.util.LocaleComparator
@@ -37,13 +38,29 @@ class SourcesSettingsViewModel @Inject constructor(
 	private val sourcesRepository: MangaSourcesRepository,
 	private val settings: AppSettings,
 	@ApplicationContext private val context: Context,
-	private val parsersUpdater: ParsersUpdater,
+	private val kurohaSourcesManager: KurohaSourcesManager,
 	extensionManager: MihonExtensionManager,
 ) : BaseViewModel() {
 
-	/** Whether this build, on this phone, takes newer parsers than its own at all. */
+	val repoStatus: StateFlow<KurohaRepoStatus>
+		get() = kurohaSourcesManager.status
+
 	val isParsersUpdateSupported: Boolean
-		get() = parsersUpdater.isSupported
+		get() = true
+
+	fun activateRepository(url: String, onResult: (Result<Int>) -> Unit = {}) {
+		viewModelScope.launch {
+			val res = kurohaSourcesManager.activateFromUrl(url)
+			onResult(res)
+		}
+	}
+
+	fun refreshRepository(onResult: (Result<Int>) -> Unit = {}) {
+		viewModelScope.launch {
+			val res = kurohaSourcesManager.refresh()
+			onResult(res)
+		}
+	}
 
 	private val linksHandlerActivity = ComponentName(context, "org.koitharu.kotatsu.details.ui.DetailsByLinkActivity")
 

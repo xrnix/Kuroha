@@ -137,6 +137,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	@Inject
 	lateinit var imageLoader: ImageLoader
 
+	@Inject
+	lateinit var kurohaSourcesManager: org.koitharu.kotatsu.core.parser.rust.KurohaSourcesManager
+
 	private lateinit var navigationDelegate: MainNavigationDelegate
 	private lateinit var fadingAppbarMediator: FadingAppbarMediator
 	private val overflowMenuProviders = mutableListOf<OverflowMenuProviderEntry>()
@@ -242,6 +245,16 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			startActivity(android.content.Intent(this, SourcesActivity::class.java))
 		}
 		viewBinding.buttonIncognitoDisable.setOnClickListener { viewModel.setIncognitoMode(false) }
+
+		if (savedInstanceState == null) {
+			lifecycleScope.launch {
+				withResumed {
+					if (!kurohaSourcesManager.isActivated) {
+						org.koitharu.kotatsu.settings.sources.SourceRepoActivationDialogFragment.show(supportFragmentManager)
+					}
+				}
+			}
+		}
 
 		fadingAppbarMediator = FadingAppbarMediator(viewBinding.appbar, viewBinding.layoutSearch)
 

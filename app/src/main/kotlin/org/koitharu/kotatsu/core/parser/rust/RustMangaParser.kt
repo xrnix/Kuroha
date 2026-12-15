@@ -1,17 +1,24 @@
 package org.koitharu.kotatsu.core.parser.rust
 
+import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.koitharu.kotatsu.core.prefs.SourceSettings
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
 import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.MangaParserAuthProvider
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.model.ContentRating
+import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Favicon
 import org.koitharu.kotatsu.parsers.model.Favicons
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -22,326 +29,458 @@ import org.koitharu.kotatsu.parsers.model.MangaListFilterOptions
 import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.MangaState
 import org.koitharu.kotatsu.parsers.model.MangaTag
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.RATING_UNKNOWN
 import org.koitharu.kotatsu.parsers.model.SortOrder
+import org.koitharu.kotatsu.parsers.model.SourceVariant
 import org.koitharu.kotatsu.parsers.model.search.MangaSearchQuery
 import org.koitharu.kotatsu.parsers.model.search.MangaSearchQueryCapabilities
-import org.koitharu.kotatsu.parsers.model.search.QueryCriteria
-import org.koitharu.kotatsu.parsers.model.search.SearchCapability
-import org.koitharu.kotatsu.parsers.model.search.SearchableField
-import java.util.Collections
-import java.util.EnumSet
-import java.util.LinkedHashMap
+import org.koitharu.kotatsu.parsers.util.longHashCode
+import org.koitharu.kotatsu.parsers.util.toAbsoluteUrl
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 class RustMangaParser(
-	override val source: RustParserMangaSource,
+	override val source: ParserMangaSource,
 	private val context: MangaLoaderContext,
 ) : MangaParser {
 
-	override val availableSortOrders: Set<SortOrder> = EnumSet.of(
-		SortOrder.POPULARITY,
-		SortOrder.UPDATED,
-	)
+	private data class PageCursor(val lastOffset: Int, val lastPage: Int)
+
+	private val pageMetaCache = ConcurrentHashMap<String, RustPage>()
+	private val paginationCursors = ConcurrentHashMap<String, PageCursor>()
+
+	private val fallbackVariant: SourceVariant by lazy {
+		val host = source.baseUrl.toHttpUrlOrNull()?.host
+			?: source.baseUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
+		SourceVariant(
+			id = source.name,
+			lang = source.locale.ifEmpty { "all" },
+			baseUrl = source.baseUrl,
+			domain = host.ifEmpty { source.name },
+			nsfw = source.contentType == ContentType.HENTAI,
+			requiresWebview = source.requiresWebview,
+			engine = source.engine,
+			headers = source.headers,
+		)
+	}
+
+	private val variants: List<SourceVariant>
+		get() = source.variants.ifEmpty { listOf(fallbackVariant) }
+
+	override val availableSortOrders: Set<SortOrder> = setOf(SortOrder.POPULARITY)
+
+	override val searchQueryCapabilities: MangaSearchQueryCapabilities = MangaSearchQueryCapabilities()
 
 	override val filterCapabilities: MangaListFilterCapabilities = MangaListFilterCapabilities(
 		isSearchSupported = true,
-		isSearchWithFiltersSupported = false,
-		isMultipleTagsSupported = false,
-		isTagsExclusionSupported = false,
-		isYearSupported = false,
-		isYearRangeSupported = false,
-		isOriginalLocaleSupported = false,
-		isAuthorSearchSupported = false,
 	)
 
-	override val searchQueryCapabilities: MangaSearchQueryCapabilities = MangaSearchQueryCapabilities(
-		SearchCapability(
-			field = SearchableField.TITLE_NAME,
-			criteriaTypes = setOf(QueryCriteria.Match::class),
-			isMultiple = false,
-			isExclusive = false,
-		),
-	)
-
-	override val config: MangaSourceConfig by lazy { context.getConfig(source) }
+	override val config: MangaSourceConfig by lazy {
+		context.getConfig(source)
+	}
 
 	override val authorizationProvider: MangaParserAuthProvider? = null
 
-	override val configKeyDomain: ConfigKey.Domain = ConfigKey.Domain(source.domain)
+	private val configKeyLanguage: ConfigKey.Language? by lazy {
+		val langs = source.availableLanguages
+		if (langs.size <= 1) {
+			null
+		} else {
+			val map = LinkedHashMap<String, String>(langs.size)
+			for (lang in langs) {
+				map[lang] = formatLanguageName(lang)
+			}
+			ConfigKey.Language(
+				presetValues = map,
+				defaultValue = langs.first(),
+			)
+		}
+	}
+
+	override val configKeyDomain: ConfigKey.Domain by lazy {
+		val domains = source.availableDomains
+		if (domains.isNotEmpty()) {
+			ConfigKey.Domain(*domains.toTypedArray())
+		} else {
+			ConfigKey.Domain(fallbackVariant.domain)
+		}
+	}
+
+	fun activeVariant(): SourceVariant {
+		val all = variants
+		if (all.size == 1) return all.first()
+
+		val selectedLang = configKeyLanguage?.let { config[it] }
+		val selectedDomain = config[configKeyDomain].ifEmpty { null }
+
+		if (selectedLang != null && selectedDomain != null) {
+			all.firstOrNull {
+				it.lang.equals(selectedLang, ignoreCase = true) &&
+					it.domain.equals(selectedDomain, ignoreCase = true)
+			}?.let { return it }
+		}
+		if (selectedLang != null) {
+			all.firstOrNull { it.lang.equals(selectedLang, ignoreCase = true) }?.let { return it }
+		}
+		if (selectedDomain != null) {
+			all.firstOrNull { it.domain.equals(selectedDomain, ignoreCase = true) }?.let { return it }
+		}
+		return all.first()
+	}
 
 	override val domain: String
-		get() = config[configKeyDomain].ifBlank { source.domain }
+		get() = activeVariant().domain.ifEmpty { configKeyDomain.defaultValue }
 
-	@Volatile
-	private var detectedPageSize: Int = DEFAULT_PAGE_SIZE
-
-	private val pageHeadersCache: MutableMap<String, Map<String, String>> =
-		Collections.synchronizedMap(
-			object : LinkedHashMap<String, Map<String, String>>(64, 0.75f, true) {
-				override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?): Boolean {
-					return size > MAX_CACHED_PAGE_HEADERS
-				}
-			},
-		)
+	override fun onCreateConfig(keys: MutableCollection<ConfigKey<*>>) {
+		configKeyLanguage?.let { keys.add(it) }
+		keys.add(configKeyDomain)
+	}
 
 	override fun getRequestHeaders(): Headers {
+		val variant = activeVariant()
 		val builder = Headers.Builder()
-		builder.set("Referer", ensureTrailingSlash(source.baseUrl))
-		builder.set("User-Agent", context.getDefaultUserAgent())
-		for ((k, v) in source.entry.headers) {
-			if (k.isNotBlank() && v.isNotBlank()) {
-				builder.set(k, v)
-			}
+		for ((k, v) in variant.headers) {
+			runCatching { builder.set(k, v) }
+		}
+		if (builder["Referer"] == null && variant.baseUrl.isNotEmpty()) {
+			runCatching { builder.set("Referer", variant.baseUrl.trimEnd('/') + "/") }
 		}
 		return builder.build()
 	}
 
-	override fun onCreateConfig(keys: MutableCollection<ConfigKey<*>>) {
-		keys.add(configKeyDomain)
+	private fun syncCookiesToRust(variant: SourceVariant, targetUrl: String) {
+		val ua = (config as? SourceSettings)?.cloudFlareUserAgent ?: context.getDefaultUserAgent()
+		val urls = LinkedHashSet<String>()
+		if (variant.baseUrl.isNotEmpty()) urls.add(variant.baseUrl)
+		if (targetUrl.isNotEmpty()) urls.add(targetUrl)
+		val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+		for (u in urls) {
+			val httpUrl = u.toHttpUrlOrNull() ?: continue
+			val rawWebViewCookies = runCatching { cookieManager?.getCookie(u) }.getOrNull()?.trim().orEmpty()
+			val jarCookies = context.cookieJar.loadForRequest(httpUrl)
+			val merged = if (rawWebViewCookies.isNotEmpty()) {
+				rawWebViewCookies
+			} else if (jarCookies.isNotEmpty()) {
+				jarCookies.joinToString("; ") { "${it.name}=${it.value}" }
+			} else {
+				""
+			}
+			if (merged.isNotEmpty()) {
+				KurohaRustBridge.injectCookies(httpUrl.host, merged, ua)
+			}
+		}
 	}
 
 	override suspend fun getList(query: MangaSearchQuery): List<Manga> {
-		var textQuery: String? = null
-		for (c in query.criteria) {
-			if (c is QueryCriteria.Match<*> && c.field == SearchableField.TITLE_NAME) {
-				textQuery = c.value?.toString()
-			}
-		}
-		val filter = MangaListFilter(query = textQuery)
-		return getList(query.offset, query.order ?: SortOrder.POPULARITY, filter)
+		return getList(query.offset, query.order ?: SortOrder.POPULARITY, MangaListFilter.EMPTY)
 	}
 
-	override suspend fun getList(offset: Int, order: SortOrder, filter: MangaListFilter): List<Manga> {
-		val page = if (offset <= 0) 1 else (offset / detectedPageSize.coerceAtLeast(1)) + 1
-		val queryText = filter.query?.trim().orEmpty()
-		val items = runRustCall(source.baseUrl) {
-			if (queryText.isNotEmpty()) {
-				RustSourcesBridge.search(source.entry.id, queryText, page, "", source.baseUrl)
-			} else {
-				RustSourcesBridge.popular(source.entry.id, page, source.baseUrl)
+	override suspend fun getList(
+		offset: Int,
+		order: SortOrder,
+		filter: MangaListFilter,
+	): List<Manga> = withContext(Dispatchers.IO) {
+		val variant = activeVariant()
+		syncCookiesToRust(variant, variant.baseUrl)
+		val headers = getRequestHeaders()
+		val q = filter.query?.trim().orEmpty()
+		val queryKey = buildString {
+			append(variant.id).append('|')
+			append(order.name).append('|')
+			append(q).append('|')
+			append(filter.tags.joinToString(",") { it.key }).append('|')
+			append(filter.states.firstOrNull()?.name.orEmpty())
+		}
+
+		val page = if (offset <= 0) {
+			paginationCursors.remove(queryKey)
+			1
+		} else {
+			val prev = paginationCursors[queryKey]
+			when {
+				prev == null -> (offset / 20) + 1
+				offset > prev.lastOffset -> prev.lastPage + 1
+				offset == prev.lastOffset -> prev.lastPage
+				else -> (offset / 20) + 1
 			}
 		}
-		if (offset <= 0 && items.size >= 5) {
-			detectedPageSize = items.size
+
+		val items = if (q.isNotEmpty() || filter.hasNonSearchOptions()) {
+			val filters = RustSearchFilters(
+				genres = filter.tags.map { it.key },
+				status = filter.states.firstOrNull()?.name?.lowercase(Locale.ROOT),
+				sort = order.name.lowercase(Locale.ROOT),
+			)
+			KurohaRustBridge.search(source, variant.id, q, page, filters, headers, variant.baseUrl)
+		} else {
+			KurohaRustBridge.popular(source, variant.id, page, headers, variant.baseUrl)
 		}
-		return items.map { it.toKotatsuManga(existing = null) }
+
+		if (items.isNotEmpty()) {
+			paginationCursors[queryKey] = PageCursor(offset, page)
+		}
+
+		items.map { it.toAppManga(variant) }
 	}
 
-	override suspend fun getDetails(manga: Manga): Manga {
-		val targetUrl = resolveAbsoluteUrl(manga.url)
-		val resolved = try {
-			val dto = runRustCall(targetUrl) {
-				RustSourcesBridge.details(source.entry.id, targetUrl)
-			}
-			val chs = runRustCall(targetUrl) {
-				RustSourcesBridge.chapters(source.entry.id, targetUrl)
-			}
-			dto to chs
-		} catch (e: RustCloudflareException) {
-			context.requestCloudflareVerification(this, e.url.ifBlank { targetUrl })
-		} catch (primaryErr: Exception) {
-			// Seamless transition for migrated Kotatsu manga whose stored URL differs from the Rust source
-			val fallbackUrl = findMigratedMangaUrl(manga.title) ?: throw primaryErr
-			val dto = runRustCall(fallbackUrl) {
-				RustSourcesBridge.details(source.entry.id, fallbackUrl)
-			}
-			val chs = runRustCall(fallbackUrl) {
-				RustSourcesBridge.chapters(source.entry.id, fallbackUrl)
-			}
-			dto to chs
-		}
-
-		val (dto, chaptersDto) = resolved
-		val chapters = chaptersDto.mapIndexed { idx, ch ->
-			val chUrl = resolveAbsoluteUrl(ch.url)
+	override suspend fun getDetails(manga: Manga): Manga = withContext(Dispatchers.IO) {
+		val variant = activeVariant()
+		val mangaUrl = decodeUrl(manga.url)
+		syncCookiesToRust(variant, mangaUrl)
+		val headers = getRequestHeaders()
+		val fallbackUrl = manga.publicUrl.ifEmpty { variant.baseUrl }
+		val details = runCatching {
+			KurohaRustBridge.details(source, variant.id, mangaUrl, headers, fallbackUrl)
+		}.getOrNull()
+		val rawChapters = KurohaRustBridge.chapters(source, variant.id, mangaUrl, headers, fallbackUrl)
+		val orderedChapters = normalizeChapterOrder(rawChapters)
+		val mappedChapters = orderedChapters.mapIndexed { idx, ch ->
+			val cleanUrl = decodeUrl(ch.url)
 			MangaChapter(
-				id = stableId(source.name, ch.id.ifBlank { chUrl }),
-				title = ch.title.ifBlank { null },
+				id = "${source.name}:ch:${ch.id.ifEmpty { cleanUrl }}".longHashCode(),
+				title = ch.name.ifBlank { null },
 				number = ch.number ?: (idx + 1).toFloat(),
-				volume = ch.volume ?: 0,
-				url = chUrl,
-				scanlator = ch.scanlator,
-				uploadDate = ch.publishedAt?.let { if (it < 10_000_000_000L) it * 1000L else it } ?: 0L,
+				volume = 0,
+				url = cleanUrl,
+				scanlator = null,
+				uploadDate = parseDate(ch.dateUpload),
 				branch = null,
-				source = manga.source,
+				source = source,
 			)
 		}
-		return dto.toKotatsuManga(existing = manga).copy(
-			chapters = chapters,
+		val base = details?.toAppManga(variant) ?: manga
+		base.copy(
+			id = manga.id,
+			url = manga.url,
+			publicUrl = base.publicUrl.ifEmpty { manga.publicUrl },
+			coverUrl = base.coverUrl ?: manga.coverUrl,
+			largeCoverUrl = base.largeCoverUrl ?: base.coverUrl ?: manga.coverUrl,
+			chapters = mappedChapters,
 		)
 	}
 
-	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> {
-		val chapterUrl = resolveAbsoluteUrl(chapter.url)
-		val rustPages = runRustCall(chapterUrl) {
-			RustSourcesBridge.pages(source.entry.id, chapterUrl)
-		}
-		return rustPages.mapIndexed { idx, page ->
-			val imgUrl = resolveAbsoluteUrl(page.imageUrl)
-			if (page.referer != null || page.headers.isNotEmpty()) {
-				val merged = HashMap<String, String>(page.headers)
-				if (!page.referer.isNullOrBlank()) {
-					merged["Referer"] = page.referer
-				}
-				pageHeadersCache[imgUrl] = merged
-			}
+	override suspend fun getPages(chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
+		val variant = activeVariant()
+		val chapterUrl = decodeUrl(chapter.url)
+		syncCookiesToRust(variant, chapterUrl)
+		val headers = getRequestHeaders()
+		val rustPages = KurohaRustBridge.pages(source, variant.id, chapterUrl, headers, variant.baseUrl)
+		rustPages.mapIndexed { idx, rp ->
+			val decodedUrl = decodeUrl(rp.imageUrl)
+			val normalizedPage = rp.copy(
+				index = idx,
+				imageUrl = decodedUrl,
+				referer = rp.referer?.let(::decodeUrl) ?: variant.baseUrl.ifEmpty { null },
+			)
+			pageMetaCache[decodedUrl] = normalizedPage
 			MangaPage(
-				id = stableId(source.name, "$chapterUrl#$idx#$imgUrl"),
-				url = imgUrl,
+				id = "${source.name}:pg:${chapter.id}:$idx:$decodedUrl".longHashCode(),
+				url = decodedUrl,
 				preview = null,
-				source = chapter.source,
+				source = source,
 			)
 		}
 	}
 
-	override suspend fun getPageUrl(page: MangaPage): String = page.url
+	override suspend fun getPageUrl(page: MangaPage): String = decodeUrl(page.url)
 
 	override suspend fun getFilterOptions(): MangaListFilterOptions = MangaListFilterOptions()
 
 	override suspend fun getFavicons(): Favicons {
-		val base = source.baseUrl.trimEnd('/')
+		val base = activeVariant().baseUrl.trimEnd('/')
+		if (base.isEmpty()) return Favicons.EMPTY
 		return Favicons(
-			favicons = listOf(Favicon("$base/favicon.ico", 32, null)),
-			referer = ensureTrailingSlash(source.baseUrl),
+			listOf(Favicon("$base/favicon.ico", 32, "icon")),
+			referer = "$base/",
 		)
 	}
 
 	override suspend fun getRelatedManga(seed: Manga): List<Manga> = emptyList()
 
+	suspend fun fetchImageResponse(imageUrl: String, page: MangaPage? = null): Response =
+		withContext(Dispatchers.IO) {
+			val variant = activeVariant()
+			val cleanUrl = decodeUrl(imageUrl)
+			syncCookiesToRust(variant, cleanUrl)
+			val cached = pageMetaCache[cleanUrl] ?: page?.url?.let { pageMetaCache[decodeUrl(it)] }
+			val rustPage = cached?.copy(imageUrl = cleanUrl) ?: RustPage(
+				index = 0,
+				imageUrl = cleanUrl,
+				referer = variant.baseUrl.ifEmpty { null },
+				headers = variant.headers,
+			)
+			val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders(), variant.baseUrl)
+			val mime = detectMimeType(bytes)
+			val req = Request.Builder().url(cleanUrl).build()
+			Response.Builder()
+				.request(req)
+				.protocol(Protocol.HTTP_1_1)
+				.code(200)
+				.message("OK")
+				.header("Content-Type", mime)
+				.body(bytes.toResponseBody(mime.toMediaType()))
+				.build()
+		}
+
 	override fun intercept(chain: Interceptor.Chain): Response {
 		val req = chain.request()
-		val builder = req.newBuilder()
-		val urlStr = req.url.toString()
-		val perPageHeaders = pageHeadersCache[urlStr]
-		if (perPageHeaders != null) {
-			for ((k, v) in perPageHeaders) {
-				if (k.isNotBlank() && v.isNotBlank()) {
-					builder.header(k, v)
+		val url = decodeUrl(req.url.toString())
+		if (req.method.equals("GET", ignoreCase = true) && KurohaRustBridge.isLoaded) {
+			val isExplicitNonImage = url.endsWith(".ico", ignoreCase = true) ||
+				url.endsWith(".html", ignoreCase = true) ||
+				url.endsWith(".json", ignoreCase = true)
+			if (!isExplicitNonImage) {
+				try {
+					val variant = activeVariant()
+					syncCookiesToRust(variant, url)
+					val cached = pageMetaCache[url]
+					val rustPage = cached?.copy(imageUrl = url) ?: RustPage(
+						index = 0,
+						imageUrl = url,
+						referer = req.header("Referer") ?: variant.baseUrl.ifEmpty { null },
+						headers = variant.headers,
+					)
+					val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders(), variant.baseUrl)
+					val mime = detectMimeType(bytes)
+					return Response.Builder()
+						.request(req)
+						.protocol(Protocol.HTTP_1_1)
+						.code(200)
+						.message("OK")
+						.header("Content-Type", mime)
+						.body(bytes.toResponseBody(mime.toMediaType()))
+						.build()
+				} catch (_: Throwable) {
+					// Fall through to OkHttp chain for non-image auxiliary requests
 				}
 			}
 		}
-		for ((k, v) in source.entry.headers) {
-			if (k.isNotBlank() && v.isNotBlank() && req.header(k) == null && perPageHeaders?.containsKey(k) != true) {
-				builder.header(k, v)
+		return chain.proceed(req)
+	}
+
+	private fun RustManga.toAppManga(variant: SourceVariant): Manga {
+		val rawUrl = decodeUrl(url)
+		val publicUrl = when {
+			rawUrl.startsWith("http://") || rawUrl.startsWith("https://") -> rawUrl
+			rawUrl.isNotEmpty() && variant.domain.isNotEmpty() -> rawUrl.toAbsoluteUrl(variant.domain)
+			else -> variant.baseUrl
+		}
+		val cleanCover = coverUrl?.takeIf { it.isNotBlank() }?.let { c ->
+			val decoded = decodeUrl(c)
+			when {
+				decoded.startsWith("http://") || decoded.startsWith("https://") -> decoded
+				decoded.startsWith("//") -> "https:$decoded"
+				variant.domain.isNotEmpty() -> decoded.toAbsoluteUrl(variant.domain)
+				else -> decoded
 			}
 		}
-		if (req.header("Referer") == null && perPageHeaders?.containsKey("Referer") != true) {
-			builder.header("Referer", ensureTrailingSlash(source.baseUrl))
+		val rating = if (variant.nsfw || source.contentType == ContentType.HENTAI) {
+			ContentRating.ADULT
+		} else {
+			ContentRating.SAFE
 		}
-		return chain.proceed(builder.build())
-	}
-
-	private suspend fun <T> runRustCall(targetUrl: String, block: () -> T): T {
-		syncClearanceFor(source.baseUrl)
-		if (targetUrl != source.baseUrl) {
-			syncClearanceFor(targetUrl)
-		}
-		return try {
-			withContext(Dispatchers.IO) { block() }
-		} catch (e: RustCloudflareException) {
-			context.requestCloudflareVerification(this, e.url.ifBlank { targetUrl })
-		}
-	}
-
-	private suspend fun findMigratedMangaUrl(title: String): String? {
-		val cleanTitle = title.trim()
-		if (cleanTitle.isEmpty()) return null
-		val results = runCatching {
-			runRustCall(source.baseUrl) {
-				RustSourcesBridge.search(source.entry.id, cleanTitle, 1, "", source.baseUrl)
-			}
-		}.getOrNull().orEmpty()
-		if (results.isEmpty()) return null
-		val targetNorm = normalizeTitle(cleanTitle)
-		val exact = results.firstOrNull { normalizeTitle(it.title) == targetNorm }
-		val match = exact ?: results.first()
-		return resolveAbsoluteUrl(match.url)
-	}
-
-	private fun syncClearanceFor(url: String) {
-		val httpUrl = url.toHttpUrlOrNull() ?: return
-		val cookies = runCatching { context.cookieJar.loadForRequest(httpUrl) }.getOrNull().orEmpty()
-		if (cookies.isEmpty()) return
-		val header = cookies.joinToString("; ") { "${it.name}=${it.value}" }
-		RustSourcesBridge.setClearance(httpUrl.host, header, context.getDefaultUserAgent())
-	}
-
-	private fun RustMangaDto.toKotatsuManga(existing: Manga?): Manga {
-		val absUrl = resolveAbsoluteUrl(url)
-		val mangaSource = existing?.source ?: source
-		val id = existing?.id ?: stableId(source.name, absUrl)
-		val cover = coverUrl?.let { resolveAbsoluteUrl(it) } ?: existing?.coverUrl
-		val authorsSet = buildSet {
-			author?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
-			artist?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
-		}.ifEmpty { existing?.authors.orEmpty() }
-		val tagsSet = genres.mapTo(LinkedHashSet()) { g ->
-			MangaTag(title = g, key = g.lowercase(), source = mangaSource)
-		}.ifEmpty { existing?.tags.orEmpty() }
-		val rating = if (source.entry.nsfw) ContentRating.ADULT else (existing?.contentRating ?: ContentRating.SAFE)
 		return Manga(
-			id = id,
-			title = title.ifBlank { existing?.title.orEmpty() },
-			altTitles = existing?.altTitles.orEmpty(),
-			url = absUrl,
-			publicUrl = absUrl,
-			rating = existing?.rating ?: -1f,
+			id = "${source.name}:${id.ifEmpty { rawUrl }}".longHashCode(),
+			title = title.ifBlank { rawUrl.substringAfterLast('/') },
+			altTitles = emptySet(),
+			url = rawUrl,
+			publicUrl = publicUrl,
+			rating = RATING_UNKNOWN,
 			contentRating = rating,
-			coverUrl = cover,
-			tags = tagsSet,
-			state = parseState(status) ?: existing?.state,
-			authors = authorsSet,
-			largeCoverUrl = cover ?: existing?.largeCoverUrl,
-			description = description ?: existing?.description,
-			chapters = existing?.chapters,
-			source = mangaSource,
+			coverUrl = cleanCover,
+			largeCoverUrl = cleanCover,
+			tags = genres.mapNotNull { g ->
+				val trimmed = g.trim()
+				if (trimmed.isEmpty()) null else MangaTag(trimmed, trimmed.lowercase(Locale.ROOT), source)
+			}.toSet(),
+			state = parseState(status),
+			authors = author?.trim()?.takeIf { it.isNotEmpty() }?.let { setOf(it) } ?: emptySet(),
+			description = description?.takeIf { it.isNotBlank() },
+			chapters = null,
+			source = source,
 		)
 	}
 
-	private fun resolveAbsoluteUrl(raw: String): String {
-		val trimmed = raw.trim()
-		if (trimmed.isEmpty()) return source.baseUrl
-		if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
-		if (trimmed.startsWith("//")) return "https:$trimmed"
-		val base = source.baseUrl.trimEnd('/')
-		return if (trimmed.startsWith("/")) "$base$trimmed" else "$base/$trimmed"
-	}
-
 	companion object {
-		private const val DEFAULT_PAGE_SIZE = 20
-		private const val MAX_CACHED_PAGE_HEADERS = 256
+		fun decodeUrl(url: String): String = url.trim().replace("&amp;", "&")
 
-		private fun ensureTrailingSlash(url: String): String {
-			return if (url.endsWith("/")) url else "$url/"
+		private fun formatLanguageName(code: String): String {
+			if (code.equals("all", ignoreCase = true) || code.isBlank()) return "All"
+			val locale = Locale.forLanguageTag(code)
+			val display = locale.getDisplayName(Locale.getDefault())
+			return if (display.isNullOrBlank() || display.equals(code, ignoreCase = true)) {
+				code.uppercase(Locale.ROOT)
+			} else {
+				display.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+			}
 		}
 
-		private fun normalizeTitle(t: String): String {
-			return t.lowercase().replace(Regex("[^a-z0-9]+"), "")
+		/**
+		 * kuroha-sources scrapers typically return chapters newest-first (CMS/Mihon convention),
+		 * whereas Kotatsu expects oldest-first (chapter 1 at index 0, latest last).
+		 */
+		private fun normalizeChapterOrder(chapters: List<RustChapter>): List<RustChapter> {
+			if (chapters.size <= 1) return chapters
+			val firstNum = chapters.firstOrNull { it.number != null }?.number
+			val lastNum = chapters.lastOrNull { it.number != null }?.number
+			if (firstNum != null && lastNum != null && firstNum != lastNum) {
+				return if (firstNum > lastNum) chapters.asReversed() else chapters
+			}
+			// No distinct chapter numbers: CMS scrapers default to newest-first
+			return chapters.asReversed()
 		}
 
 		private fun parseState(raw: String?): MangaState? {
-			return when (raw?.trim()?.lowercase()) {
-				"ongoing", "publishing", "releasing" -> MangaState.ONGOING
-				"completed", "finished" -> MangaState.FINISHED
-				"hiatus", "paused", "on_hold" -> MangaState.PAUSED
-				"cancelled", "canceled", "abandoned", "dropped" -> MangaState.ABANDONED
-				"upcoming", "not_yet_released" -> MangaState.UPCOMING
+			val s = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
+			return when {
+				s.contains("ongoing") || s.contains("publishing") -> MangaState.ONGOING
+				s.contains("completed") || s.contains("finished") -> MangaState.FINISHED
+				s.contains("hiatus") || s.contains("paused") -> MangaState.PAUSED
+				s.contains("cancel") || s.contains("drop") || s.contains("abandon") -> MangaState.ABANDONED
+				s.contains("upcoming") -> MangaState.UPCOMING
 				else -> null
 			}
 		}
 
-		fun stableId(sourceName: String, key: String): Long {
-			var hash = -0x340d631b7bdddcdbL // FNV-1a 64-bit offset basis
-			for (ch in sourceName) {
-				hash = hash xor ch.code.toLong()
-				hash *= 0x100000001b3L
+		private fun parseDate(raw: String?): Long {
+			if (raw.isNullOrBlank()) return 0L
+			val trimmed = raw.trim()
+			trimmed.toLongOrNull()?.let { n ->
+				return if (n > 10_000_000_000L) n else n * 1000L
 			}
-			hash = hash xor 0xFFL
-			hash *= 0x100000001b3L
-			for (ch in key) {
-				hash = hash xor ch.code.toLong()
-				hash *= 0x100000001b3L
+			val formats = arrayOf(
+				"yyyy-MM-dd'T'HH:mm:ssXXX",
+				"yyyy-MM-dd'T'HH:mm:ss'Z'",
+				"yyyy-MM-dd'T'HH:mm:ss",
+				"yyyy-MM-dd",
+			)
+			for (pattern in formats) {
+				try {
+					val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+						timeZone = TimeZone.getTimeZone("UTC")
+					}
+					sdf.parse(trimmed)?.time?.let { return it }
+				} catch (_: Throwable) {
+				}
 			}
-			return hash
+			return 0L
+		}
+
+		private fun detectMimeType(bytes: ByteArray): String = when {
+			bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() ->
+				"image/jpeg"
+			bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() ->
+				"image/png"
+			bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() ->
+				"image/webp"
+			bytes.size >= 6 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() ->
+				"image/gif"
+			bytes.size >= 12 && bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte() ->
+				"image/avif"
+			else -> "image/jpeg"
 		}
 	}
 }

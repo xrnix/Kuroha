@@ -146,6 +146,15 @@ impl HttpClient {
         })
     }
 
+    /// Injects cookies and User-Agent obtained from an in-app WebView for a given host.
+    pub fn inject_clearance(&self, host: &str, cookie: String, user_agent: String) {
+        let normalized = host.trim().to_ascii_lowercase();
+        if normalized.is_empty() || cookie.trim().is_empty() {
+            return;
+        }
+        self.set_domain_clearance(&normalized, cookie, user_agent);
+    }
+
     fn lookup_clearance<'a>(
         guard: &'a HashMap<String, (String, String)>,
         host: &str,
@@ -173,22 +182,6 @@ impl HttpClient {
             candidate = parent;
         }
         None
-    }
-
-    pub fn set_clearance(&self, host: &str, cookie_header: &str, user_agent: &str) {
-        let host_lc = host.trim().to_ascii_lowercase();
-        if host_lc.is_empty() || cookie_header.trim().is_empty() {
-            return;
-        }
-        if let Ok(mut guard) = self.clearance.write() {
-            guard.insert(
-                host_lc.clone(),
-                (cookie_header.trim().to_string(), user_agent.trim().to_string()),
-            );
-        }
-        if let Ok(mut att) = self.cf_attempted.write() {
-            att.remove(&host_lc);
-        }
     }
 
     fn has_clearance(&self, url: &str) -> bool {
@@ -379,6 +372,14 @@ impl HttpClient {
         {
             map.insert(REFERER, hv);
         }
+        for (k, v) in base_headers {
+            if let (Ok(hn), Ok(hv)) = (
+                HeaderName::from_bytes(k.to_ascii_lowercase().as_bytes()),
+                HeaderValue::from_str(v),
+            ) {
+                map.insert(hn, hv);
+            }
+        }
         if let Some(host) = url::Url::parse(url)
             .ok()
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
@@ -393,8 +394,27 @@ impl HttpClient {
                     {
                         map.insert(USER_AGENT, hv);
                     }
-                    // Match iOS Safari document Accept header only when using iOS/cfsolve clearance
-                    if ua.contains("iPhone") || ua.contains("iPad") {
+                    // Align Client-Hints when clearance came from an Android WebView so Chrome137
+                    // desktop sec-ch-ua-platform / sec-ch-ua-mobile headers do not contradict UA.
+                    if ua.contains("Android") {
+                        map.insert(
+                            HeaderName::from_static("sec-ch-ua-mobile"),
+                            HeaderValue::from_static("?1"),
+                        );
+                        map.insert(
+                            HeaderName::from_static("sec-ch-ua-platform"),
+                            HeaderValue::from_static("\"Android\""),
+                        );
+                        if let Some(major) = extract_chrome_major(ua) {
+                            let ch_ua = format!(
+                                "\"Chromium\";v=\"{major}\", \"Android WebView\";v=\"{major}\", \"Not?A_Brand\";v=\"99\""
+                            );
+                            if let Ok(hv) = HeaderValue::from_str(&ch_ua) {
+                                map.insert(HeaderName::from_static("sec-ch-ua"), hv);
+                            }
+                        }
+                    } else if ua.contains("iPhone") || ua.contains("iPad") {
+                        // Match iOS Safari document Accept header only when using iOS/cfsolve clearance
                         map.insert(
                             ACCEPT,
                             HeaderValue::from_static(
@@ -403,14 +423,6 @@ impl HttpClient {
                         );
                     }
                 }
-            }
-        }
-        for (k, v) in base_headers {
-            if let (Ok(hn), Ok(hv)) = (
-                HeaderName::from_bytes(k.to_ascii_lowercase().as_bytes()),
-                HeaderValue::from_str(v),
-            ) {
-                map.insert(hn, hv);
             }
         }
         map
@@ -930,6 +942,16 @@ async fn check_response(url: &str, resp: Response) -> Result<Response> {
         url: url.to_string(),
         cloudflare: cf,
     })
+}
+
+fn extract_chrome_major(ua: &str) -> Option<&str> {
+    let after = ua.split("Chrome/").nth(1)?;
+    let major = after.split('.').next()?;
+    if !major.is_empty() && major.bytes().all(|b| b.is_ascii_digit()) {
+        Some(major)
+    } else {
+        None
+    }
 }
 
 fn is_cloudflare_body(body: &str) -> bool {

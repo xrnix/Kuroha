@@ -1,8 +1,18 @@
 use crate::error::{Result, SourceError};
-use crate::model::{IndexPayload, SignedIndex};
+use crate::model::{IndexPayload, SignedIndex, SourceConfig};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct RawIndexPayload {
+    version: u32,
+    #[serde(default)]
+    generated_at: String,
+    #[serde(default)]
+    sources: Vec<serde_json::Value>,
+}
 
 /// Generate a fresh Ed25519 keypair, returning `(secret_key_b64, public_key_b64)`.
 pub fn generate_keypair() -> (String, String) {
@@ -64,8 +74,18 @@ pub fn verify_and_decode_index(
     let raw_json = B64
         .decode(signed.data.trim())
         .map_err(|e| SourceError::Crypto(format!("invalid payload base64: {e}")))?;
-    serde_json::from_slice(&raw_json)
-        .map_err(|e| SourceError::Crypto(format!("invalid index JSON payload: {e}")))
+    let raw_payload: RawIndexPayload = serde_json::from_slice(&raw_json)
+        .map_err(|e| SourceError::Config(format!("invalid index JSON payload: {e}")))?;
+    let sources: Vec<SourceConfig> = raw_payload
+        .sources
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<SourceConfig>(v).ok())
+        .collect();
+    Ok(IndexPayload {
+        version: raw_payload.version,
+        generated_at: raw_payload.generated_at,
+        sources,
+    })
 }
 
 #[cfg(test)]

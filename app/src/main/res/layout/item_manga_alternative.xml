@@ -10,123 +10,140 @@
 	app:cardElevation="0dp"
 	app:strokeWidth="0dp">
 
-	<androidx.constraintlayout.widget.ConstraintLayout
+	<LinearLayout
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
+		android:gravity="center_vertical"
+		android:orientation="horizontal"
 		android:paddingHorizontal="14dp"
-		android:paddingVertical="12dp">
+		android:paddingVertical="10dp">
 
-		<org.koitharu.kotatsu.image.ui.CoverImageView
-			android:id="@+id/imageView_cover"
+		<FrameLayout
 			android:layout_width="52dp"
-			android:layout_height="72dp"
-			android:background="?colorSurfaceContainerLow"
-			app:layout_constraintBottom_toBottomOf="parent"
-			app:layout_constraintStart_toStartOf="parent"
-			app:layout_constraintTop_toTopOf="parent"
-			app:layout_constraintVertical_bias="0.5"
-			app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Kotatsu.Cover"
-			tools:src="@tools:sample/backgrounds/scenic" />
+			android:layout_height="72dp">
 
-		<org.koitharu.kotatsu.core.ui.widgets.IconsView
-			android:id="@+id/iconsView"
-			android:layout_width="wrap_content"
-			android:layout_height="wrap_content"
-			android:layout_marginStart="4dp"
-			android:layout_marginTop="4dp"
-			android:background="@drawable/bg_list_icons"
-			android:orientation="horizontal"
-			android:padding="3dp"
-			app:iconSize="12dp"
-			app:iconSpacing="3dp"
-			app:layout_constraintStart_toStartOf="@id/imageView_cover"
-			app:layout_constraintTop_toTopOf="@id/imageView_cover" />
+			<org.koitharu.kotatsu.image.ui.CoverImageView
+				android:id="@+id/imageView_cover"
+				android:layout_width="match_parent"
+				android:layout_height="match_parent"
+				android:background="?colorSurfaceContainerLow"
+				app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Kotatsu.Cover"
+				tools:src="@tools:sample/backgrounds/scenic" />
 
-		<org.koitharu.kotatsu.history.ui.util.ReadingProgressView
-			android:id="@+id/progressView"
-			android:layout_width="@dimen/card_indicator_size"
-			android:layout_height="@dimen/card_indicator_size"
-			android:layout_margin="@dimen/card_indicator_offset"
-			app:layout_constraintBottom_toBottomOf="@id/imageView_cover"
-			app:layout_constraintEnd_toEndOf="@id/imageView_cover" />
+			<org.koitharu.kotatsu.core.ui.widgets.IconsView
+				android:id="@+id/iconsView"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="top|start"
+				android:layout_marginStart="4dp"
+				android:layout_marginTop="4dp"
+				android:background="@drawable/bg_list_icons"
+				android:orientation="horizontal"
+				android:padding="3dp"
+				app:iconSize="12dp"
+				app:iconSpacing="3dp" />
 
-		<TextView
-			android:id="@+id/textView_title"
+			<org.koitharu.kotatsu.history.ui.util.ReadingProgressView
+				android:id="@+id/progressView"
+				android:layout_width="@dimen/card_indicator_size"
+				android:layout_height="@dimen/card_indicator_size"
+				android:layout_gravity="bottom|end"
+				android:layout_margin="@dimen/card_indicator_offset" />
+
+		</FrameLayout>
+
+		<LinearLayout
 			android:layout_width="0dp"
 			android:layout_height="wrap_content"
 			android:layout_marginStart="12dp"
-			android:ellipsize="end"
-			android:maxLines="2"
-			android:textAppearance="?attr/textAppearanceTitleSmall"
-			android:textColor="?colorOnSurface"
-			android:textStyle="bold"
-			app:layout_constraintEnd_toEndOf="parent"
-			app:layout_constraintStart_toEndOf="@+id/imageView_cover"
-			app:layout_constraintTop_toTopOf="@+id/imageView_cover"
-			tools:text="@tools:sample/lorem" />
+			android:layout_weight="1"
+			android:orientation="vertical">
 
-		<TextView
-			android:id="@+id/textView_subtitle"
-			android:layout_width="0dp"
-			android:layout_height="wrap_content"
-			android:layout_marginStart="12dp"
-			android:layout_marginTop="2dp"
-			android:ellipsize="end"
-			android:gravity="center_vertical"
-			android:maxLines="1"
-			android:textAppearance="?attr/textAppearanceBodySmall"
-			android:textColor="?colorOnSurfaceVariant"
-			app:layout_constraintEnd_toEndOf="parent"
-			app:layout_constraintStart_toEndOf="@+id/imageView_cover"
-			app:layout_constraintTop_toBottomOf="@+id/textView_title"
-			tools:text="222 chapters  ▲ +12" />
+			<TextView
+				android:id="@+id/textView_title"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:ellipsize="end"
+				android:includeFontPadding="false"
+				android:maxLines="2"
+				android:textAppearance="?attr/textAppearanceTitleSmall"
+				android:textColor="?colorOnSurface"
+				android:textStyle="bold"
+				tools:text="@tools:sample/lorem" />
 
-		<com.google.android.material.chip.Chip
-			android:id="@+id/chip_source"
-			style="@style/Widget.Kotatsu.Expressive.Chip.Assist"
-			android:layout_width="wrap_content"
-			android:layout_height="wrap_content"
-			android:layout_marginStart="12dp"
-			android:layout_marginTop="8dp"
-			android:layout_marginEnd="8dp"
-			android:textAppearance="?attr/textAppearanceLabelMedium"
-			android:textColor="?colorOnSurfaceVariant"
-			app:chipBackgroundColor="?colorSurfaceContainerHigh"
-			app:chipCornerRadius="999dp"
-			app:chipMinHeight="30dp"
-			app:chipStrokeWidth="0dp"
-			app:ensureMinTouchTargetSize="false"
-			app:layout_constrainedWidth="true"
-			app:layout_constraintBottom_toBottomOf="@+id/button_migrate"
-			app:layout_constraintEnd_toStartOf="@+id/button_migrate"
-			app:layout_constraintHorizontal_bias="0"
-			app:layout_constraintStart_toEndOf="@+id/imageView_cover"
-			app:layout_constraintTop_toTopOf="@+id/button_migrate"
-			tools:text="Mangakakalot" />
+			<TextView
+				android:id="@+id/textView_subtitle"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:layout_marginTop="2dp"
+				android:ellipsize="end"
+				android:gravity="center_vertical"
+				android:includeFontPadding="false"
+				android:maxLines="1"
+				android:textAppearance="?attr/textAppearanceBodySmall"
+				android:textColor="?colorOnSurfaceVariant"
+				tools:text="222 chapters  ▲ +12" />
 
-		<com.google.android.material.button.MaterialButton
-			android:id="@+id/button_migrate"
-			style="?materialButtonTonalStyle"
-			android:layout_width="wrap_content"
-			android:layout_height="wrap_content"
-			android:layout_marginTop="8dp"
-			android:insetTop="0dp"
-			android:insetBottom="0dp"
-			android:minHeight="34dp"
-			android:paddingHorizontal="14dp"
-			android:text="@string/replace"
-			android:textAppearance="?attr/textAppearanceLabelLarge"
-			android:textColor="?colorOnPrimaryContainer"
-			app:backgroundTint="?colorPrimaryContainer"
-			app:cornerRadius="999dp"
-			app:icon="@drawable/ic_replace"
-			app:iconSize="16dp"
-			app:iconTint="?colorOnPrimaryContainer"
-			app:layout_constraintBottom_toBottomOf="parent"
-			app:layout_constraintEnd_toEndOf="parent"
-			app:layout_constraintTop_toBottomOf="@+id/textView_subtitle"
-			app:layout_constraintVertical_bias="1" />
+			<LinearLayout
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:layout_marginTop="8dp"
+				android:gravity="center_vertical"
+				android:orientation="horizontal">
 
-	</androidx.constraintlayout.widget.ConstraintLayout>
+				<FrameLayout
+					android:layout_width="0dp"
+					android:layout_height="wrap_content"
+					android:layout_marginEnd="8dp"
+					android:layout_weight="1">
+
+					<com.google.android.material.chip.Chip
+						android:id="@+id/chip_source"
+						style="@style/Widget.Kotatsu.Expressive.Chip.Assist"
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:ellipsize="end"
+						android:maxLines="1"
+						android:textAppearance="?attr/textAppearanceLabelMedium"
+						android:textColor="?colorOnSurfaceVariant"
+						app:chipBackgroundColor="?colorSurfaceContainerHigh"
+						app:chipCornerRadius="999dp"
+						app:chipMinHeight="28dp"
+						app:chipStrokeWidth="0dp"
+						app:ensureMinTouchTargetSize="false"
+						tools:text="Mangakakalot" />
+
+				</FrameLayout>
+
+				<com.google.android.material.button.MaterialButton
+					android:id="@+id/button_migrate"
+					style="@style/Widget.Material3.Button"
+					android:layout_width="wrap_content"
+					android:layout_height="34dp"
+					android:gravity="center"
+					android:includeFontPadding="false"
+					android:insetTop="0dp"
+					android:insetBottom="0dp"
+					android:minWidth="0dp"
+					android:minHeight="34dp"
+					android:paddingHorizontal="14dp"
+					android:paddingVertical="0dp"
+					android:text="@string/replace"
+					android:textAppearance="?attr/textAppearanceLabelMedium"
+					android:textColor="?colorOnPrimary"
+					android:textStyle="bold"
+					app:backgroundTint="?colorPrimary"
+					app:cornerRadius="999dp"
+					app:icon="@drawable/ic_replace"
+					app:iconGravity="textStart"
+					app:iconPadding="6dp"
+					app:iconSize="16dp"
+					app:iconTint="?colorOnPrimary" />
+
+			</LinearLayout>
+
+		</LinearLayout>
+
+	</LinearLayout>
 
 </com.google.android.material.card.MaterialCardView>

@@ -1,9 +1,9 @@
 [workspace]
-resolver = "2"
 members = [
-    "kuroha-sources",
-    "kuroha-sources-jni",
+    "crates/kuroha-sources",
+    "crates/kuroha-jni",
 ]
+resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,7 @@ edition = "2024"
 license = "MIT"
 
 [profile.release]
-opt-level = "s"
-lto = "thin"
+opt-level = "z"
+lto = true
 codegen-units = 1
-strip = "symbols"
+strip = true

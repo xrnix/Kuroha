@@ -28,6 +28,13 @@
 		tools:visible="true" />
 
 	<item
+		android:id="@+id/action_open_browser"
+		android:icon="@drawable/ic_open_external"
+		android:orderInCategory="40"
+		android:title="@string/open_in_browser"
+		app:showAsAction="never" />
+
+	<item
 		android:id="@+id/action_source_settings"
 		android:icon="@drawable/ic_settings"
 		android:orderInCategory="50"

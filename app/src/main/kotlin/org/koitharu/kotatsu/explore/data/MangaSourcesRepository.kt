@@ -191,7 +191,9 @@ class MangaSourcesRepository @Inject constructor(
 			mapNotNullTo(ArrayList(size)) { it.mangaSource as? ParserMangaSource }
 		}
 		if (locale != null) {
-			sources.retainAll { it.locale == locale }
+			sources.retainAll {
+				it.locale == locale || (locale.isNotEmpty() && it.availableLanguages.any { l -> l.equals(locale, ignoreCase = true) })
+			}
 		}
 		if (excludeBroken) {
 			sources.removeAll { it.isBroken }
@@ -380,16 +382,13 @@ class MangaSourcesRepository @Inject constructor(
 			settings.hasNewDownloadedSources = true
 		}
 		// Seamless Kotatsu -> Rust state migration: preserve enabled, pinned, sort order, and last-used timestamps
-		val rustBundle = ActiveParsers.rustBundle
 		val legacyByRustId = HashMap<String, MangaSourceEntity>()
-		if (rustBundle != null) {
-			for (entity in existingEntities) {
-				val mapped = rustBundle.resolveCanonicalRustId(entity.source) ?: continue
-				if (mapped != entity.source) {
-					val prev = legacyByRustId[mapped]
-					if (prev == null || (entity.isEnabled && !prev.isEnabled) || (entity.isPinned && !prev.isPinned)) {
-						legacyByRustId[mapped] = entity
-					}
+		for (entity in existingEntities) {
+			val mapped = ActiveParsers.findSource(entity.source)?.name ?: continue
+			if (mapped != entity.source) {
+				val prev = legacyByRustId[mapped]
+				if (prev == null || (entity.isEnabled && !prev.isEnabled) || (entity.isPinned && !prev.isPinned)) {
+					legacyByRustId[mapped] = entity
 				}
 			}
 		}
@@ -744,5 +743,6 @@ class MangaSourcesRepository @Inject constructor(
 		return ResolvedSource(active, active.languageDisplayName)
 	}
 
-	private fun String.toMangaSourceOrNull(): ParserMangaSource? = ActiveParsers.findSource(this)
+	private fun String.toMangaSourceOrNull(): ParserMangaSource? =
+		ActiveParsers.findSource(this)?.takeIf { it.name == this }
 }

@@ -108,7 +108,7 @@ fun List<MangaSource>.forSuggestions(excludeNsfw: Boolean): List<MangaSource> =
 
 val MangaSource.homeUrl: String?
 	get() = when (val source = unwrap()) {
-		is org.koitharu.kotatsu.core.parser.rust.RustParserMangaSource -> source.baseUrl
+		is ParserMangaSource -> source.baseUrl
 		is MihonMangaSource -> (source.catalogueSource as? HttpSource)?.baseUrl
 		is NovelMangaSource -> source.siteUrl
 		else -> null

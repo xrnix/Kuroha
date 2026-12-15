@@ -1,138 +1,173 @@
 package org.koitharu.kotatsu.core.parser.rust
 
-import android.content.Context
-import android.util.Log
 import okhttp3.HttpUrl
-import org.json.JSONObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
 import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.ParsersApi
 import org.koitharu.kotatsu.parsers.ParsersBundle
+import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
-import java.net.URI
+import org.koitharu.kotatsu.parsers.model.SourceVariant
+import java.util.Locale
 
-class RustParsersBundle private constructor(
-	private val rustSources: List<RustParserMangaSource>,
-	private val rustById: Map<String, RustParserMangaSource>,
-	private val rustByHost: Map<String, RustParserMangaSource>,
-	val legacyAliases: Map<String, String>,
-	private val legacyBundle: ParsersBundle,
-) : ParsersBundle {
+object EmptyParsersBundle : ParsersBundle {
+	override val apiVersion: Int = ParsersApi.VERSION
+	override val version: Long = 0L
+	override val revision: String = "none"
+	override val sources: List<ParserMangaSource> = emptyList()
 
-	override val apiVersion: Int
-		get() = ParsersApi.VERSION
-
-	override val version: Long
-		get() = 1L
-
-	override val revision: String
-		get() = "rust-1.0.0"
-
-	override val sources: List<ParserMangaSource>
-		get() = rustSources
-
-	override fun findSource(name: String): ParserMangaSource? {
-		rustById[name]?.let { return it }
-		legacyAliases[name]?.let { mappedId ->
-			rustById[mappedId]?.let { return it }
-		}
-		// Seamless fallback for unmapped legacy Kotatsu sources still present in saved Library/History
-		return legacyBundle.findSource(name)
-	}
-
-	fun resolveCanonicalRustId(name: String): String? {
-		if (rustById.containsKey(name)) return name
-		return legacyAliases[name]?.takeIf { rustById.containsKey(it) }
-	}
+	override fun findSource(name: String): ParserMangaSource? = null
 
 	override fun newParser(source: ParserMangaSource, context: MangaLoaderContext): MangaParser {
-		return when (source) {
-			is RustParserMangaSource -> RustMangaParser(source, context)
-			else -> legacyBundle.newParser(source, context)
-		}
+		return RustMangaParser(source, context)
 	}
 
-	override suspend fun resolveLink(context: MangaLoaderContext, url: HttpUrl): Manga? {
-		val host = url.host.lowercase().removePrefix("www.")
-		val rustSource = rustByHost[host]
-		if (rustSource != null) {
-			val parser = RustMangaParser(rustSource, context)
-			val stub = Manga(
-				id = RustMangaParser.stableId(rustSource.name, url.toString()),
-				title = "",
-				altTitles = emptySet(),
-				url = url.toString(),
-				publicUrl = url.toString(),
-				rating = -1f,
-				contentRating = null,
-				coverUrl = null,
-				tags = emptySet(),
-				state = null,
-				authors = emptySet(),
-				largeCoverUrl = null,
-				description = null,
-				chapters = null,
-				source = rustSource,
-			)
-			return runCatching { parser.getDetails(stub) }.getOrNull()
+	override suspend fun resolveLink(context: MangaLoaderContext, url: HttpUrl): Manga? = null
+}
+
+class RustParsersBundle(
+	summaries: List<RustSourceSummary>,
+	override val version: Long = System.currentTimeMillis() / 1000L,
+	override val revision: String = "kuroha-sources",
+) : ParsersBundle {
+
+	override val apiVersion: Int = ParsersApi.VERSION
+
+	override val sources: List<ParserMangaSource>
+	private val byName: Map<String, ParserMangaSource>
+
+	init {
+		val grouped = LinkedHashMap<String, MutableList<RustSourceSummary>>()
+		for (summary in summaries) {
+			val key = brandKey(summary.name.ifBlank { summary.id })
+			grouped.getOrPut(key) { ArrayList() }.add(summary)
 		}
-		return legacyBundle.resolveLink(context, url)
+
+		val builtSources = ArrayList<ParserMangaSource>(grouped.size)
+		val lookup = HashMap<String, ParserMangaSource>(summaries.size * 2)
+		val usedBrandNames = HashSet<String>(grouped.size)
+
+		for ((_, group) in grouped) {
+			val variants = group.map { s ->
+				val lang = normalizeLocale(s.lang).ifEmpty { "all" }
+				val domain = extractDomain(s.baseUrl).ifEmpty { s.id }
+				SourceVariant(
+					id = s.id,
+					lang = lang,
+					baseUrl = s.baseUrl,
+					domain = domain,
+					nsfw = s.nsfw,
+					requiresWebview = s.requiresWebview,
+					engine = s.engine,
+					headers = s.headers,
+				)
+			}.sortedWith(
+				compareBy<SourceVariant>(
+					{ langPriority(it.lang) },
+					{ it.lang },
+					{ it.domain },
+					{ it.id },
+				),
+			)
+
+			val defaultVariant = variants.first()
+			val displayTitle = pickCanonicalTitle(group)
+
+			val brandName = if (variants.size == 1) {
+				defaultVariant.id
+			} else {
+				var candidate = "brand_${slugify(displayTitle)}"
+				if (!usedBrandNames.add(candidate)) {
+					var suffix = 2
+					while (!usedBrandNames.add("${candidate}_$suffix")) {
+						suffix++
+					}
+					candidate = "${candidate}_$suffix"
+				}
+				candidate
+			}
+			usedBrandNames.add(brandName)
+
+			val distinctRealLangs = variants
+				.map { it.lang }
+				.filter { it.isNotEmpty() && it != "all" }
+				.distinct()
+			val sourceLocale = if (distinctRealLangs.size == 1) distinctRealLangs.first() else ""
+
+			val brandSource = ParserMangaSource(
+				name = brandName,
+				title = displayTitle,
+				locale = sourceLocale,
+				contentType = if (defaultVariant.nsfw) ContentType.HENTAI else ContentType.MANGA,
+				isBroken = false,
+				baseUrl = defaultVariant.baseUrl,
+				requiresWebview = defaultVariant.requiresWebview,
+				engine = defaultVariant.engine,
+				headers = defaultVariant.headers,
+				variants = variants,
+			)
+
+			builtSources.add(brandSource)
+			lookup[brandSource.name] = brandSource
+			for (v in variants) {
+				lookup.putIfAbsent(v.id, brandSource)
+			}
+		}
+
+		sources = builtSources
+		byName = lookup
 	}
+
+	override fun findSource(name: String): ParserMangaSource? =
+		byName[name] ?: KotatsuSourceMigrationMap.resolveKurohaId(name)?.let { byName[it] }
+
+	override fun newParser(source: ParserMangaSource, context: MangaLoaderContext): MangaParser {
+		val resolved = findSource(source.name) ?: source
+		return RustMangaParser(resolved, context)
+	}
+
+	override suspend fun resolveLink(context: MangaLoaderContext, url: HttpUrl): Manga? = null
 
 	companion object {
-		private const val TAG = "RustParsersBundle"
-		private const val ALIASES_ASSET = "kotatsu_to_rust_aliases.json"
+		private fun brandKey(name: String): String = name.trim().lowercase(Locale.ROOT)
 
-		fun loadOrNull(context: Context, legacyBundle: ParsersBundle): RustParsersBundle? {
-			if (!RustSourcesBridge.isNativeLoaded) {
-				Log.w(TAG, "Native Rust library not loaded; keeping built-in parsers bundle")
-				return null
+		private fun pickCanonicalTitle(group: List<RustSourceSummary>): String {
+			val enOrAll = group.firstOrNull {
+				val l = normalizeLocale(it.lang)
+				l == "en" || l.isEmpty()
 			}
-			val entries = RustSourcesBridge.initCatalogFromAssets(context)
-			if (entries.isEmpty()) {
-				Log.w(TAG, "Rust catalog empty; keeping built-in parsers bundle")
-				return null
-			}
-			val sources = ArrayList<RustParserMangaSource>(entries.size)
-			val byId = HashMap<String, RustParserMangaSource>(entries.size * 2)
-			val byHost = HashMap<String, RustParserMangaSource>(entries.size * 2)
-			for (entry in entries) {
-				if (entry.id.isBlank()) continue
-				val src = RustParserMangaSource(entry)
-				sources.add(src)
-				byId[src.name] = src
-				val host = runCatching { URI(entry.baseUrl).host?.lowercase()?.removePrefix("www.") }.getOrNull()
-				if (!host.isNullOrBlank() && !byHost.containsKey(host)) {
-					byHost[host] = src
-				}
-			}
-			val aliases = loadAliases(context)
-			Log.i(TAG, "Loaded ${sources.size} Rust sources with ${aliases.size} Kotatsu aliases")
-			return RustParsersBundle(
-				rustSources = sources,
-				rustById = byId,
-				rustByHost = byHost,
-				legacyAliases = aliases,
-				legacyBundle = legacyBundle,
-			)
+			return (enOrAll ?: group.first()).name.trim().ifEmpty { group.first().id }
 		}
 
-		private fun loadAliases(context: Context): Map<String, String> {
-			return runCatching {
-				val raw = context.assets.open(ALIASES_ASSET).bufferedReader().use { it.readText() }
-				val obj = JSONObject(raw)
-				val map = HashMap<String, String>(obj.length() * 2)
-				val keys = obj.keys()
-				while (keys.hasNext()) {
-					val k = keys.next()
-					val v = obj.optString(k, "")
-					if (v.isNotBlank()) map[k] = v
-				}
-				map
-			}.getOrElse {
-				Log.w(TAG, "Could not load $ALIASES_ASSET: ${it.message}")
-				emptyMap()
+		private fun slugify(name: String): String {
+			val cleaned = name.lowercase(Locale.ROOT)
+				.replace(Regex("[^a-z0-9]+"), "_")
+				.trim('_')
+			return cleaned.ifEmpty { "source" }
+		}
+
+		private fun langPriority(lang: String): Int = when (lang) {
+			"en" -> 0
+			"all" -> 1
+			else -> 2
+		}
+
+		private fun extractDomain(baseUrl: String): String {
+			val trimmed = baseUrl.trim()
+			if (trimmed.isEmpty()) return ""
+			return trimmed.toHttpUrlOrNull()?.host
+				?: trimmed.removePrefix("https://").removePrefix("http://").substringBefore('/')
+		}
+
+		private fun normalizeLocale(raw: String): String {
+			val trimmed = raw.trim().lowercase(Locale.ROOT)
+			return when {
+				trimmed.isEmpty() || trimmed == "all" || trimmed == "multi" -> ""
+				trimmed.contains('-') -> trimmed.substringBefore('-')
+				trimmed.contains('_') -> trimmed.substringBefore('_')
+				else -> trimmed
 			}
 		}
 	}

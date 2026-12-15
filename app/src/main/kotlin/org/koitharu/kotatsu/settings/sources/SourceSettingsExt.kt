@@ -31,6 +31,17 @@ private fun PreferenceFragmentCompat.addPreferencesFromParserRepository(reposito
 	val screen = preferenceScreen
 	for (key in configKeys) {
 		val preference: Preference = when (key) {
+			is ConfigKey.Language -> {
+				ListPreference(screen.context).apply {
+					entries = key.presetValues.values.toTypedArray()
+					entryValues = key.presetValues.keys.toTypedArray()
+					setDefaultValue(key.defaultValue)
+					setTitle(R.string.language)
+					setDialogTitle(R.string.language)
+					summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
+				}
+			}
+
 			is ConfigKey.Domain -> {
 				val presetValues = key.presetValues
 				if (presetValues.size <= 1) {

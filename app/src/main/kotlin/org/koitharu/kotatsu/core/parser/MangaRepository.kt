@@ -15,8 +15,6 @@ import org.koitharu.kotatsu.core.model.MissingMangaSource
 import org.koitharu.kotatsu.core.model.TestMangaSource
 import org.koitharu.kotatsu.core.model.UnknownMangaSource
 import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
-import org.koitharu.kotatsu.core.parser.bundle.LiveMangaParser
-import org.koitharu.kotatsu.core.parser.bundle.ParsersUpdater
 import org.koitharu.kotatsu.core.parser.external.ExternalMangaRepository
 import org.koitharu.kotatsu.core.parser.external.ExternalMangaSource
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
@@ -109,15 +107,30 @@ interface MangaRepository {
 		private val loaderContext: MangaLoaderContext,
 		private val contentCache: MemoryContentCache,
 		private val mirrorSwitcher: MirrorSwitcher,
-		private val parsersUpdater: ParsersUpdater,
 		private val mihonExtensionManager: MihonExtensionManager,
 		private val novelAddonManager: NovelAddonManager,
 	) {
 
 		private val cache = ArrayMap<MangaSource, WeakReference<MangaRepository>>()
 
+		@Volatile
+		private var cachedGeneration: Int = -1
+
+		private fun ensureGenerationFresh() {
+			val gen = ActiveParsers.generation
+			if (cachedGeneration != gen) {
+				synchronized(cache) {
+					if (cachedGeneration != gen) {
+						cache.clear()
+						cachedGeneration = gen
+					}
+				}
+			}
+		}
+
 		@AnyThread
 		fun create(source: MangaSource): MangaRepository {
+			ensureGenerationFresh()
 			val unwrapped = resolveFreshSource(unwrap(source))
 			val isExternalMissing = unwrapped is MissingMangaSource && unwrapped.name.startsWith("MIHON_")
 			when (unwrapped) {
@@ -143,21 +156,19 @@ interface MangaRepository {
 					lazyRepo
 				}
 			}
-			cache[unwrapped]?.get()?.takeUnless {
-				it is EmptyMangaRepository && unwrapped.name.startsWith(NovelMangaSource.PREFIX)
-			}?.let { return it }
+			cache[unwrapped]?.get()?.let { cached ->
+				if (cached !is EmptyMangaRepository) return cached
+			}
 			return synchronized(cache) {
-				cache[unwrapped]?.get()?.takeUnless {
-					it is EmptyMangaRepository && unwrapped.name.startsWith(NovelMangaSource.PREFIX)
-				}?.let { return it }
+				cache[unwrapped]?.get()?.let { cached ->
+					if (cached !is EmptyMangaRepository) return cached
+				}
 				val repository = createRepository(unwrapped)
-				if (repository != null) {
+				if (repository != null && repository !is EmptyMangaRepository) {
 					cache[unwrapped] = WeakReference(repository)
 					repository
 				} else {
-					EmptyMangaRepository(unwrapped).also {
-						cache[unwrapped] = WeakReference(it)
-					}
+					EmptyMangaRepository(unwrapped)
 				}
 			}
 		}
@@ -168,14 +179,20 @@ interface MangaRepository {
 		}
 
 		private fun resolveFreshSource(source: MangaSource): MangaSource {
-			if (source is MissingMangaSource && source.name.startsWith("MIHON_")) {
-				mihonExtensionManager.initialize()
-				return ResolveMangaSource(source.name)
+			if (source is MissingMangaSource) {
+				if (source.name.startsWith("MIHON_")) {
+					mihonExtensionManager.initialize()
+					return ResolveMangaSource(source.name)
+				}
+				if (source.name.startsWith(NovelMangaSource.PREFIX)) {
+					novelAddonManager.getEngineOrNull()
+					novelAddonManager.refreshInstalledSources()
+					return NovelAddonManager.getSourceByName(source.name) ?: source
+				}
+				ActiveParsers.findSource(source.name)?.let { return it }
 			}
-			if (source is MissingMangaSource && source.name.startsWith(NovelMangaSource.PREFIX)) {
-				novelAddonManager.getEngineOrNull()
-				novelAddonManager.refreshInstalledSources()
-				return NovelAddonManager.getSourceByName(source.name) ?: source
+			if (source is ParserMangaSource) {
+				ActiveParsers.findSource(source.name)?.let { return it }
 			}
 			return source
 		}
@@ -185,14 +202,17 @@ interface MangaRepository {
 				source = source,
 				addonManager = novelAddonManager,
 			)
-			is ParserMangaSource -> if (ActiveParsers.findSource(source.name) != null) {
-				ParserMangaRepository(
-					parser = LiveMangaParser(source.name, loaderContext, parsersUpdater),
-					cache = contentCache,
-					mirrorSwitcher = mirrorSwitcher,
-				)
-			} else {
-				null
+			is ParserMangaSource -> {
+				val resolved = ActiveParsers.findSource(source.name)
+				if (resolved != null) {
+					ParserMangaRepository(
+						parser = ActiveParsers.bundle.newParser(resolved, loaderContext),
+						cache = contentCache,
+						mirrorSwitcher = mirrorSwitcher,
+					)
+				} else {
+					null
+				}
 			}
 
 			is MihonMangaSource -> MihonMangaRepository(
