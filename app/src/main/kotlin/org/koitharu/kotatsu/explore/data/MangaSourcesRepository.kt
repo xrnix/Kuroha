@@ -282,7 +282,7 @@ class MangaSourcesRepository @Inject constructor(
 		}
 		for (entity in entities) {
 			val source = entity.source.toMangaSourceOrNull() ?: continue
-			if (source in allMangaSources) {
+			if (source.name == entity.source && source in allMangaSources) {
 				result.add(source to entity.isEnabled)
 			}
 		}
@@ -369,7 +369,9 @@ class MangaSourcesRepository @Inject constructor(
 	}
 
 	private suspend fun insertNewSources(): Boolean {
-		val new = getNewSources()
+		val existingEntities = dao.findAll()
+		val existingNames = existingEntities.mapTo(HashSet(existingEntities.size)) { it.source }
+		val new = allMangaSources.filterTo(LinkedHashSet()) { it.name !in existingNames }
 		if (new.isEmpty()) {
 			return false
 		}
@@ -377,16 +379,31 @@ class MangaSourcesRepository @Inject constructor(
 			// Sources that came with no update of the app, after the ones of this version were looked at
 			settings.hasNewDownloadedSources = true
 		}
+		// Seamless Kotatsu -> Rust state migration: preserve enabled, pinned, sort order, and last-used timestamps
+		val rustBundle = ActiveParsers.rustBundle
+		val legacyByRustId = HashMap<String, MangaSourceEntity>()
+		if (rustBundle != null) {
+			for (entity in existingEntities) {
+				val mapped = rustBundle.resolveCanonicalRustId(entity.source) ?: continue
+				if (mapped != entity.source) {
+					val prev = legacyByRustId[mapped]
+					if (prev == null || (entity.isEnabled && !prev.isEnabled) || (entity.isPinned && !prev.isPinned)) {
+						legacyByRustId[mapped] = entity
+					}
+				}
+			}
+		}
 		var maxSortKey = dao.getMaxSortKey()
 		val isAllEnabled = settings.isAllSourcesEnabled
 		val entities = new.map { x ->
+			val migrated = legacyByRustId[x.name]
 			MangaSourceEntity(
 				source = x.name,
-				isEnabled = isAllEnabled,
-				sortKey = ++maxSortKey,
-				addedIn = BuildConfig.VERSION_CODE,
-				lastUsedAt = 0,
-				isPinned = false,
+				isEnabled = migrated?.isEnabled ?: isAllEnabled,
+				sortKey = migrated?.sortKey ?: ++maxSortKey,
+				addedIn = migrated?.addedIn ?: BuildConfig.VERSION_CODE,
+				lastUsedAt = migrated?.lastUsedAt ?: 0,
+				isPinned = migrated?.isPinned ?: false,
 				cfState = CloudFlareHelper.PROTECTION_NOT_DETECTED,
 			)
 		}
@@ -485,6 +502,9 @@ class MangaSourcesRepository @Inject constructor(
 		val result = ArrayList<MangaSourceInfo>(size)
 		for (entity in this) {
 			val source = entity.source.toMangaSourceOrNull() ?: continue
+			if (source.name != entity.source) {
+				continue
+			}
 			if (skipNsfwSources && source.isNsfw()) {
 				continue
 			}

@@ -90,8 +90,10 @@ open class BaseApp : Application(), Configuration.Provider {
 		if (ACRA.isACRASenderServiceProcess()) {
 			return
 		}
-		// Before anything gets to ask which sources there are: the answer is in the parsers kept from the last run
-		parsersUpdater.start(this)
+		// Initialize Rust parsers as the primary engine; fall back to Kotatsu DEX updater only if native lib is absent
+		if (!org.koitharu.kotatsu.core.parser.bundle.ActiveParsers.initRustParsers(this)) {
+			parsersUpdater.start(this)
+		}
 		appLogger.setEnabled(settings.isVerboseLoggingEnabled)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			processLifecycleScope.launch(Dispatchers.Default) { applyNightMode(settings.theme) }

@@ -53,6 +53,7 @@
 -keep class app.cash.quickjs.** { *; }
 -keep class me.zhanghai.android.quickjs.** { *; }
 -keep class org.koitharu.kotatsu.novel.addon.** { *; }
+-keep class org.koitharu.kotatsu.core.parser.rust.RustSourcesBridge { *; }
 -keep class androidx.preference.** { *; }
 -keep class kotlin.** { public protected *; }
 -keep class kotlinx.coroutines.** { public protected *; }

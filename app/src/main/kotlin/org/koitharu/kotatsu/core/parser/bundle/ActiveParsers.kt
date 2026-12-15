@@ -1,10 +1,12 @@
 package org.koitharu.kotatsu.core.parser.bundle
 
+import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.koitharu.kotatsu.core.parser.rust.RustParsersBundle
 import org.koitharu.kotatsu.parsers.DirectParsersAccess
 import org.koitharu.kotatsu.parsers.ParsersBundle
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
@@ -32,6 +34,13 @@ object ActiveParsers {
 	@OptIn(DirectParsersAccess::class)
 	val builtIn: ParsersBundle = ParsersBundleImpl
 
+	@Volatile
+	var rustBundle: RustParsersBundle? = null
+		private set
+
+	val isRustActive: Boolean
+		get() = rustBundle != null && current().bundle === rustBundle
+
 	private val generations = MutableStateFlow(Generation(builtIn, number = 0))
 
 	@Volatile
@@ -45,7 +54,17 @@ object ActiveParsers {
 		get() = current().number
 
 	val isBuiltIn: Boolean
-		get() = current().bundle === builtIn
+		get() {
+			val b = current().bundle
+			return b === builtIn || b === rustBundle
+		}
+
+	fun initRustParsers(context: Context): Boolean {
+		val loaded = RustParsersBundle.loadOrNull(context, builtIn) ?: return false
+		rustBundle = loaded
+		activate(loaded)
+		return true
+	}
 
 	/** Every source there is, the broken ones included, always in the same order. */
 	val sources: List<ParserMangaSource>

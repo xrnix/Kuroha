@@ -75,9 +75,7 @@ fun MangaSource(name: String?): MangaSource {
 	if (name.startsWith(NovelMangaSource.PREFIX)) {
 		return NovelAddonManager.getSourceByName(name) ?: MissingMangaSource(name)
 	}
-	ActiveParsers.sources.forEach {
-		if (it.name == name) return it
-	}
+	ActiveParsers.findSource(name)?.let { return it }
 	return MissingMangaSource(name)
 }
 
@@ -110,6 +108,7 @@ fun List<MangaSource>.forSuggestions(excludeNsfw: Boolean): List<MangaSource> =
 
 val MangaSource.homeUrl: String?
 	get() = when (val source = unwrap()) {
+		is org.koitharu.kotatsu.core.parser.rust.RustParserMangaSource -> source.baseUrl
 		is MihonMangaSource -> (source.catalogueSource as? HttpSource)?.baseUrl
 		is NovelMangaSource -> source.siteUrl
 		else -> null

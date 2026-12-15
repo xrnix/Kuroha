@@ -30,3 +30,5 @@
 /.idea/AndroidProjectSystem.xml
 /.idea
 /app/release
+/rust/target
+/app/src/main/jniLibs/**/libkuroha_sources_jni.so
