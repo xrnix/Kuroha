@@ -3,8 +3,10 @@ package org.koitharu.kotatsu.novel
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,6 +51,7 @@ import org.koitharu.kotatsu.core.nav.ReaderIntent
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseActivityEntryPoint
+import org.koitharu.kotatsu.core.ui.util.SystemUiController
 import org.koitharu.kotatsu.history.data.HistoryRepository
 import org.koitharu.kotatsu.novel.addon.NovelAddonEngine
 import org.koitharu.kotatsu.novel.addon.NovelAddonManager
@@ -159,6 +162,12 @@ class NovelReaderActivity : ComponentActivity() {
 		}
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+			window.attributes = window.attributes.apply {
+				layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+			}
+		}
+		SystemUiController(window).setSystemUiVisible(false)
 
 		setContent {
 			KurohaTheme {

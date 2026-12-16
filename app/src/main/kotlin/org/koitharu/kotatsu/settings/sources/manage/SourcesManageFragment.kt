@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -47,14 +49,20 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.getLocale
 import org.koitharu.kotatsu.core.model.titleResId
 import org.koitharu.kotatsu.core.nav.AppRouter
+import org.koitharu.kotatsu.core.parser.favicon.faviconUri
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.util.ext.addMenuProvider
 import org.koitharu.kotatsu.core.util.ext.getDisplayName
+import org.koitharu.kotatsu.core.util.ext.mangaSourceExtra
 import org.koitharu.kotatsu.main.ui.owners.AppBarOwner
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
@@ -81,6 +89,9 @@ class SourcesManageFragment : Fragment() {
 	@Inject
 	lateinit var settings: AppSettings
 
+	@Inject
+	lateinit var coil: ImageLoader
+
 	private val viewModel by viewModels<SourcesManageViewModel>()
 
 	override fun onCreateView(
@@ -98,6 +109,7 @@ class SourcesManageFragment : Fragment() {
 
 				SourcesManageScreen(
 					sources = allSources,
+					imageLoader = coil,
 					query = query,
 					availableTypes = viewModel.availableContentTypes,
 					initialTypes = selectedTypes,
@@ -186,6 +198,7 @@ class SourcesManageFragment : Fragment() {
 @Composable
 private fun SourcesManageScreen(
 	sources: List<BuiltInSourceEntry>,
+	imageLoader: ImageLoader,
 	query: String,
 	availableTypes: List<ContentType>,
 	initialTypes: Set<ContentType>,
@@ -367,6 +380,24 @@ private fun SourcesManageScreen(
 						verticalAlignment = Alignment.CenterVertically,
 						modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
 					) {
+						val iconRequest = remember(entry.source) {
+							ImageRequest.Builder(context)
+								.data(entry.source.faviconUri())
+								.mangaSourceExtra(entry.source)
+								.crossfade(true)
+								.build()
+						}
+						AsyncImage(
+							model = iconRequest,
+							imageLoader = imageLoader,
+							contentDescription = null,
+							error = painterResource(R.drawable.ic_manga_source),
+							fallback = painterResource(R.drawable.ic_manga_source),
+							modifier = Modifier
+								.size(36.dp)
+								.clip(RoundedCornerShape(10.dp)),
+						)
+						Spacer(Modifier.width(12.dp))
 						Column(modifier = Modifier.weight(1f)) {
 							Text(
 								text = entry.title,

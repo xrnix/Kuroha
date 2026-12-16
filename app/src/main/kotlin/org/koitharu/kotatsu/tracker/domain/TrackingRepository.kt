@@ -71,6 +71,12 @@ class TrackingRepository @Inject constructor(
 		return db.getTrackLogsDao().getLastLogTime(mangaId) ?: 0L
 	}
 
+	suspend fun getMangaAddedTimeMillis(mangaId: Long): Long? {
+		return db.getFavouritesDao().findAllRaw(mangaId)
+			.mapNotNull { it.createdAt.takeIf { ts -> ts > 0L } }
+			.minOrNull()
+	}
+
 	@Deprecated("")
 	fun observeUpdatedMangaCount(): Flow<Int> {
 		return db.getTracksDao().observeUpdateMangaCount()

@@ -130,7 +130,12 @@ class FaviconFetcher(
 			currentCoroutineContext().ensureActive()
 			val icon = favicons.find(sizePx) ?: throwNSEE(lastError)
 			try {
-				val result = imageLoader.fetch(icon.url, options)
+				val fetchOptions = if (icon.url.contains("githubusercontent.com", ignoreCase = true)) {
+					options.copy(extras = coil3.Extras.EMPTY)
+				} else {
+					options
+				}
+				val result = imageLoader.fetch(icon.url, fetchOptions)
 				if (result != null) {
 					return if (options.diskCachePolicy.writeEnabled) {
 						writeToCache(cacheKey, result)

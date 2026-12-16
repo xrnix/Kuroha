@@ -28,6 +28,12 @@ class CommonHeadersInterceptor @Inject constructor(
 
 	override fun intercept(chain: Chain): Response {
 		val request = chain.request()
+		if (request.url.host.endsWith("githubusercontent.com", ignoreCase = true)) {
+			val cleanRequest = request.newBuilder()
+				.removeHeader(CommonHeaders.MANGA_SOURCE)
+				.build()
+			return chain.proceed(cleanRequest)
+		}
 		val source = request.tag(MangaSource::class.java)
 			?: request.headers[CommonHeaders.MANGA_SOURCE]?.let { MangaSource(it) }
 		val repository = if (source is ParserMangaSource) {

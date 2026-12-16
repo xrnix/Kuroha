@@ -40,13 +40,20 @@ class RustParsersBundle(
 
 	init {
 		val grouped = LinkedHashMap<String, MutableList<RustSourceSummary>>()
+		val hostToKey = HashMap<String, String>(summaries.size)
 		for (summary in summaries) {
-			val key = brandKey(summary.name.ifBlank { summary.id })
+			val rawKey = brandKey(summary.name.ifBlank { summary.id }, summary.baseUrl)
+			val host = extractDomain(summary.baseUrl).removePrefix("www.").lowercase(Locale.ROOT)
+			val key = if (host.isNotEmpty()) {
+				hostToKey.getOrPut(host) { rawKey }
+			} else {
+				rawKey
+			}
 			grouped.getOrPut(key) { ArrayList() }.add(summary)
 		}
 
 		val builtSources = ArrayList<ParserMangaSource>(grouped.size)
-		val lookup = HashMap<String, ParserMangaSource>(summaries.size * 2)
+		val lookup = HashMap<String, ParserMangaSource>(summaries.size * 3)
 		val usedBrandNames = HashSet<String>(grouped.size)
 
 		for ((_, group) in grouped) {
@@ -98,12 +105,13 @@ class RustParsersBundle(
 				.filter { it.isNotEmpty() && it != "all" }
 				.distinct()
 			val sourceLocale = if (distinctRealLangs.size == 1) distinctRealLangs.first() else ""
+			val isNsfwOnly = variants.all { it.nsfw }
 
 			val brandSource = ParserMangaSource(
 				name = brandName,
 				title = displayTitle,
 				locale = sourceLocale,
-				contentType = if (defaultVariant.nsfw) ContentType.HENTAI else ContentType.MANGA,
+				contentType = if (isNsfwOnly) ContentType.HENTAI else ContentType.MANGA,
 				isBroken = false,
 				baseUrl = defaultVariant.baseUrl,
 				requiresWebview = defaultVariant.requiresWebview,
@@ -117,6 +125,12 @@ class RustParsersBundle(
 			lookup[brandSource.name] = brandSource
 			for (v in variants) {
 				lookup.putIfAbsent(v.id, brandSource)
+			}
+			for (s in group) {
+				val legacyBrandKey = "brand_${slugify(s.name)}"
+				if (legacyBrandKey != brandSource.name) {
+					lookup.putIfAbsent(legacyBrandKey, brandSource)
+				}
 			}
 		}
 
@@ -135,14 +149,77 @@ class RustParsersBundle(
 	override suspend fun resolveLink(context: MangaLoaderContext, url: HttpUrl): Manga? = null
 
 	companion object {
-		private fun brandKey(name: String): String = name.trim().lowercase(Locale.ROOT)
+		private val KNOWN_TLDS = setOf(
+			"com", "net", "org", "io", "to", "me", "tv", "gg", "cc", "art", "mobi", "xyz", "club",
+			"live", "app", "info", "biz", "top", "vip", "pro", "site", "online", "fun", "co", "id",
+			"ru", "fr", "es", "jp", "uk", "sh", "ws", "sx", "ac", "ai", "la", "ch", "bz", "re", "li",
+			"eu", "de", "br", "in", "tw", "kr", "vn", "th", "tr", "pl", "cz", "ro", "nl", "se", "no",
+			"fi", "dk", "it", "pt", "ar", "mx", "cl", "pe", "one", "moe", "ink", "lol", "pics", "xxx",
+			"uno", "world", "space", "cloud", "rocks", "tube", "city", "life", "best", "click", "link",
+			"dev", "page", "blog", "store", "shop", "wiki", "today", "zone", "team", "news", "su", "im",
+			"pw", "sc", "is", "fm", "ag", "so", "st", "gs", "vg", "ms", "tc", "vc", "gd", "lc", "dm",
+			"as", "tk", "ml", "ga", "cf", "gq", "asia", "lat", "cfd", "sbs", "icu", "buzz", "cam",
+		)
+
+		private fun stripTrailingTld(raw: String): String {
+			var s = raw.trim()
+			while (true) {
+				val dot = s.lastIndexOf('.')
+				if (dot >= 3) {
+					val prefix = s.substring(0, dot).trim()
+					val suffix = s.substring(dot + 1).trim().lowercase(Locale.ROOT)
+					if (suffix in KNOWN_TLDS) {
+						s = prefix
+						continue
+					}
+				}
+				break
+			}
+			return s
+		}
+
+		private fun cleanBrandName(raw: String): String {
+			var s = raw.trim()
+			while (s.endsWith(')')) {
+				val open = s.lastIndexOf('(')
+				if (open <= 0) break
+				val inside = s.substring(open + 1, s.length - 1).trim().lowercase(Locale.ROOT)
+				if (
+					inside.length <= 14 ||
+					inside.contains("unoriginal") ||
+					inside.contains("clone") ||
+					inside.contains("mirror") ||
+					inside.contains("official") ||
+					inside.contains("free chapters")
+				) {
+					s = s.substring(0, open).trim()
+				} else {
+					break
+				}
+			}
+			s = stripTrailingTld(s)
+			return s.ifEmpty { raw.trim() }
+		}
+
+		private fun brandKey(name: String, baseUrl: String): String {
+			val cleaned = cleanBrandName(name)
+			val collapsed = buildString(cleaned.length) {
+				for (ch in cleaned.lowercase(Locale.ROOT)) {
+					if (ch in 'a'..'z' || ch in '0'..'9') append(ch)
+				}
+			}
+			if (collapsed.isNotEmpty()) return collapsed
+			return extractDomain(baseUrl).removePrefix("www.").lowercase(Locale.ROOT)
+				.ifEmpty { name.trim().lowercase(Locale.ROOT) }
+		}
 
 		private fun pickCanonicalTitle(group: List<RustSourceSummary>): String {
 			val enOrAll = group.firstOrNull {
 				val l = normalizeLocale(it.lang)
 				l == "en" || l.isEmpty()
 			}
-			return (enOrAll ?: group.first()).name.trim().ifEmpty { group.first().id }
+			val chosen = (enOrAll ?: group.first()).name.trim().ifEmpty { group.first().id }
+			return cleanBrandName(chosen)
 		}
 
 		private fun slugify(name: String): String {

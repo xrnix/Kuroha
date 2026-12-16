@@ -94,6 +94,9 @@ class CheckNewChaptersUseCase @Inject constructor(
 		val details = getFullManga(track.manga)
 		val history = historyRepository.getOne(track.manga)
 		val historyChapterId = history?.chapterId ?: 0L
+		val addedAtMs = repository.getMangaAddedTimeMillis(track.manga.id)
+		val firstReadMs = history?.createdAt?.toEpochMilli()?.takeIf { it > 0L }
+		val startedAtMs = listOfNotNull(addedAtMs, firstReadMs).minOrNull() ?: 0L
 		val branch = getBranch(details, track.lastChapterId, historyChapterId)
 		val updates = compare(track, details, branch, historyChapterId)
 		if (updates.isValid && updates.newChapters.isNotEmpty()) {
@@ -101,6 +104,7 @@ class CheckNewChaptersUseCase @Inject constructor(
 				chapters = details.getChapters(branch).orEmpty(),
 				history = history,
 				similarHistories = historyRepository.findSimilarByTitle(details, SIMILAR_HISTORY_LIMIT),
+				startedAtMs = startedAtMs,
 			)
 		} else {
 			updates
@@ -167,21 +171,11 @@ class CheckNewChaptersUseCase @Inject constructor(
 		historyChapterId: Long,
 	): MangaUpdates.Success {
 		if (track.isEmpty()) {
-			// First check (fresh install, restored backup or new manga): there is no tracker
-			// baseline, but the user's reading position is one. Anchoring on it surfaces the
-			// chapters released since the user last read, instead of silently swallowing them
-			// into the new baseline; filterReadAndStaleChapters then drops read/old ones.
+			// First check (fresh install, newly added manga, or parser migration):
+			// Always establish a clean baseline silently without flooding the Feed with
+			// pre-existing chapters. Only chapters released after tracking starts will
+			// appear on subsequent checks.
 			val chapters = manga.getChapters(branch)
-			if (historyChapterId != 0L && !chapters.isNullOrEmpty()) {
-				compareAgainst(manga, branch, chapters, historyChapterId)?.let {
-					Log.i(
-						TAG,
-						"[${manga.id}] \"${manga.title}\": no baseline yet, anchored on history " +
-							"chapter $historyChapterId: new=${it.newChapters.size}",
-					)
-					return it
-				}
-			}
 			Log.i(
 				TAG,
 				"[${manga.id}] \"${manga.title}\": no baseline yet, re-baselining without reporting updates " +
@@ -199,19 +193,13 @@ class CheckNewChaptersUseCase @Inject constructor(
 			"[${manga.id}] \"${manga.title}\": lastChapterId=${track.lastChapterId} not found among " +
 				"${chapters.size} chapter(s) of branch \"$branch\", falling back to date baseline",
 		)
-		// lastChapterId is stale (not in the fresh list) -> prefer the date baseline.
+		// lastChapterId is stale (not in the fresh list, e.g. parser migration or URL rotation) -> prefer the date baseline.
 		compareByDate(manga, branch, chapters, track.lastChapterDate?.toEpochMilli() ?: 0L)?.let {
 			Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by date ${track.lastChapterDate}, new=${it.newChapters.size}")
 			return it
 		}
-		// No usable id or date -> last resort: the user's reading position.
-		if (historyChapterId != 0L && historyChapterId != track.lastChapterId) {
-			compareAgainst(manga, branch, chapters, historyChapterId)?.let {
-				Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by history chapter $historyChapterId, new=${it.newChapters.size}")
-				return it
-			}
-		}
-		// Nothing usable; can't tell what's new. Re-baseline silently.
+		// No usable id or date (e.g. parser switched to Rust with different chapter IDs and no prior date).
+		// Re-baseline silently instead of dumping every chapter after historyChapterId into the Feed.
 		Log.w(
 			TAG,
 			"[${manga.id}] \"${manga.title}\": no usable anchor " +
@@ -270,15 +258,21 @@ class CheckNewChaptersUseCase @Inject constructor(
 		chapters: List<MangaChapter>,
 		history: MangaHistory?,
 		similarHistories: List<MangaHistory>,
+		startedAtMs: Long,
 	): MangaUpdates.Success {
 		if (!isValid || newChapters.isEmpty()) {
 			return this
+		}
+		// Guard against a parser glitch flagging the entire chapter list as new
+		if (chapters.size > 1 && newChapters.size >= chapters.size) {
+			return copy(newChapters = emptyList(), isValid = false)
 		}
 		val readChapters = maxOf(
 			history.getReadChaptersCount(chapters),
 			similarHistories.maxOfOrNull { it.estimatedReadChaptersCount() } ?: 0,
 		)
-		val minChapterDate = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MAX_STALE_CHAPTER_DAYS)
+		val staleCutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MAX_STALE_CHAPTER_DAYS)
+		val minChapterDate = if (startedAtMs > 0L) maxOf(staleCutoff, startedAtMs) else staleCutoff
 		val filtered = newChapters.filter { chapter ->
 			chapter.isAfterReadPosition(chapters, readChapters) && chapter.isRecentEnough(minChapterDate)
 		}

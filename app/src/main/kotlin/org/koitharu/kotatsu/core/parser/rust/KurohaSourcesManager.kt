@@ -85,6 +85,15 @@ class KurohaSourcesManager @Inject constructor(
 						isLoading = false,
 						lastError = null,
 					)
+					val needsIconRefresh = summaries.isNotEmpty() && summaries.none { !it.iconUrl.isNullOrBlank() }
+					val isStale = (System.currentTimeMillis() - updatedMs) > AUTO_REFRESH_INTERVAL_MS
+					if (needsIconRefresh || isStale) {
+						Thread({
+							kotlinx.coroutines.runBlocking {
+								runCatching { activateFromUrl(savedRepoUrl()) }
+							}
+						}, "kuroha-sources-refresh").start()
+					}
 				}
 			} catch (e: Throwable) {
 				// Reject tampered or corrupt cached index
@@ -185,6 +194,7 @@ class KurohaSourcesManager @Inject constructor(
 		const val PINNED_PUBLIC_KEY_B64 =
 			"EG2W/egtclLiX7eOmdGYz5vf/HNIqqrIKDJIp6KAaqY="
 		private const val DEFAULT_TIMEOUT_SECS = 30L
+		private const val AUTO_REFRESH_INTERVAL_MS = 6L * 60L * 60L * 1000L
 		private const val PREFS_NAME = "kuroha_sources_repo"
 		private const val KEY_REPO_URL = "repo_url"
 		private const val KEY_UPDATED_MS = "updated_ms"

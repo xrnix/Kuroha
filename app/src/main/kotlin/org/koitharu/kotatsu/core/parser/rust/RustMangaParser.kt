@@ -181,7 +181,13 @@ class RustMangaParser(
 				}
 			}
 			if (merged.isNotEmpty()) {
-				val resolvedUa = ua ?: ((config as? SourceSettings)?.cloudFlareUserAgent ?: context.getDefaultUserAgent()).also { ua = it }
+				val cfUa = (config as? SourceSettings)?.cloudFlareUserAgent?.trim().orEmpty()
+				val hasCfCookie = merged.contains("cf_clearance=", ignoreCase = true)
+				val resolvedUa = when {
+					cfUa.isNotEmpty() -> cfUa
+					hasCfCookie -> ua ?: context.getDefaultUserAgent().also { ua = it }
+					else -> ""
+				}
 				KurohaRustBridge.injectCookies(host, merged, resolvedUa)
 			} else {
 				KurohaRustBridge.markCookiesChecked(host)
@@ -223,24 +229,52 @@ class RustMangaParser(
 			}
 		}
 
-		val items = if (q.isNotEmpty() || filter.hasNonSearchOptions() || order == SortOrder.UPDATED) {
-			val sortKey = when (order) {
-				SortOrder.UPDATED -> "latest"
-				SortOrder.POPULARITY -> "popular"
-				else -> order.name.lowercase(Locale.ROOT)
+		val isSearchOrLatest = q.isNotEmpty() || filter.hasNonSearchOptions() || order == SortOrder.UPDATED
+		val fetchPage: (Int) -> List<RustManga> = { targetPage ->
+			if (isSearchOrLatest) {
+				val sortKey = when (order) {
+					SortOrder.UPDATED -> "latest"
+					SortOrder.POPULARITY -> "popular"
+					else -> order.name.lowercase(Locale.ROOT)
+				}
+				val filters = RustSearchFilters(
+					genres = filter.tags.map { it.key },
+					status = filter.states.firstOrNull()?.name?.lowercase(Locale.ROOT),
+					sort = sortKey,
+				)
+				KurohaRustBridge.search(source, variant.id, q, targetPage, filters, headers, variant.baseUrl)
+			} else {
+				KurohaRustBridge.popular(source, variant.id, targetPage, headers, variant.baseUrl)
 			}
-			val filters = RustSearchFilters(
-				genres = filter.tags.map { it.key },
-				status = filter.states.firstOrNull()?.name?.lowercase(Locale.ROOT),
-				sort = sortKey,
-			)
-			KurohaRustBridge.search(source, variant.id, q, page, filters, headers, variant.baseUrl)
-		} else {
-			KurohaRustBridge.popular(source, variant.id, page, headers, variant.baseUrl)
+		}
+
+		var items = fetchPage(page)
+		var loadedPage = page
+
+		// Some sources return a tiny page 1 (e.g. 4–10 items) that fits on a tall Android screen
+		// without overflowing the grid, preventing scroll-triggered pagination. Prefetch page 2
+		// transparently on the initial load so the catalog fills cleanly.
+		if (offset <= 0 && items.size in 1 until 12) {
+			val page2 = runCatching { fetchPage(2) }.getOrDefault(emptyList())
+			if (page2.isNotEmpty()) {
+				val seen = HashSet<String>(items.size + page2.size)
+				val merged = ArrayList<RustManga>(items.size + page2.size)
+				for (m in items) {
+					if (seen.add(m.url.ifEmpty { m.id })) merged.add(m)
+				}
+				val beforeP2 = merged.size
+				for (m in page2) {
+					if (seen.add(m.url.ifEmpty { m.id })) merged.add(m)
+				}
+				if (merged.size > beforeP2) {
+					items = merged
+					loadedPage = 2
+				}
+			}
 		}
 
 		if (items.isNotEmpty()) {
-			paginationCursors[queryKey] = PageCursor(offset, page)
+			paginationCursors[queryKey] = PageCursor(offset, loadedPage)
 		}
 
 		items.map { it.toAppManga(variant) }
@@ -374,6 +408,9 @@ class RustMangaParser(
 
 	override fun intercept(chain: Interceptor.Chain): Response {
 		val req = chain.request()
+		if (req.url.host.endsWith("githubusercontent.com", ignoreCase = true)) {
+			return chain.proceed(req)
+		}
 		val url = decodeUrl(req.url.toString())
 		if (req.method.equals("GET", ignoreCase = true) && KurohaRustBridge.isLoaded) {
 			val isExplicitNonImage = url.endsWith(".ico", ignoreCase = true) ||
@@ -457,14 +494,32 @@ class RustMangaParser(
 		private val dateFormats = ThreadLocal.withInitial {
 			val utc = TimeZone.getTimeZone("UTC")
 			listOf(
+				"yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
 				"yyyy-MM-dd'T'HH:mm:ssXXX",
 				"yyyy-MM-dd'T'HH:mm:ss'Z'",
 				"yyyy-MM-dd'T'HH:mm:ss",
+				"yyyy-MM-dd HH:mm:ss",
 				"yyyy-MM-dd",
+				"yyyy/MM/dd",
+				"MMM d, yyyy",
+				"MMMM d, yyyy",
+				"d MMM yyyy",
+				"d MMMM yyyy",
+				"dd/MM/yyyy",
+				"MM/dd/yyyy",
+				"dd.MM.yyyy",
 			).map { pattern ->
-				SimpleDateFormat(pattern, Locale.US).apply { timeZone = utc }
+				SimpleDateFormat(pattern, Locale.US).apply {
+					timeZone = utc
+					isLenient = true
+				}
 			}
 		}
+
+		private val relativeDateRegex = Regex(
+			"""(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mon|month|months|y|yr|yrs|year|years)\b""",
+			RegexOption.IGNORE_CASE,
+		)
 
 		fun decodeUrl(url: String): String = url.trim().replace("&amp;", "&")
 
@@ -511,6 +566,29 @@ class RustMangaParser(
 			val trimmed = raw.trim()
 			trimmed.toLongOrNull()?.let { n ->
 				return if (n > 10_000_000_000L) n else n * 1000L
+			}
+			val lower = trimmed.lowercase(Locale.ROOT)
+			val now = System.currentTimeMillis()
+			when {
+				lower == "just now" || lower == "now" || lower == "today" || lower == "new" -> return now
+				lower == "yesterday" -> return now - 86_400_000L
+			}
+			if (lower.contains("ago") || lower.startsWith("a ") || lower.startsWith("an ")) {
+				val m = relativeDateRegex.find(lower)
+				if (m != null) {
+					val amount = m.groupValues[1].toLongOrNull() ?: 1L
+					val unitMs = when (m.groupValues[2].lowercase(Locale.ROOT)) {
+						"s", "sec", "secs", "second", "seconds" -> 1_000L
+						"m", "min", "mins", "minute", "minutes" -> 60_000L
+						"h", "hr", "hrs", "hour", "hours" -> 3_600_000L
+						"d", "day", "days" -> 86_400_000L
+						"w", "wk", "wks", "week", "weeks" -> 7L * 86_400_000L
+						"mo", "mon", "month", "months" -> 30L * 86_400_000L
+						"y", "yr", "yrs", "year", "years" -> 365L * 86_400_000L
+						else -> 0L
+					}
+					if (unitMs > 0L) return (now - amount * unitMs).coerceAtLeast(1L)
+				}
 			}
 			val formats = dateFormats.get() ?: return 0L
 			for (sdf in formats) {

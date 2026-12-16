@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -62,6 +64,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -77,10 +80,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -173,8 +178,18 @@ private data class NovelPrefs(
 	val autoScrollSpeed: Float = 3f,
 	val ttsSpeed: Float = 1.0f,
 	val ttsPitch: Float = 1.0f,
+	val ttsLanguageTag: String? = null,
 	val ttsVoiceName: String? = null,
 	val bottomBarLayout: List<Pair<NovelBarControl, Boolean>> = NovelBarControl.DEFAULT_LAYOUT,
+)
+
+internal data class TtsVoiceOption(
+	val name: String,
+	val localeTag: String,
+	val languageLabel: String,
+	val displayLabel: String,
+	val isNetwork: Boolean,
+	val quality: Int,
 )
 
 private data class NovelBookmark(
@@ -269,6 +284,7 @@ private fun loadNovelPrefs(dir: File): NovelPrefs {
 			autoScrollSpeed = obj.optDouble("autoScrollSpeed", 3.0).toFloat().coerceIn(1f, 10f),
 			ttsSpeed = obj.optDouble("ttsSpeed", 1.0).toFloat().coerceIn(0.5f, 3.0f),
 			ttsPitch = obj.optDouble("ttsPitch", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+			ttsLanguageTag = obj.optString("ttsLanguageTag", "").ifBlank { null },
 			ttsVoiceName = obj.optString("ttsVoiceName", "").ifBlank { null },
 			bottomBarLayout = NovelBarControl.parseLayout(obj.optString("bottomBarControls", "")),
 		)
@@ -303,6 +319,7 @@ private fun saveNovelPrefs(dir: File, prefs: NovelPrefs) {
 			put("autoScrollSpeed", prefs.autoScrollSpeed.toDouble())
 			put("ttsSpeed", prefs.ttsSpeed.toDouble())
 			put("ttsPitch", prefs.ttsPitch.toDouble())
+			put("ttsLanguageTag", prefs.ttsLanguageTag ?: "")
 			put("ttsVoiceName", prefs.ttsVoiceName ?: "")
 			put("bottomBarControls", NovelBarControl.serializeLayout(prefs.bottomBarLayout))
 		}
@@ -692,6 +709,24 @@ internal fun KurohaNovelReaderScreen(
 	}
 
 	var chromeVisible by remember { mutableStateOf(false) }
+
+	// Match Manga Reader fullscreen behavior: hide system status & navigation bars while reading,
+	// since the Novel Reader Info Bar already displays time, battery, and progress.
+	DisposableEffect(chromeVisible) {
+		val window = context.findActivity()?.window
+		if (window != null) {
+			org.koitharu.kotatsu.core.ui.util.SystemUiController(window).setSystemUiVisible(chromeVisible)
+		}
+		onDispose { }
+	}
+	DisposableEffect(Unit) {
+		val window = context.findActivity()?.window
+		onDispose {
+			if (window != null) {
+				org.koitharu.kotatsu.core.ui.util.SystemUiController(window).setSystemUiVisible(true)
+			}
+		}
+	}
 	var showConfigSheet by remember { mutableStateOf(false) }
 	var showChaptersSheet by remember { mutableStateOf(false) }
 	var chaptersInitialTab by remember { mutableIntStateOf(0) }
@@ -776,25 +811,59 @@ internal fun KurohaNovelReaderScreen(
 		}
 	}
 
-	// Android TextToSpeech with voice selection
+	// Android TextToSpeech with language & voice selection
 	var ttsActive by remember { mutableStateOf(false) }
 	var ttsPaused by remember { mutableStateOf(false) }
 	var ttsStreamIndex by remember { mutableIntStateOf(-1) }
 	var ttsReady by remember { mutableStateOf(false) }
 	var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
-	var availableVoices by remember { mutableStateOf<List<String>>(emptyList()) }
+	var availableVoices by remember { mutableStateOf<List<TtsVoiceOption>>(emptyList()) }
 
 	DisposableEffect(context) {
 		var engine: TextToSpeech? = null
 		engine = TextToSpeech(context.applicationContext) { status ->
 			if (status == TextToSpeech.SUCCESS) {
-				engine?.language = Locale.getDefault()
+				val initialLocale = prefs.ttsLanguageTag
+					?.let { runCatching { Locale.forLanguageTag(it) }.getOrNull() }
+					?: Locale.getDefault()
+				runCatching { engine?.language = initialLocale }
 				val voices = runCatching {
-					engine?.voices
-						?.filter { !it.isNetworkConnectionRequired }
-						?.sortedBy { it.name }
-						?.map { it.name }
-						.orEmpty()
+					val rawVoices = engine?.voices.orEmpty()
+						.filter { !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+					val byLangCounts = HashMap<String, Int>()
+					rawVoices
+						.sortedWith(
+							compareBy<android.speech.tts.Voice>(
+								{ it.locale?.getDisplayName(Locale.getDefault()).orEmpty() },
+								{ it.isNetworkConnectionRequired },
+								{ -it.quality },
+								{ it.name },
+							),
+						)
+						.map { v ->
+							val loc = v.locale ?: Locale.getDefault()
+							val tag = loc.toLanguageTag()
+							val langLabel = loc.getDisplayName(Locale.getDefault())
+								.ifBlank { tag }
+								.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+							val idx = (byLangCounts[tag] ?: 0) + 1
+							byLangCounts[tag] = idx
+							val modeTag = if (v.isNetworkConnectionRequired) "Online" else "Offline"
+							val qualityTag = when {
+								v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH -> "HD"
+								v.quality >= android.speech.tts.Voice.QUALITY_HIGH -> "High"
+								else -> null
+							}
+							val suffix = if (qualityTag != null) "$modeTag · $qualityTag" else modeTag
+							TtsVoiceOption(
+								name = v.name,
+								localeTag = tag,
+								languageLabel = langLabel,
+								displayLabel = "Voice $idx ($suffix)",
+								isNetwork = v.isNetworkConnectionRequired,
+								quality = v.quality,
+							)
+						}
 				}.getOrElse { emptyList() }
 				availableVoices = voices
 				ttsReady = true
@@ -939,9 +1008,24 @@ internal fun KurohaNovelReaderScreen(
 		ttsStreamIndex = nextIdx
 		ttsActive = true
 		ttsPaused = false
-		prefs.ttsVoiceName?.let { wanted ->
+		val targetLocale = prefs.ttsLanguageTag
+			?.let { runCatching { Locale.forLanguageTag(it) }.getOrNull() }
+			?: Locale.getDefault()
+		runCatching { engine.language = targetLocale }
+		val wantedVoice = prefs.ttsVoiceName
+		if (wantedVoice != null) {
 			runCatching {
-				engine.voices?.firstOrNull { it.name == wanted }?.let { engine.voice = it }
+				engine.voices?.firstOrNull { it.name == wantedVoice }?.let { engine.voice = it }
+			}
+		} else {
+			runCatching {
+				val defaultForLang = engine.voices
+					?.filter { it.locale?.toLanguageTag().equals(targetLocale.toLanguageTag(), ignoreCase = true) }
+					?.sortedWith(compareBy<android.speech.tts.Voice>({ it.isNetworkConnectionRequired }, { -it.quality }))
+					?.firstOrNull()
+				if (defaultForLang != null) {
+					engine.voice = defaultForLang
+				}
 			}
 		}
 		engine.setSpeechRate(prefs.ttsSpeed)
@@ -1090,7 +1174,10 @@ internal fun KurohaNovelReaderScreen(
 						}
 					}
 
-					val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+					val statusBarTop = maxOf(
+						WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+						WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
+					)
 					LazyColumn(
 						state = listState,
 						modifier = Modifier
@@ -1235,10 +1322,14 @@ internal fun KurohaNovelReaderScreen(
 					tonalElevation = 0.dp,
 					shadowElevation = 0.dp,
 				) {
+					val infoTopPadding = maxOf(
+						WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+						WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
+					)
 					Column(
 						modifier = Modifier
 							.fillMaxWidth()
-							.statusBarsPadding(),
+							.padding(top = infoTopPadding),
 					) {
 						val infoTint = palette.secondary.copy(alpha = 0.82f)
 						Row(
@@ -2039,7 +2130,7 @@ private fun NovelConfigBottomSheet(
 	isCurrentBookmarked: Boolean,
 	autoScrollActive: Boolean,
 	ttsActive: Boolean,
-	availableVoices: List<String>,
+	availableVoices: List<TtsVoiceOption>,
 	onUpdatePrefs: ((NovelPrefs) -> NovelPrefs) -> Unit,
 	onToggleBookmark: () -> Unit,
 	onToggleAutoScroll: () -> Unit,
@@ -2350,6 +2441,48 @@ private fun NovelConfigBottomSheet(
 
 					Spacer(Modifier.height(14.dp))
 
+					var showLanguageDialog by remember { mutableStateOf(false) }
+					var showVoiceDialog by remember { mutableStateOf(false) }
+
+					val languageOptions = remember(availableVoices) {
+						availableVoices
+							.groupBy { it.localeTag }
+							.map { (tag, list) ->
+								Triple(tag, list.first().languageLabel, list.size)
+							}
+							.sortedBy { it.second }
+					}
+
+					val filteredVoices = remember(availableVoices, prefs.ttsLanguageTag) {
+						val langTag = prefs.ttsLanguageTag
+						if (langTag.isNullOrBlank()) {
+							availableVoices
+						} else {
+							availableVoices.filter { it.localeTag.equals(langTag, ignoreCase = true) }
+						}
+					}
+
+					val selectedLanguageLabel = remember(prefs.ttsLanguageTag, languageOptions) {
+						val tag = prefs.ttsLanguageTag
+						if (tag.isNullOrBlank()) {
+							"System default (${Locale.getDefault().displayName})"
+						} else {
+							languageOptions.firstOrNull { it.first.equals(tag, ignoreCase = true) }?.second
+								?: runCatching { Locale.forLanguageTag(tag).displayName }.getOrDefault(tag)
+						}
+					}
+
+					val selectedVoiceLabel = remember(prefs.ttsVoiceName, filteredVoices, availableVoices) {
+						val wanted = prefs.ttsVoiceName
+						if (wanted.isNullOrBlank()) {
+							if (filteredVoices.isEmpty()) "System default"
+							else "System default (${filteredVoices.size} available)"
+						} else {
+							val match = availableVoices.firstOrNull { it.name == wanted }
+							if (match != null) "${match.displayLabel} · ${match.languageLabel}" else wanted
+						}
+					}
+
 					SettingsGroup(title = "Text-to-Speech") {
 						item { pos ->
 							InlineSliderSettingsRow(
@@ -2377,21 +2510,194 @@ private fun NovelConfigBottomSheet(
 								onValueChange = { v -> onUpdatePrefs { it.copy(ttsPitch = v / 100f) } },
 							)
 						}
+						if (languageOptions.isNotEmpty()) {
+							item { pos ->
+								NavigationSettingsItem(
+									title = "Language",
+									subtitle = selectedLanguageLabel,
+									icon = R.drawable.ic_language,
+									shape = pos.shape,
+									onClick = { showLanguageDialog = true },
+								)
+							}
+						}
 						if (availableVoices.isNotEmpty()) {
 							item { pos ->
 								NavigationSettingsItem(
 									title = "Voice",
-									subtitle = prefs.ttsVoiceName ?: "System default (${availableVoices.size} offline voices)",
+									subtitle = selectedVoiceLabel,
 									icon = R.drawable.ic_read_aloud,
 									shape = pos.shape,
-									onClick = {
-										val curIdx = availableVoices.indexOf(prefs.ttsVoiceName)
-										val nextVoice = if (curIdx == availableVoices.lastIndex) null else availableVoices[curIdx + 1]
-										onUpdatePrefs { it.copy(ttsVoiceName = nextVoice) }
-									},
+									onClick = { showVoiceDialog = true },
 								)
 							}
 						}
+					}
+
+					if (showLanguageDialog) {
+						AlertDialog(
+							onDismissRequest = { showLanguageDialog = false },
+							title = { Text("TTS Language") },
+							text = {
+								LazyColumn(
+									modifier = Modifier.heightIn(max = 360.dp),
+								) {
+									item(key = "__system_default__") {
+										val selected = prefs.ttsLanguageTag.isNullOrBlank()
+										Row(
+											modifier = Modifier
+												.fillMaxWidth()
+												.clickable {
+													onUpdatePrefs { it.copy(ttsLanguageTag = null, ttsVoiceName = null) }
+													showLanguageDialog = false
+												}
+												.padding(vertical = 8.dp, horizontal = 4.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											RadioButton(
+												selected = selected,
+												onClick = {
+													onUpdatePrefs { it.copy(ttsLanguageTag = null, ttsVoiceName = null) }
+													showLanguageDialog = false
+												},
+											)
+											Spacer(Modifier.width(8.dp))
+											Column(modifier = Modifier.weight(1f)) {
+												Text("System default", style = MaterialTheme.typography.bodyLarge)
+												Text(
+													Locale.getDefault().displayName,
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+												)
+											}
+										}
+									}
+									items(languageOptions, key = { it.first }) { (tag, label, count) ->
+										val selected = prefs.ttsLanguageTag.equals(tag, ignoreCase = true)
+										Row(
+											modifier = Modifier
+												.fillMaxWidth()
+												.clickable {
+													onUpdatePrefs { it.copy(ttsLanguageTag = tag, ttsVoiceName = null) }
+													showLanguageDialog = false
+												}
+												.padding(vertical = 8.dp, horizontal = 4.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											RadioButton(
+												selected = selected,
+												onClick = {
+													onUpdatePrefs { it.copy(ttsLanguageTag = tag, ttsVoiceName = null) }
+													showLanguageDialog = false
+												},
+											)
+											Spacer(Modifier.width(8.dp))
+											Column(modifier = Modifier.weight(1f)) {
+												Text(label, style = MaterialTheme.typography.bodyLarge)
+												Text(
+													"$count ${if (count == 1) "voice" else "voices"}",
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+												)
+											}
+										}
+									}
+								}
+							},
+							confirmButton = {
+								TextButton(onClick = { showLanguageDialog = false }) {
+									Text("Close")
+								}
+							},
+						)
+					}
+
+					if (showVoiceDialog) {
+						AlertDialog(
+							onDismissRequest = { showVoiceDialog = false },
+							title = { Text("TTS Voice") },
+							text = {
+								LazyColumn(
+									modifier = Modifier.heightIn(max = 360.dp),
+								) {
+									item(key = "__default_voice__") {
+										val selected = prefs.ttsVoiceName.isNullOrBlank()
+										Row(
+											modifier = Modifier
+												.fillMaxWidth()
+												.clickable {
+													onUpdatePrefs { it.copy(ttsVoiceName = null) }
+													showVoiceDialog = false
+												}
+												.padding(vertical = 8.dp, horizontal = 4.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											RadioButton(
+												selected = selected,
+												onClick = {
+													onUpdatePrefs { it.copy(ttsVoiceName = null) }
+													showVoiceDialog = false
+												},
+											)
+											Spacer(Modifier.width(8.dp))
+											Column(modifier = Modifier.weight(1f)) {
+												Text("System default", style = MaterialTheme.typography.bodyLarge)
+												Text(
+													"Best matching voice for selected language",
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+												)
+											}
+										}
+									}
+									items(filteredVoices, key = { it.name }) { voice ->
+										val selected = prefs.ttsVoiceName == voice.name
+										Row(
+											modifier = Modifier
+												.fillMaxWidth()
+												.clickable {
+													onUpdatePrefs {
+														it.copy(
+															ttsLanguageTag = it.ttsLanguageTag ?: voice.localeTag,
+															ttsVoiceName = voice.name,
+														)
+													}
+													showVoiceDialog = false
+												}
+												.padding(vertical = 8.dp, horizontal = 4.dp),
+											verticalAlignment = Alignment.CenterVertically,
+										) {
+											RadioButton(
+												selected = selected,
+												onClick = {
+													onUpdatePrefs {
+														it.copy(
+															ttsLanguageTag = it.ttsLanguageTag ?: voice.localeTag,
+															ttsVoiceName = voice.name,
+														)
+													}
+													showVoiceDialog = false
+												},
+											)
+											Spacer(Modifier.width(8.dp))
+											Column(modifier = Modifier.weight(1f)) {
+												Text(voice.displayLabel, style = MaterialTheme.typography.bodyLarge)
+												Text(
+													voice.languageLabel,
+													style = MaterialTheme.typography.bodySmall,
+													color = MaterialTheme.colorScheme.onSurfaceVariant,
+												)
+											}
+										}
+									}
+								}
+							},
+							confirmButton = {
+								TextButton(onClick = { showVoiceDialog = false }) {
+									Text("Close")
+								}
+							},
+						)
 					}
 
 					Spacer(Modifier.height(14.dp))

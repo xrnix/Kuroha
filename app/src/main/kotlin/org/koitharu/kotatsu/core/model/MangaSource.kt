@@ -216,9 +216,11 @@ fun MangaSource.getStoredTitleOrNull(): String? = when (val source = unwrap()) {
 }
 
 private fun MissingMangaSource.liveDisplayNameOrNull(): String? {
-	if (!name.startsWith("MIHON_")) return null
-	val id = name.removePrefix("MIHON_").substringBefore(':').toLongOrNull() ?: return null
-	return MihonExtensionManager.getById(id)?.displayName
+	if (name.startsWith("MIHON_")) {
+		val id = name.removePrefix("MIHON_").substringBefore(':').toLongOrNull() ?: return null
+		return MihonExtensionManager.getById(id)?.displayName
+	}
+	return ActiveParsers.findSource(name)?.title
 }
 
 private fun MissingMangaSource.resolveDisplayName(context: Context): String {
@@ -230,6 +232,8 @@ private fun MissingMangaSource.resolveDisplayName(context: Context): String {
 			context.getString(R.string.missing_extension_source_pattern, context.getString(R.string.unknown))
 		}
 	}
+	ActiveParsers.findSource(name)?.title?.let { return it }
+	cachedTitle?.ifBlank { null }?.let { return it }
 	return name
 }
 
