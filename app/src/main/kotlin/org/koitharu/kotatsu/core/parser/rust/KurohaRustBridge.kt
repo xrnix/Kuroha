@@ -387,6 +387,8 @@ data class RustChapter(
 	val url: String = "",
 	val number: Float? = null,
 	@SerialName("date_upload") val dateUpload: String? = null,
+	val scanlator: String? = null,
+	val branch: String? = null,
 )
 
 @Serializable

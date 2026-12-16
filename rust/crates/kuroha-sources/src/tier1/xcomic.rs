@@ -293,6 +293,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 url: format!("{}/chapter/{cid}", cfg.base_url.trim_end_matches('/')),
                 number,
                 date_upload: date.map(|d| d.to_string()),
+                scanlator: None,
+                branch: None,
             });
         }
     }

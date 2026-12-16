@@ -239,6 +239,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     url: ch_url,
                     number,
                     date_upload,
+                    scanlator: None,
+                    branch: None,
                 });
             }
         }

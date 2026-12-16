@@ -181,6 +181,8 @@ pub async fn chapters(
         url: url.to_string(),
         number: Some(1.0),
         date_upload: None,
+        scanlator: None,
+        branch: None,
     }])
 }
 

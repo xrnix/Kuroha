@@ -498,6 +498,8 @@ fn chapter_list_from_html(html: &str, cfg: &SourceConfig) -> Result<Vec<Chapter>
                 } else {
                     None
                 },
+                scanlator: None,
+                branch: None,
             });
         }
     }

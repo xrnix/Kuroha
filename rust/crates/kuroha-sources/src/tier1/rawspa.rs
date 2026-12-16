@@ -123,6 +123,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result
                 number: Some(num_f),
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             })
         })
         .collect();

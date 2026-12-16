@@ -167,6 +167,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             name,
             url: ch_url,
             date_upload: None,
+            scanlator: None,
+            branch: None,
         });
     }
     if out.is_empty() {
@@ -177,6 +179,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

@@ -243,6 +243,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 .get("published_time")
                 .and_then(|x| x.as_str())
                 .map(|s| s.to_string()),
+            scanlator: None,
+            branch: None,
         };
         if premium {
             locked.push(ch);

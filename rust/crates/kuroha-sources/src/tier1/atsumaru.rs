@@ -133,31 +133,92 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result<
         .map(|p| cdn_url(b, p));
     let description = mp
         .get("synopsis")
+        .or_else(|| mp.get("description"))
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let author = mp
+        .get("authors")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            let mut names = Vec::new();
+            for a in arr {
+                if let Some(n) = a.get("name").and_then(|v| v.as_str()).map(str::trim) {
+                    if !n.is_empty() && !names.iter().any(|x: &String| x.eq_ignore_ascii_case(n)) {
+                        names.push(n.to_string());
+                    }
+                }
+            }
+            names.join(", ")
+        })
+        .filter(|s| !s.is_empty());
+    let mut genres = Vec::new();
+    for key in ["genres", "tags"] {
+        if let Some(arr) = mp.get(key).and_then(|v| v.as_array()) {
+            for g in arr {
+                let name = g
+                    .as_str()
+                    .or_else(|| g.get("name").and_then(|v| v.as_str()))
+                    .map(str::trim)
+                    .unwrap_or("");
+                if !name.is_empty() && !genres.iter().any(|x: &String| x.eq_ignore_ascii_case(name)) {
+                    genres.push(name.to_string());
+                }
+            }
+        }
+    }
+    let status = mp
+        .get("status")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     Ok(Manga {
         id: mid.to_string(),
         title,
         url: mid.to_string(),
         cover_url,
-        author: None,
+        author,
         description,
-        genres: vec![],
-        status: None,
+        genres,
+        status,
     })
 }
 
 pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result<Vec<Chapter>> {
     let b = base(cfg);
     let mid = id.trim_matches('/').rsplit('/').next().unwrap_or(id);
-    let url = format!("{b}/api/manga/allChapters?mangaId={mid}");
     let hdrs = xhr_headers(cfg);
+
+    // Resolve scanlator/sub-source names from mangaPage (deduplicated with details()).
+    let page_url = format!("{b}/api/manga/page?id={mid}");
+    let mut scanlator_map: HashMap<String, String> = HashMap::new();
+    if let Ok(page_json) = http.get_json::<Value>(&page_url, &hdrs, Some(b)).await {
+        if let Some(sc_arr) = page_json
+            .pointer("/mangaPage/scanlators")
+            .and_then(|v| v.as_array())
+        {
+            for sc in sc_arr {
+                if let (Some(sid), Some(sname)) = (
+                    sc.get("id").and_then(|v| v.as_str()),
+                    sc.get("name").and_then(|v| v.as_str()).map(str::trim),
+                ) {
+                    if !sid.is_empty() && !sname.is_empty() {
+                        scanlator_map.insert(sid.to_string(), sname.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let url = format!("{b}/api/manga/allChapters?mangaId={mid}");
     let json: Value = http.get_json(&url, &hdrs, Some(b)).await?;
     let arr = json
         .get("chapters")
         .and_then(|v| v.as_array())
         .ok_or_else(|| SourceError::ParseMismatch("Atsumaru missing chapters".into()))?;
-    let out: Vec<Chapter> = arr
+
+    let mut distinct_branches = std::collections::HashSet::new();
+    let mut out: Vec<Chapter> = arr
         .iter()
         .filter_map(|c| {
             let cid = c.get("id")?.as_str()?;
@@ -171,16 +232,35 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result
                     num.map(|n| format!("Chapter {n}"))
                         .unwrap_or_else(|| cid.to_string())
                 });
+            let date_upload = c.get("createdAt").and_then(|v| {
+                v.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(|s| s.to_string()))
+            });
+            let scanlator = c
+                .get("scanlationMangaId")
+                .and_then(|v| v.as_str())
+                .and_then(|sid| scanlator_map.get(sid).cloned());
+            if let Some(ref sc) = scanlator {
+                distinct_branches.insert(sc.clone());
+            }
             let ch_url = format!("{mid}/{cid}");
             Some(Chapter {
                 id: ch_url.clone(),
                 name,
                 number: num,
                 url: ch_url,
-                date_upload: None,
+                date_upload,
+                scanlator: scanlator.clone(),
+                branch: scanlator,
             })
         })
         .collect();
+    if distinct_branches.len() <= 1 {
+        for ch in out.iter_mut() {
+            ch.branch = None;
+        }
+    }
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(
             "Atsumaru returned 0 chapters".into(),

@@ -644,8 +644,25 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             let date_upload = c
                 .get("createdAtFormatted")
                 .or_else(|| c.get("created_at"))
+                .and_then(|v| {
+                    v.as_str()
+                        .map(|s| s.to_string())
+                        .or_else(|| v.as_i64().map(|n| n.to_string()))
+                });
+            let scanlator = c
+                .pointer("/scanlation_group/name")
+                .or_else(|| c.get("scanlation_group_name"))
                 .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .or_else(|| {
+                    if c.get("is_official").and_then(|v| v.as_bool()) == Some(true) {
+                        Some("Official".to_string())
+                    } else {
+                        None
+                    }
+                });
             let ch_url = format!("{b}/api/v1/chapters/{cid}");
             out.push(Chapter {
                 id: cid,
@@ -653,6 +670,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 url: ch_url,
                 number: num,
                 date_upload,
+                scanlator: scanlator.clone(),
+                branch: scanlator,
             });
         }
 
@@ -669,6 +688,16 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             break;
         }
         page += 1;
+    }
+
+    let distinct_branches: std::collections::HashSet<&str> = out
+        .iter()
+        .filter_map(|c| c.branch.as_deref())
+        .collect();
+    if distinct_branches.len() <= 1 {
+        for ch in out.iter_mut() {
+            ch.branch = None;
+        }
     }
 
     Ok(out)

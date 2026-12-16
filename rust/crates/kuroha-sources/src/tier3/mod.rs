@@ -566,12 +566,27 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
             }
         }
     }
-    if manga.cover_url.is_none() {
+    let needs_desc = manga
+        .description
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty();
+    if manga.cover_url.is_none() || needs_desc {
         if let Some((_, html)) = meta.fetched_html.last() {
             let doc = parse_html(html);
-            manga.cover_url = meta_image(&doc, &cfg.base_url)
-                .filter(|u| !is_junk_cover_image(u))
-                .or_else(|| first_content_image(&doc, &cfg.base_url, &cfg.image_attrs));
+            if manga.cover_url.is_none() {
+                manga.cover_url = meta_image(&doc, &cfg.base_url)
+                    .filter(|u| !is_junk_cover_image(u))
+                    .or_else(|| first_content_image(&doc, &cfg.base_url, &cfg.image_attrs));
+            }
+            if needs_desc {
+                manga.description = crate::html::doc_first_text(
+                    &doc,
+                    "div.summary__content, div.description-summary, div.entry-content[itemprop=description], [itemprop='description'], .synopsis, .description, .summary, #synopsis, .manga-excerpt",
+                )
+                .or_else(|| crate::html::meta_description(&doc));
+            }
         }
     }
     Ok(manga)
@@ -598,6 +613,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     name,
                     url: ch_url,
                     date_upload: None,
+                    scanlator: None,
+                    branch: None,
                 });
             }
             if out.is_empty() && collect_page_images(&doc, html, &cfg.base_url, &cfg.image_attrs).len() >= 2 {
@@ -607,6 +624,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     name: "Chapter 1".to_string(),
                     url: url.to_string(),
                     date_upload: None,
+                    scanlator: None,
+                    branch: None,
                 });
             }
         }

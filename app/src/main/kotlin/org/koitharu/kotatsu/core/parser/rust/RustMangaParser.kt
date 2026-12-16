@@ -305,17 +305,22 @@ class RustMangaParser(
 		val combined = KurohaRustBridge.detailsAndChapters(source, variant.id, mangaUrl, headers, fallbackUrl)
 		val details = combined.details
 		val orderedChapters = normalizeChapterOrder(combined.chapters)
-		val mappedChapters = orderedChapters.mapIndexed { idx, ch ->
+		val branchIndices = HashMap<String?, Int>()
+		val mappedChapters = orderedChapters.map { ch ->
 			val cleanUrl = resolveSourceUrl(ch.url, variant)
+			val branch = ch.branch?.trim()?.takeIf { it.isNotEmpty() }
+			val scanlator = ch.scanlator?.trim()?.takeIf { it.isNotEmpty() }
+			val branchIdx = (branchIndices[branch] ?: 0) + 1
+			branchIndices[branch] = branchIdx
 			MangaChapter(
 				id = "${source.name}:ch:${ch.id.ifEmpty { cleanUrl }}".longHashCode(),
 				title = ch.name.ifBlank { null },
-				number = ch.number ?: (idx + 1).toFloat(),
+				number = ch.number ?: branchIdx.toFloat(),
 				volume = 0,
 				url = cleanUrl,
-				scanlator = null,
+				scanlator = scanlator,
 				uploadDate = parseDate(ch.dateUpload),
-				branch = null,
+				branch = branch,
 				source = source,
 			)
 		}
@@ -326,6 +331,10 @@ class RustMangaParser(
 			publicUrl = base.publicUrl.ifEmpty { manga.publicUrl },
 			coverUrl = base.coverUrl ?: manga.coverUrl,
 			largeCoverUrl = base.largeCoverUrl ?: base.coverUrl ?: manga.coverUrl,
+			description = base.description?.takeIf { it.isNotBlank() } ?: manga.description,
+			authors = base.authors.ifEmpty { manga.authors },
+			tags = base.tags.ifEmpty { manga.tags },
+			state = base.state ?: manga.state,
 			chapters = mappedChapters,
 		)
 	}
@@ -537,8 +546,27 @@ class RustMangaParser(
 		/**
 		 * kuroha-sources scrapers typically return chapters newest-first (CMS/Mihon convention),
 		 * whereas Kotatsu expects oldest-first (chapter 1 at index 0, latest last).
+		 * When chapters belong to multiple branches (sub-sources/scanlators), normalize each branch independently.
 		 */
 		private fun normalizeChapterOrder(chapters: List<RustChapter>): List<RustChapter> {
+			if (chapters.size <= 1) return chapters
+			val hasBranches = chapters.any { !it.branch.isNullOrBlank() }
+			if (!hasBranches) {
+				return normalizeSingleBranchOrder(chapters)
+			}
+			val byBranch = LinkedHashMap<String?, MutableList<RustChapter>>()
+			for (ch in chapters) {
+				val key = ch.branch?.trim()?.takeIf { it.isNotEmpty() }
+				byBranch.getOrPut(key) { ArrayList() }.add(ch)
+			}
+			val result = ArrayList<RustChapter>(chapters.size)
+			for (group in byBranch.values) {
+				result.addAll(normalizeSingleBranchOrder(group))
+			}
+			return result
+		}
+
+		private fun normalizeSingleBranchOrder(chapters: List<RustChapter>): List<RustChapter> {
 			if (chapters.size <= 1) return chapters
 			val firstNum = chapters.firstOrNull { it.number != null }?.number
 			val lastNum = chapters.lastOrNull { it.number != null }?.number

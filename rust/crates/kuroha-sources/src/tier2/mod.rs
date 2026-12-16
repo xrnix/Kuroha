@@ -453,17 +453,40 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         let json: Value = http
             .get_json(&target, &cfg.headers, Some(&cfg.base_url))
             .await?;
+        let obj = json
+            .get("data")
+            .or_else(|| json.get("result"))
+            .or_else(|| json.get("manga"))
+            .unwrap_or(&json);
         let title_field = s.json_title_field.as_deref().unwrap_or("title");
-        let title = json_str(&json, title_field).unwrap_or_else(|| id.to_string());
+        let title = json_str(obj, title_field)
+            .or_else(|| json_str(&json, title_field))
+            .unwrap_or_else(|| id.to_string());
+        let description = json_str(obj, "description")
+            .or_else(|| json_str(obj, "synopsis"))
+            .or_else(|| json_str(obj, "summary"))
+            .or_else(|| json_str(obj, "overview"))
+            .or_else(|| json_str(&json, "description"))
+            .or_else(|| json_str(&json, "synopsis"));
+        let author = json_str(obj, "author").or_else(|| json_str(&json, "author"));
+        let status = json_str(obj, "status").or_else(|| json_str(&json, "status"));
+        let cover_url = s
+            .json_cover_field
+            .as_deref()
+            .and_then(|f| json_str(obj, f).or_else(|| json_str(&json, f)))
+            .or_else(|| json_str(obj, "cover"))
+            .or_else(|| json_str(obj, "cover_url"))
+            .or_else(|| json_str(obj, "thumbnail"))
+            .and_then(|u| resolve_url(&cfg.base_url, &u));
         return Ok(Manga {
             id: id.to_string(),
             title,
             url: url.to_string(),
-            cover_url: None,
-            author: None,
-            description: None,
+            cover_url,
+            author,
+            description,
             genres: vec![],
-            status: None,
+            status,
         });
     }
     let html = http
@@ -477,6 +500,12 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         .details_desc_selector
         .as_deref()
         .and_then(|sel| doc_first_text(&doc, sel))
+        .or_else(|| {
+            doc_first_text(
+                &doc,
+                "div.summary__content, div.description-summary, div.entry-content[itemprop=description], [itemprop='description'], .synopsis, .description, .summary, #synopsis, .manga-excerpt, .post-content_item .summary-content",
+            )
+        })
         .or_else(|| meta_description(&doc));
     let author = s
         .details_author_selector
@@ -543,6 +572,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
         if out.is_empty() {
@@ -579,6 +610,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             name,
             url: ch_url,
             date_upload: None,
+            scanlator: None,
+            branch: None,
         });
     }
     if out.is_empty() {
@@ -590,6 +623,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }
@@ -604,6 +639,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name: "Chapter 1".to_string(),
                 url: target.clone(),
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

@@ -213,7 +213,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         .ok_or_else(|| SourceError::ParseMismatch("MangaBall chapters: no data array".into()))?;
     let target_lang = lang(cfg).to_ascii_lowercase();
     let mut out = Vec::new();
-    let mut seen_nums = std::collections::HashSet::new();
+    let mut seen_nums: std::collections::HashSet<(Option<String>, i64)> =
+        std::collections::HashSet::new();
     for c in arr {
         // Filter by language if the chapter carries a language field
         if let Some(ch_lang) = c
@@ -234,6 +235,16 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         if cid.is_empty() {
             continue;
         }
+        let scanlator = c
+            .pointer("/group/name")
+            .or_else(|| c.pointer("/scanlation_group/name"))
+            .or_else(|| c.get("group_name"))
+            .or_else(|| c.get("scanlator"))
+            .or_else(|| c.get("team"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let name = c.get("name").and_then(Value::as_str).unwrap_or("").trim();
         let number = c
             .get("number")
@@ -248,7 +259,7 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             .map(|n| n as f32);
         if let Some(n) = number {
             let key = (n * 100.0).round() as i64;
-            if !seen_nums.insert(key) {
+            if !seen_nums.insert((scanlator.clone(), key)) {
                 continue;
             }
         }
@@ -287,7 +298,18 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 .or_else(|| c.get("published_at"))
                 .and_then(Value::as_str)
                 .map(|s| s.to_string()),
+            scanlator: scanlator.clone(),
+            branch: scanlator,
         });
+    }
+    let distinct_branches: std::collections::HashSet<&str> = out
+        .iter()
+        .filter_map(|c| c.branch.as_deref())
+        .collect();
+    if distinct_branches.len() <= 1 {
+        for ch in out.iter_mut() {
+            ch.branch = None;
+        }
     }
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(

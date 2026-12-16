@@ -303,6 +303,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 .get("publishAt")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string()),
+            scanlator: None,
+            branch: None,
         });
     }
     if out.is_empty() {

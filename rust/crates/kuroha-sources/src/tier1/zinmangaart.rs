@@ -177,6 +177,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                         number: num,
                         url: ch_url,
                         date_upload: c.get("updated_at").and_then(|v| v.as_str()).map(str::to_string),
+                        scanlator: None,
+                        branch: None,
                     });
                 }
                 if count < 100 {
@@ -209,6 +211,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             })
         })
         .collect();

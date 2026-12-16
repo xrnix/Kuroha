@@ -449,6 +449,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: url.to_string(),
             number: Some(1.0),
             date_upload: None,
+            scanlator: None,
+            branch: None,
         }]);
     }
     // Gallery sites have a single synthetic chapter pointing at the gallery page.
@@ -472,6 +474,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         url: url.to_string(),
         number: Some(1.0),
         date_upload: None,
+        scanlator: None,
+        branch: None,
     }])
 }
 

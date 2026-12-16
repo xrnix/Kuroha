@@ -253,6 +253,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: format!("{comic_id}/{ch_id}"),
             number,
             date_upload,
+            scanlator: None,
+            branch: None,
         });
     }
     if out.is_empty() {

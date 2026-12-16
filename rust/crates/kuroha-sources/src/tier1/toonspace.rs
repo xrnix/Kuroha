@@ -171,6 +171,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     .get("releasedAt")
                     .and_then(|x| x.as_str())
                     .map(|s| s.to_string()),
+                scanlator: None,
+                branch: None,
             };
             if has_pages {
                 unlocked.push(ch);

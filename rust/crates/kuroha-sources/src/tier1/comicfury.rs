@@ -223,6 +223,8 @@ async fn group_chapters(
             url: href,
             number: None,
             date_upload: date,
+            scanlator: None,
+            branch: None,
         });
     }
     Ok(out)
@@ -292,6 +294,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 url: href,
                 number: None,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

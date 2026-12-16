@@ -404,6 +404,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     url: format!("{base}/viewer/{ch_id}"),
                     number,
                     date_upload: Some(date.to_string()),
+                    scanlator: None,
+                    branch: None,
                 });
             }
         }

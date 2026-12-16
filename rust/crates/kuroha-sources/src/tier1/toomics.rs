@@ -262,6 +262,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: chapter_url,
             number: num.parse::<f32>().ok(),
             date_upload: date,
+            scanlator: None,
+            branch: None,
         });
     }
     out.reverse();

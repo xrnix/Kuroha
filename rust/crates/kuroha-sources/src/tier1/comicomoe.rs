@@ -167,6 +167,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, id: &str) -> Result
                             number: num,
                             url: format!("{cid}|{source_id}"),
                             date_upload: None,
+                            scanlator: None,
+                            branch: None,
                         });
                     }
                     if count < 100 {

@@ -194,6 +194,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             name,
             url: eid.to_string(),
             date_upload,
+            scanlator: None,
+            branch: None,
         });
     }
     if out.is_empty() {
@@ -207,6 +209,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name: format!("🔒 {name}"),
                 url: eid.to_string(),
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

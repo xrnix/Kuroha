@@ -371,6 +371,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: format!("{}/{}/{}/{}/{}/{}", base(cfg), cfg.lang, slug, title_slug, idx, id),
             number: Some(idx as f32),
             date_upload: c.get("update_time").and_then(Value::as_i64).map(|v| v.to_string()),
+            scanlator: None,
+            branch: None,
         });
     }
     out.reverse();

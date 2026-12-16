@@ -192,12 +192,13 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url_or_id: &str) -> 
 pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url_or_id: &str) -> Result<Vec<Chapter>> {
     let id = extract_id(url_or_id);
     let mut out = Vec::new();
-    let mut seen_ch = std::collections::HashSet::new();
+    let mut seen_ch: std::collections::HashSet<(Option<String>, i64)> =
+        std::collections::HashSet::new();
     let mut offset = 0usize;
 
     for _ in 0..4 {
         let mut url = format!(
-            "{}/manga/{id}/feed?limit=500&offset={offset}&includeExternalUrl=0&includeEmptyPages=0&includeFuturePublishAt=0&order[chapter]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic",
+            "{}/manga/{id}/feed?limit=500&offset={offset}&includes[]=scanlation_group&includeExternalUrl=0&includeEmptyPages=0&includeFuturePublishAt=0&order[chapter]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic",
             api_base(cfg)
         );
         if let Some(lang) = lang_code(cfg) {
@@ -225,11 +226,34 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url_or_id: &str) ->
             if attrs.get("pages").and_then(|v| v.as_u64()) == Some(0) {
                 continue;
             }
+            let scanlator = ch
+                .get("relationships")
+                .and_then(|r| r.as_array())
+                .and_then(|rels| {
+                    let names: Vec<&str> = rels
+                        .iter()
+                        .filter(|rel| {
+                            rel.get("type").and_then(|t| t.as_str()) == Some("scanlation_group")
+                        })
+                        .filter_map(|rel| {
+                            rel.get("attributes")
+                                .and_then(|a| a.get("name"))
+                                .and_then(|n| n.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        })
+                        .collect();
+                    if names.is_empty() {
+                        None
+                    } else {
+                        Some(names.join(", "))
+                    }
+                });
             let ch_num_str = attrs.get("chapter").and_then(|v| v.as_str()).unwrap_or("");
             let number = ch_num_str.parse::<f32>().ok();
             if let Some(n) = number {
                 let key = (n * 100.0).round() as i64;
-                if !seen_ch.insert(key) {
+                if !seen_ch.insert((scanlator.clone(), key)) {
                     continue;
                 }
             }
@@ -253,12 +277,24 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url_or_id: &str) ->
                 url: format!("{}/chapter/{ch_id}", cfg.base_url.trim_end_matches('/')),
                 number,
                 date_upload,
+                scanlator: scanlator.clone(),
+                branch: scanlator,
             });
         }
 
         offset += arr.len();
         if arr.is_empty() || offset >= total {
             break;
+        }
+    }
+
+    let distinct_branches: std::collections::HashSet<&str> = out
+        .iter()
+        .filter_map(|c| c.branch.as_deref())
+        .collect();
+    if distinct_branches.len() <= 1 {
+        for ch in out.iter_mut() {
+            ch.branch = None;
         }
     }
 

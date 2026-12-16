@@ -136,6 +136,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: format!("{}/api/series/{slug}/#{num_str}", base(cfg)),
             number,
             date_upload: None,
+            scanlator: None,
+            branch: None,
         });
     }
     out.sort_by(|a, b| {

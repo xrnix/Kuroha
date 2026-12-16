@@ -329,6 +329,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 .get("createdAt")
                 .and_then(Value::as_i64)
                 .map(|ts| (ts * 1000).to_string()),
+            scanlator: None,
+            branch: None,
         });
     }
     out.reverse();

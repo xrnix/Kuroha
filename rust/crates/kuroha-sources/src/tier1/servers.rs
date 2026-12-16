@@ -246,6 +246,8 @@ pub async fn chapters(
                 url: format!("{}/api/v1/books/{bid}/pages", base(cfg)),
                 number,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
         return Ok(out);
@@ -285,6 +287,8 @@ pub async fn chapters(
                 ),
                 number,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

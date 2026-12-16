@@ -301,6 +301,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                                 name,
                                 url: ch_url,
                                 date_upload: None,
+                                scanlator: None,
+                                branch: None,
                             });
                         }
                     }
@@ -369,6 +371,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                             name,
                             url: ch_url,
                             date_upload: None,
+                            scanlator: None,
+                            branch: None,
                         });
                     }
                 }
@@ -390,6 +394,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }
@@ -438,6 +444,8 @@ fn parse_chapters_html(html: &str, cfg: &SourceConfig) -> Vec<Chapter> {
             url,
             number,
             date_upload,
+            scanlator: None,
+            branch: None,
         });
     }
     out

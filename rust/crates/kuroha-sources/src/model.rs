@@ -27,6 +27,10 @@ pub struct Chapter {
     pub number: Option<f32>,
     #[serde(default)]
     pub date_upload: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scanlator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

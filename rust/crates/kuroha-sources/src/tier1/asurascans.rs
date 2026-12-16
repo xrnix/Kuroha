@@ -79,15 +79,44 @@ fn parse_series_list(json: &Value, cfg: &SourceConfig) -> Result<Vec<Manga>> {
             .or_else(|| m.get("coverUrl"))
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
+        let description = m
+            .get("description")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let author = m
+            .get("author")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let status = m
+            .get("status")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let genres = m
+            .get("genres")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|g| {
+                        g.as_str()
+                            .or_else(|| g.get("name").and_then(|v| v.as_str()))
+                            .map(|s| s.trim().to_string())
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         out.push(Manga {
             id: url.clone(),
             title: title.to_string(),
             url,
             cover_url,
-            author: None,
-            description: None,
-            genres: vec![],
-            status: None,
+            author,
+            description,
+            genres,
+            status,
         });
     }
     Ok(out)
@@ -120,6 +149,68 @@ pub async fn search(
 }
 
 pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<Manga> {
+    let slug = url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    if !slug.is_empty() {
+        let api_url = format!("{API}/series/{slug}");
+        if let Ok(json) = http
+            .get_json::<Value>(&api_url, &cfg.headers, Some(&cfg.base_url))
+            .await
+        {
+            if let Some(m) = json.get("series").or_else(|| json.get("data")) {
+                if let Some(title) = m.get("title").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    let cover_url = m
+                        .get("cover")
+                        .or_else(|| m.get("coverUrl"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let description = m
+                        .get("description")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let author = m
+                        .get("author")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let status = m
+                        .get("status")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let genres = m
+                        .get("genres")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|g| {
+                                    g.as_str()
+                                        .or_else(|| g.get("name").and_then(|v| v.as_str()))
+                                        .map(|s| s.trim().to_string())
+                                })
+                                .filter(|s| !s.is_empty())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    return Ok(Manga {
+                        id: url.to_string(),
+                        title: title.to_string(),
+                        url: url.to_string(),
+                        cover_url,
+                        author,
+                        description,
+                        genres,
+                        status,
+                    });
+                }
+            }
+        }
+    }
+
     let html = http.get_text(url, &cfg.headers, Some(&cfg.base_url)).await?;
     let val = extract_astro_prop(&html, "title")?;
     let title = val
@@ -228,6 +319,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 number: num,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             })
         })
         .collect();

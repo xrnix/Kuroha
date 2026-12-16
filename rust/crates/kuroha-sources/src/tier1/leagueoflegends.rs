@@ -198,6 +198,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: slug.to_string(),
             number: Some(0.0),
             date_upload: None,
+            scanlator: None,
+            branch: None,
         }]);
     }
 
@@ -229,6 +231,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 url: ch,
                 number: issue.get("index").and_then(|x| x.as_f64()).map(|x| x as f32),
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

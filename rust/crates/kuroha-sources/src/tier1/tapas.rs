@@ -177,6 +177,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     number: None,
                     url: ch_url,
                     date_upload: None,
+                    scanlator: None,
+                    branch: None,
                 });
             }
         } else if let Some(arr) = json.pointer("/data/episodes").and_then(|v| v.as_array()) {
@@ -195,6 +197,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     number: e.get("scene").and_then(|v| v.as_f64()).map(|n| n as f32),
                     url: ch_url,
                     date_upload: None,
+                    scanlator: None,
+                    branch: None,
                 });
             }
         }

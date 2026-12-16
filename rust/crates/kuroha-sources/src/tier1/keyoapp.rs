@@ -222,6 +222,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             name,
             url: ch_url,
             date_upload: None,
+            scanlator: None,
+            branch: None,
         };
         if is_locked {
             locked.push(chapter);
@@ -239,6 +241,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 name,
                 url: ch_url,
                 date_upload: None,
+                scanlator: None,
+                branch: None,
             });
         }
     }

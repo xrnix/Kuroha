@@ -320,6 +320,8 @@ fn chapter_from(v: &Value, cfg: &SourceConfig) -> Option<Chapter> {
         url,
         number: number.map(|n| n as f32),
         date_upload: str_field(v, "date_added").or_else(|| str_field(v, "date")),
+        scanlator: None,
+        branch: None,
     })
 }
 

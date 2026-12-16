@@ -208,6 +208,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
             url: format!("{}/reader/p/{id}", cfg.base_url.trim_end_matches('/')),
             number: Some(1.0),
             date_upload: text(project, "created_at"),
+            scanlator: None,
+            branch: None,
         }]);
     }
     let mut out = Vec::new();
@@ -241,6 +243,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                 url: format!("{}/reader/c/{cid}", cfg.base_url.trim_end_matches('/')),
                 number: Some(number),
                 date_upload: text(ch, "published_at"),
+                scanlator: None,
+                branch: None,
             });
         }
         if page >= last_page || page >= 50 {

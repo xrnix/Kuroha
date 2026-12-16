@@ -201,6 +201,8 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         url: url.to_string(),
         number: Some(1.0),
         date_upload: date,
+        scanlator: None,
+        branch: None,
     }])
 }
 

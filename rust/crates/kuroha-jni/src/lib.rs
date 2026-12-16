@@ -93,7 +93,7 @@ fn extract_num_from_url(url: &str) -> Option<f32> {
 fn clean_chapters(chaps: Vec<Chapter>) -> Vec<Chapter> {
     let mut out = Vec::with_capacity(chaps.len());
     let mut seen_urls = HashSet::with_capacity(chaps.len());
-    let mut seen_nums = HashSet::with_capacity(chaps.len());
+    let mut seen_nums: HashSet<(Option<String>, i64)> = HashSet::with_capacity(chaps.len());
     for c in chaps {
         if kuroha_sources::html::is_badge_text(&c.name) {
             continue;
@@ -107,7 +107,7 @@ fn clean_chapters(chaps: Vec<Chapter>) -> Vec<Chapter> {
             .or_else(|| extract_num_from_url(&c.url));
         if let Some(n) = num {
             let key = (n * 100.0).round() as i64;
-            if !seen_nums.insert(key) {
+            if !seen_nums.insert((c.branch.clone(), key)) {
                 continue;
             }
         }

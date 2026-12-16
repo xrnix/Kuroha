@@ -243,6 +243,8 @@ fn parse_chapter_array(arr: &[Value], slug: &str, cfg: &SourceConfig) -> Vec<Cha
                 .get("createdAt")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string()),
+            scanlator: None,
+            branch: None,
         });
     }
     out
