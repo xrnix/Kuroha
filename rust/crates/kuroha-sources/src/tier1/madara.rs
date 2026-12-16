@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
 use crate::error::{Result, SourceError};
 use crate::html::{
     collect_chapter_links, collect_manga_cards, collect_page_images, doc_first_text,
@@ -8,22 +11,96 @@ use crate::html::{
 use crate::http::HttpClient;
 use crate::model::{Chapter, Manga, Page, SearchFilters, SourceConfig};
 
+#[derive(Clone)]
+enum PopularStrategy {
+    Template(String),
+    AjaxLoadMore,
+}
+
+static POPULAR_STRATEGY_CACHE: OnceLock<RwLock<HashMap<String, PopularStrategy>>> = OnceLock::new();
+
+fn strategy_cache() -> &'static RwLock<HashMap<String, PopularStrategy>> {
+    POPULAR_STRATEGY_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
 fn base(cfg: &SourceConfig) -> &str {
     cfg.base_url.trim_end_matches('/')
 }
 
+async fn fetch_ajax_load_more(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Option<Vec<Manga>> {
+    let ajax_url = format!("{}/wp-admin/admin-ajax.php", base(cfg));
+    let ajax_page = page.saturating_sub(1).to_string();
+    let paged = page.max(1).to_string();
+    let html = http
+        .post_form_text(
+            &ajax_url,
+            &[
+                ("action", "madara_load_more"),
+                ("page", &ajax_page),
+                ("template", "madara-core/content/content-archive"),
+                ("vars[paged]", &paged),
+                ("vars[post_type]", "wp-manga"),
+            ],
+            &cfg.headers,
+            Some(&cfg.base_url),
+        )
+        .await
+        .ok()?;
+    let items = parse_listing(&html, cfg);
+    Some(items)
+}
+
 pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
-    let url = if let Some(tmpl) = &cfg.selectors.popular_url {
+    let cached = strategy_cache().read().ok().and_then(|g| g.get(&cfg.id).cloned());
+    if let Some(strat) = cached {
+        match strat {
+            PopularStrategy::Template(tmpl) => {
+                let u = tmpl.replace("{page}", &page.to_string());
+                match http.get_text(&u, &cfg.headers, Some(&cfg.base_url)).await {
+                    Ok(html) => {
+                        let items = parse_listing(&html, cfg);
+                        if !items.is_empty() || page > 1 {
+                            return Ok(items);
+                        }
+                    }
+                    Err(SourceError::HttpStatus { status: 404 | 410, .. }) if page > 1 => {
+                        return Ok(Vec::new());
+                    }
+                    Err(e) if page > 1 => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            PopularStrategy::AjaxLoadMore => {
+                if let Some(items) = fetch_ajax_load_more(http, cfg, page).await {
+                    if !items.is_empty() || page > 1 {
+                        return Ok(items);
+                    }
+                } else if page > 1 {
+                    return Ok(Vec::new());
+                }
+            }
+        }
+    }
+
+    let primary_tmpl = if let Some(tmpl) = &cfg.selectors.popular_url {
         tmpl.replace("{base_url}", base(cfg))
             .replace("{base}", base(cfg))
-            .replace("{page}", &page.to_string())
     } else {
-        format!("{}/manga/page/{page}/?m_orderby=views", base(cfg))
+        format!("{}/manga/page/{{page}}/?m_orderby=views", base(cfg))
     };
+    let url = primary_tmpl.replace("{page}", &page.to_string());
     let mut cf_err: Option<SourceError> = None;
     let mut items = match http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await {
-        Ok(html) => parse_listing(&html, cfg),
-        Err(e) if page == 1 => {
+        Ok(html) => {
+            let parsed = parse_listing(&html, cfg);
+            if !parsed.is_empty() && primary_tmpl.contains("{page}") {
+                if let Ok(mut g) = strategy_cache().write() {
+                    g.insert(cfg.id.clone(), PopularStrategy::Template(primary_tmpl.clone()));
+                }
+            }
+            parsed
+        }
+        Err(e) => {
             if matches!(
                 e,
                 SourceError::HttpStatus {
@@ -39,18 +116,17 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
                 return Err(e);
             }
         }
-        Err(e) => return Err(e),
     };
-    if items.is_empty() && page == 1 {
-        for fallback_path in [
-            "/manga/page/1/?m_orderby=views",
-            "/comics/page/1/?m_orderby=views",
-            "/webtoon/page/1/?m_orderby=views",
-            "/series/page/1/?m_orderby=views",
-            "/?s=&post_type=wp-manga&m_orderby=views",
-            "/",
-        ] {
-            let fallback_url = format!("{}{fallback_path}", base(cfg));
+    if items.is_empty() {
+        let paginated_fallbacks = [
+            format!("{}/manga/page/{{page}}/?m_orderby=views", base(cfg)),
+            format!("{}/comics/page/{{page}}/?m_orderby=views", base(cfg)),
+            format!("{}/webtoon/page/{{page}}/?m_orderby=views", base(cfg)),
+            format!("{}/series/page/{{page}}/?m_orderby=views", base(cfg)),
+            format!("{}/page/{{page}}/?s=&post_type=wp-manga&m_orderby=views", base(cfg)),
+        ];
+        for fb_tmpl in paginated_fallbacks {
+            let fallback_url = fb_tmpl.replace("{page}", &page.to_string());
             if fallback_url == url {
                 continue;
             }
@@ -60,30 +136,31 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
             {
                 items = parse_listing(&fallback_html, cfg);
                 if !items.is_empty() {
+                    if let Ok(mut g) = strategy_cache().write() {
+                        g.insert(cfg.id.clone(), PopularStrategy::Template(fb_tmpl));
+                    }
                     break;
                 }
             }
         }
     }
-    if items.is_empty() && page == 1 {
+    if items.is_empty() {
         // Madara AJAX load_more fallback (used by postReq sites)
-        let ajax_url = format!("{}/wp-admin/admin-ajax.php", base(cfg));
-        if let Ok(ajax_html) = http
-            .post_form_text(
-                &ajax_url,
-                &[
-                    ("action", "madara_load_more"),
-                    ("page", "0"),
-                    ("template", "madara-core/content/content-archive"),
-                    ("vars[paged]", "1"),
-                    ("vars[post_type]", "wp-manga"),
-                ],
-                &cfg.headers,
-                Some(&cfg.base_url),
-            )
-            .await
-        {
-            items = parse_listing(&ajax_html, cfg);
+        if let Some(ajax_items) = fetch_ajax_load_more(http, cfg, page).await {
+            if !ajax_items.is_empty() {
+                if let Ok(mut g) = strategy_cache().write() {
+                    g.insert(cfg.id.clone(), PopularStrategy::AjaxLoadMore);
+                }
+                items = ajax_items;
+            }
+        }
+    }
+    if items.is_empty() && page == 1 {
+        let home_url = format!("{}/", base(cfg));
+        if home_url != url {
+            if let Ok(home_html) = http.get_text(&home_url, &cfg.headers, Some(&cfg.base_url)).await {
+                items = parse_listing(&home_html, cfg);
+            }
         }
     }
     if items.is_empty() && page == 1 {
@@ -93,6 +170,9 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
         }
     }
     if items.is_empty() {
+        if page > 1 {
+            return Ok(Vec::new());
+        }
         if let Some(e) = cf_err {
             return Err(e);
         }

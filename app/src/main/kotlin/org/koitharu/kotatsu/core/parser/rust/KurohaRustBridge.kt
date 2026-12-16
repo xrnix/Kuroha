@@ -362,6 +362,7 @@ data class RustSourceSummary(
 	val lang: String = "en",
 	@SerialName("base_url") val baseUrl: String = "",
 	val nsfw: Boolean = false,
+	@SerialName("content_rating") val contentRating: String? = null,
 	@SerialName("requires_webview") val requiresWebview: Boolean = false,
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),

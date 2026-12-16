@@ -300,7 +300,13 @@ pub async fn popular(
         }
     }
     if items.is_empty() {
-        if page > 1 && fetched_ok {
+        if page > 1
+            && (fetched_ok
+                || matches!(
+                    first_err,
+                    Some(SourceError::HttpStatus { status: 404 | 410, .. })
+                ))
+        {
             return Ok(Vec::new());
         }
         if let Some(e) = first_err {

@@ -17,7 +17,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.launch
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNot
@@ -173,7 +175,15 @@ class DetailsExpressiveActivity :
 					viewModel.getMangaOrNull()?.source ?: return@DetailsExpressiveActions,
 				)
 			},
-			onSourceClick = { manga -> router.openList(manga.source, null, null) },
+			onSourceClick = { manga ->
+				lifecycleScope.launch {
+					if (viewModel.isSourceEnabled(manga.source)) {
+						router.openList(manga.source, null, null)
+					} else {
+						Snackbar.make(viewBinding.root, "This source is disabled", Snackbar.LENGTH_SHORT).show()
+					}
+				}
+			},
 			onLocalClick = { manga -> router.showLocalInfoDialog(manga) },
 			onFavoriteClick = { manga -> router.showFavoriteDialog(manga) },
 			onQuickFavoriteClick = viewModel::quickFavourite,

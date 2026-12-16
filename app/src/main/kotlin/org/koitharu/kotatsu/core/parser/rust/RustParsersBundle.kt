@@ -60,12 +60,16 @@ class RustParsersBundle(
 			val variants = group.map { s ->
 				val lang = normalizeLocale(s.lang).ifEmpty { "all" }
 				val domain = extractDomain(s.baseUrl).ifEmpty { s.id }
+				val rating = s.contentRating?.lowercase(Locale.ROOT)?.takeIf {
+					it == "sfw" || it == "mixed" || it == "nsfw"
+				} ?: if (s.nsfw) "nsfw" else "sfw"
 				SourceVariant(
 					id = s.id,
 					lang = lang,
 					baseUrl = s.baseUrl,
 					domain = domain,
-					nsfw = s.nsfw,
+					nsfw = s.nsfw || rating == "nsfw",
+					contentRating = rating,
 					requiresWebview = s.requiresWebview,
 					engine = s.engine,
 					headers = s.headers,
@@ -105,13 +109,17 @@ class RustParsersBundle(
 				.filter { it.isNotEmpty() && it != "all" }
 				.distinct()
 			val sourceLocale = if (distinctRealLangs.size == 1) distinctRealLangs.first() else ""
-			val isNsfwOnly = variants.all { it.nsfw }
+			val groupRating = when {
+				variants.all { it.contentRating == "nsfw" } -> "nsfw"
+				variants.any { it.contentRating == "nsfw" || it.contentRating == "mixed" } -> "mixed"
+				else -> "sfw"
+			}
 
 			val brandSource = ParserMangaSource(
 				name = brandName,
 				title = displayTitle,
 				locale = sourceLocale,
-				contentType = if (isNsfwOnly) ContentType.HENTAI else ContentType.MANGA,
+				contentType = if (groupRating == "nsfw") ContentType.HENTAI else ContentType.MANGA,
 				isBroken = false,
 				baseUrl = defaultVariant.baseUrl,
 				requiresWebview = defaultVariant.requiresWebview,
@@ -119,6 +127,7 @@ class RustParsersBundle(
 				headers = defaultVariant.headers,
 				variants = variants,
 				iconUrl = brandIconUrl,
+				contentRating = groupRating,
 			)
 
 			builtSources.add(brandSource)

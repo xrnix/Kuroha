@@ -48,6 +48,7 @@
 -keep class org.brotli.dec.** { *; }
 -keep class com.squareup.zstd.** { *; }
 -keep class kotlinx.serialization.** { *; }
+-keep class org.koitharu.kotatsu.core.parser.rust.** { *; }
 -keep class nl.adaptivity.xmlutil.** { *; }
 -keep class org.jsoup.** { *; }
 -keep class app.cash.quickjs.** { *; }

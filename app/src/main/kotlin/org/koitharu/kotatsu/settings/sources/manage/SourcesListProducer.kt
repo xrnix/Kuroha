@@ -17,6 +17,7 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.LocalizedAppContext
 import org.koitharu.kotatsu.core.db.TABLE_SOURCES
 import org.koitharu.kotatsu.core.model.getTitle
+import org.koitharu.kotatsu.core.model.isAllowedBy
 import org.koitharu.kotatsu.core.model.isNsfw
 import org.koitharu.kotatsu.core.model.unwrap
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -68,7 +69,7 @@ class SourcesListProducer @Inject constructor(
 	private suspend fun buildList(): List<SourceConfigItem> {
 		val enabledSources = repository.getEnabledSources().filter { it.unwrap() is ParserMangaSource }
 		val pinned = repository.getPinnedSources().mapToSet { it.name }
-		val isNsfwDisabled = settings.isNsfwContentDisabled
+		val contentFilter = settings.contentFilter
 		val isReorderAvailable = settings.sourcesSortOrder == SourcesSortOrder.MANUAL
 		val isDisableAvailable = !settings.isAllSourcesEnabled
 		val withTip = isReorderAvailable && settings.isTipEnabled(TIP_REORDER)
@@ -84,7 +85,7 @@ class SourcesListProducer @Inject constructor(
 					source = it,
 					isEnabled = it in enabledSet,
 					isDraggable = false,
-					isAvailable = !isNsfwDisabled || !it.isNsfw(),
+					isAvailable = it.isAllowedBy(contentFilter),
 					isPinned = it.name in pinned,
 					isDisableAvailable = isDisableAvailable,
 				)

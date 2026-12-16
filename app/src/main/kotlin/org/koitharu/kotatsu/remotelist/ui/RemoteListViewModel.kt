@@ -23,9 +23,11 @@ import kotlinx.coroutines.plus
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.exceptions.CloudFlareException
 import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
+import org.koitharu.kotatsu.core.exceptions.UnsupportedSourceException
 import org.koitharu.kotatsu.core.model.MangaSource
 import org.koitharu.kotatsu.core.model.distinctById
 import org.koitharu.kotatsu.core.model.homeUrl
+import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.parser.MangaDataRepository
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.parser.ParserMangaRepository
@@ -66,7 +68,7 @@ open class RemoteListViewModel @Inject constructor(
 	settings: AppSettings,
 	protected val mangaListMapper: MangaListMapper,
 	private val exploreRepository: ExploreRepository,
-	sourcesRepository: MangaSourcesRepository,
+	private val sourcesRepository: MangaSourcesRepository,
 	mangaDataRepository: MangaDataRepository,
 	@ApplicationContext private val appContext: Context,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>
@@ -224,6 +226,9 @@ open class RemoteListViewModel @Inject constructor(
 		append: Boolean,
 		mayStartVerification: Boolean,
 	): List<Manga> {
+		if (!source.isLocal && !sourcesRepository.isSourceEnabled(source)) {
+			throw UnsupportedSourceException("This source is disabled", null)
+		}
 		val offset = if (append) mangaList.value.sizeOrZero() else 0
 		return try {
 			repository.getList(offset = offset, order = filterState.sortOrder, filter = filterState.listFilter)

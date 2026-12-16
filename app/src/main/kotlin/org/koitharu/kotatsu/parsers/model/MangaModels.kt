@@ -18,6 +18,7 @@ data class SourceVariant(
 	val baseUrl: String,
 	val domain: String,
 	val nsfw: Boolean = false,
+	val contentRating: String = if (nsfw) "nsfw" else "sfw",
 	val requiresWebview: Boolean = false,
 	val engine: String? = null,
 	val headers: Map<String, String> = emptyMap(),
@@ -40,6 +41,7 @@ open class ParserMangaSource(
 	val headers: Map<String, String> = emptyMap(),
 	val variants: List<SourceVariant> = emptyList(),
 	val iconUrl: String? = null,
+	val contentRating: String = if (contentType == ContentType.HENTAI) "nsfw" else "sfw",
 ) : MangaSource, Serializable {
 
 	val availableLanguages: List<String>

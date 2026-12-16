@@ -86,8 +86,9 @@ class KurohaSourcesManager @Inject constructor(
 						lastError = null,
 					)
 					val needsIconRefresh = summaries.isNotEmpty() && summaries.none { !it.iconUrl.isNullOrBlank() }
+					val needsRatingRefresh = summaries.isNotEmpty() && summaries.none { !it.contentRating.isNullOrBlank() }
 					val isStale = (System.currentTimeMillis() - updatedMs) > AUTO_REFRESH_INTERVAL_MS
-					if (needsIconRefresh || isStale) {
+					if (needsIconRefresh || needsRatingRefresh || isStale) {
 						Thread({
 							kotlinx.coroutines.runBlocking {
 								runCatching { activateFromUrl(savedRepoUrl()) }

@@ -392,7 +392,7 @@ class RustMangaParser(
 				imageUrl = decodedUrl,
 				referer = rp.referer?.let { resolveSourceUrl(it, variant) } ?: variant.baseUrl.ifEmpty { null },
 			)
-			cachePageMeta(decodedUrl, normalizedPage)
+			cachePageMeta(decodedUrl, normalizedPage, chapterUrl, idx)
 			MangaPage(
 				id = "${source.name}:pg:${chapter.id}:$idx:$decodedUrl".longHashCode(),
 				url = decodedUrl,
@@ -432,7 +432,8 @@ class RustMangaParser(
 			val variant = activeVariant()
 			val cleanUrl = decodeUrl(imageUrl)
 			syncCookiesToRust(variant, cleanUrl)
-			val cached = lookupPageMeta(cleanUrl) ?: page?.url?.let { lookupPageMeta(decodeUrl(it)) }
+			val cachedMeta = lookupPageMeta(cleanUrl) ?: page?.url?.let { lookupPageMeta(decodeUrl(it)) }
+			val cached = cachedMeta?.page
 			val effectiveImageUrl = when {
 				cached != null && cached.imageUrl.contains('#') && !cleanUrl.contains('#') -> cached.imageUrl
 				else -> cleanUrl
@@ -443,7 +444,35 @@ class RustMangaParser(
 				referer = variant.baseUrl.ifEmpty { null },
 				headers = variant.headers,
 			)
-			val bytes = KurohaRustBridge.fetchImage(source, variant.id, rustPage, getRequestHeaders(), variant.baseUrl)
+			val headers = getRequestHeaders()
+			val bytes = try {
+				KurohaRustBridge.fetchImage(source, variant.id, rustPage, headers, variant.baseUrl)
+			} catch (e: Throwable) {
+				val chapterUrl = cachedMeta?.chapterUrl
+				val pageIdx = cachedMeta?.pageIndex ?: -1
+				if (!chapterUrl.isNullOrBlank() && pageIdx >= 0 && isRefreshableImageError(e)) {
+					val refreshed = runCatching {
+						KurohaRustBridge.pages(source, variant.id, chapterUrl, headers, variant.baseUrl)
+					}.getOrNull()
+					val refreshedPage = refreshed?.getOrNull(pageIdx)?.let { rp ->
+						val decodedUrl = resolveSourceUrl(rp.imageUrl, variant)
+						rp.copy(
+							index = pageIdx,
+							imageUrl = decodedUrl,
+							referer = rp.referer?.let { resolveSourceUrl(it, variant) } ?: variant.baseUrl.ifEmpty { null },
+						)
+					}
+					if (refreshedPage != null) {
+						cachePageMeta(cleanUrl, refreshedPage, chapterUrl, pageIdx)
+						cachePageMeta(refreshedPage.imageUrl, refreshedPage, chapterUrl, pageIdx)
+						KurohaRustBridge.fetchImage(source, variant.id, refreshedPage, headers, variant.baseUrl)
+					} else {
+						throw e
+					}
+				} else {
+					throw e
+				}
+			}
 			val mime = detectMimeType(bytes)
 			val req = Request.Builder().url(cleanUrl).build()
 			Response.Builder()
@@ -470,7 +499,7 @@ class RustMangaParser(
 				try {
 					val variant = activeVariant()
 					syncCookiesToRust(variant, url)
-					val cached = lookupPageMeta(url)
+					val cached = lookupPageMeta(url)?.page
 					val effectiveImageUrl = when {
 						cached != null && cached.imageUrl.contains('#') && !url.contains('#') -> cached.imageUrl
 						else -> url
@@ -545,26 +574,46 @@ class RustMangaParser(
 	companion object {
 		private const val MAX_PAGE_META_CACHE = 4096
 
-		private val pageMetaCache = object : LinkedHashMap<String, RustPage>(512, 0.75f, true) {
-			override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RustPage>?): Boolean {
+		private data class CachedPageMeta(
+			val page: RustPage,
+			val chapterUrl: String?,
+			val pageIndex: Int,
+		)
+
+		private val pageMetaCache = object : LinkedHashMap<String, CachedPageMeta>(512, 0.75f, true) {
+			override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPageMeta>?): Boolean {
 				return size > MAX_PAGE_META_CACHE
 			}
 		}
 
-		private fun cachePageMeta(url: String, page: RustPage) {
+		private fun cachePageMeta(url: String, page: RustPage, chapterUrl: String?, pageIndex: Int) {
+			val entry = CachedPageMeta(page, chapterUrl, pageIndex)
 			synchronized(pageMetaCache) {
-				pageMetaCache[url] = page
+				pageMetaCache[url] = entry
 				val bare = url.substringBefore('#')
 				if (bare != url) {
-					pageMetaCache[bare] = page
+					pageMetaCache[bare] = entry
 				}
 			}
 		}
 
-		private fun lookupPageMeta(url: String): RustPage? {
+		private fun lookupPageMeta(url: String): CachedPageMeta? {
 			synchronized(pageMetaCache) {
 				return pageMetaCache[url] ?: pageMetaCache[url.substringBefore('#')]
 			}
+		}
+
+		private fun isRefreshableImageError(e: Throwable): Boolean {
+			if (e is NotFoundException) return true
+			val msg = e.message?.lowercase(Locale.ROOT) ?: return false
+			return msg.contains("http|400|") ||
+				msg.contains("http|401|") ||
+				msg.contains("http|403|") ||
+				msg.contains("http|404|") ||
+				msg.contains("http|410|") ||
+				msg.contains("http 400") ||
+				msg.contains("http 403") ||
+				msg.contains("invalid image")
 		}
 
 		private fun isEndOfListError(e: java.io.IOException): Boolean {

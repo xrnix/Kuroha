@@ -248,7 +248,13 @@ class DetailsActivity :
 		when (v.id) {
 			R.id.textView_source -> {
 				val manga = viewModel.getMangaOrNull() ?: return
-				router.openList(manga.source, null, null)
+				lifecycleScope.launch {
+					if (viewModel.isSourceEnabled(manga.source)) {
+						router.openList(manga.source, null, null)
+					} else {
+						Snackbar.make(viewBinding.root, "This source is disabled", Snackbar.LENGTH_SHORT).show()
+					}
+				}
 			}
 
 			R.id.textView_local -> {

@@ -2,7 +2,7 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use kuroha_sources::error::SourceError;
-use kuroha_sources::model::{Chapter, CmsEngine, Manga, Page, SearchFilters, SignedIndex};
+use kuroha_sources::model::{Chapter, CmsEngine, ContentRating, Manga, Page, SearchFilters, SignedIndex};
 use kuroha_sources::{ConfiguredSource, MangaSource, SourceRegistry};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -94,6 +94,8 @@ struct SourceSummary {
     lang: String,
     base_url: String,
     nsfw: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content_rating: Option<ContentRating>,
     requires_webview: bool,
     engine: Option<CmsEngine>,
     headers: HashMap<String, String>,
@@ -197,7 +199,8 @@ fn load_signed_index_impl(
             name: c.name.clone(),
             lang: c.lang.clone(),
             base_url: c.base_url.clone(),
-            nsfw: c.nsfw,
+            nsfw: c.nsfw || c.effective_content_rating() == ContentRating::Nsfw,
+            content_rating: c.content_rating,
             requires_webview: c.requires_webview,
             engine: c.engine,
             headers: c.headers.clone(),

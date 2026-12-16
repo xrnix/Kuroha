@@ -308,6 +308,15 @@ pub enum DeclarativeMode {
     NextRsc,
 }
 
+/// Content rating classification for a source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentRating {
+    Sfw,
+    Mixed,
+    Nsfw,
+}
+
 /// Unified external source configuration loaded from a signed repository.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceConfig {
@@ -317,6 +326,8 @@ pub struct SourceConfig {
     pub base_url: String,
     #[serde(default)]
     pub nsfw: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rating: Option<ContentRating>,
     #[serde(default)]
     pub requires_webview: bool,
     #[serde(default)]
@@ -350,6 +361,14 @@ fn default_lazy_attrs() -> Vec<String> {
 }
 
 impl SourceConfig {
+    pub fn effective_content_rating(&self) -> ContentRating {
+        self.content_rating.unwrap_or(if self.nsfw {
+            ContentRating::Nsfw
+        } else {
+            ContentRating::Sfw
+        })
+    }
+
     pub fn tier(&self) -> ParserTier {
         if self.script.is_some() {
             ParserTier::Tier3QuickJs

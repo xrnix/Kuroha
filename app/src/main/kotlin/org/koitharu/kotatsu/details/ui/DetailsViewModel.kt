@@ -63,6 +63,9 @@ import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import org.koitharu.kotatsu.discover.data.DiscoverDismissals
 import org.koitharu.kotatsu.discover.data.DismissedIndex
 import org.koitharu.kotatsu.discover.domain.MangaDismisser
+import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
+import org.koitharu.kotatsu.core.model.isLocal
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import javax.inject.Inject
 
 @HiltViewModel
@@ -86,6 +89,7 @@ class DetailsViewModel @Inject constructor(
 	private val dismisser: MangaDismisser,
 	dismissals: DiscoverDismissals,
 	private val favouritesRepository: FavouritesRepository,
+	private val mangaSourcesRepository: MangaSourcesRepository,
 ) : ChaptersPagesViewModel(
 	settings = settings,
 	interactor = interactor,
@@ -103,6 +107,9 @@ class DetailsViewModel @Inject constructor(
 	init {
 		mangaDetails.value = intent.manga?.let { MangaDetails(it) }
 	}
+
+	suspend fun isSourceEnabled(source: MangaSource): Boolean =
+		source.isLocal || mangaSourcesRepository.isSourceEnabled(source)
 
 	val history = historyRepository.observeOne(mangaId)
 		.onEach { h ->

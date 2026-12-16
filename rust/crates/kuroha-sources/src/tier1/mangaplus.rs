@@ -251,9 +251,12 @@ pub async fn search(
     http: &HttpClient,
     cfg: &SourceConfig,
     query: &str,
-    _page: u32,
+    page: u32,
     _filters: &crate::model::SearchFilters,
 ) -> Result<Vec<Manga>> {
+    if page > 1 {
+        return Ok(vec![]);
+    }
     let l = lang_name(&cfg.lang);
     let url = format!("{API}/title_list/all_v3?type=serializing&lang={l}&clang={l}");
     let body = fetch_proto(http, &url, cfg).await?;
@@ -376,14 +379,18 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
         return Err(SourceError::ParseMismatch("MangaPlus title detail missing".into()));
     };
     let base = cfg.base_url.trim_end_matches('/');
-    let mut out = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut keyed: Vec<(u64, Chapter)> = Vec::new();
     for group in all(view, 28) {
         let V::Bytes(group) = group else { continue };
         for list_field in [2u32, 4] {
             for ch in all(group, list_field) {
                 let V::Bytes(ch) = ch else { continue };
                 let Some(ch_id) = varint(ch, 2) else { continue };
-                if bytes(ch, 4).is_none() {
+                if ch_id == 0 || !seen_ids.insert(ch_id) {
+                    continue;
+                }
+                if bytes(ch, 4).is_none() && bytes(ch, 5).is_none() {
                     continue; // expired
                 }
                 let name = string(ch, 3).unwrap_or_else(|| ch_id.to_string());
@@ -398,19 +405,23 @@ pub async fn chapters(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Resul
                     .next()
                     .and_then(|s| s.trim().parse::<f32>().ok());
                 let date = varint(ch, 6).map(|ts| ts as i64 * 1000).unwrap_or(0);
-                out.push(Chapter {
-                    id: ch_id.to_string(),
-                    name: full,
-                    url: format!("{base}/viewer/{ch_id}"),
-                    number,
-                    date_upload: Some(date.to_string()),
-                    scanlator: None,
-                    branch: None,
-                });
+                keyed.push((
+                    ch_id,
+                    Chapter {
+                        id: ch_id.to_string(),
+                        name: full,
+                        url: format!("{base}/viewer/{ch_id}"),
+                        number,
+                        date_upload: Some(date.to_string()),
+                        scanlator: None,
+                        branch: None,
+                    },
+                ));
             }
         }
     }
-    out.reverse();
+    keyed.sort_by(|a, b| b.0.cmp(&a.0));
+    let out: Vec<Chapter> = keyed.into_iter().map(|(_, c)| c).collect();
     if out.is_empty() {
         return Err(SourceError::ParseMismatch(format!(
             "MangaPlus chapters empty at {url}"

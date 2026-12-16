@@ -796,19 +796,45 @@ impl HttpClient {
             HeaderValue::from_static("image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"),
         );
 
-        let mut resp = match self.active_client(&req_url).get(&req_url).headers(hdrs.clone()).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                let dbg = format!("{e:?}").to_ascii_lowercase();
-                if dbg.contains("certificate") || dbg.contains("tls") || dbg.contains("verify") {
-                    self.insecure_client()
-                        .get(&req_url)
-                        .headers(hdrs.clone())
-                        .send()
-                        .await
-                        .map_err(|e2| map_wreq_err(&req_url, e2))?
-                } else {
-                    return Err(map_wreq_err(&req_url, e));
+        let gate = host_gate(&req_url);
+        let _permit = gate.sem.acquire().await.unwrap();
+
+        let mut attempt = 0u32;
+        let mut resp = loop {
+            let sent = self.active_client(&req_url).get(&req_url).headers(hdrs.clone()).send().await;
+            match sent {
+                Ok(r) if matches!(r.status().as_u16(), 429 | 500 | 502 | 503 | 504) && attempt < 2 => {
+                    attempt += 1;
+                    if r.status().as_u16() == 429 {
+                        gate.throttle();
+                    }
+                    let wait_ms = r
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.trim().parse::<u64>().ok())
+                        .map(|secs| secs.clamp(1, 4) * 1000)
+                        .unwrap_or(400 * attempt as u64);
+                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                    continue;
+                }
+                Ok(r) => break r,
+                Err(e) => {
+                    let dbg = format!("{e:?}").to_ascii_lowercase();
+                    if dbg.contains("certificate") || dbg.contains("tls") || dbg.contains("verify") {
+                        break self.insecure_client()
+                            .get(&req_url)
+                            .headers(hdrs.clone())
+                            .send()
+                            .await
+                            .map_err(|e2| map_wreq_err(&req_url, e2))?;
+                    } else if attempt < 1 {
+                        attempt += 1;
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        continue;
+                    } else {
+                        return Err(map_wreq_err(&req_url, e));
+                    }
                 }
             }
         };

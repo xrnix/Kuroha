@@ -48,6 +48,8 @@ import org.koitharu.kotatsu.mihon.MihonExtensionLoader
 import org.koitharu.kotatsu.mihon.MihonExtensionManager
 import org.koitharu.kotatsu.mihon.MihonMangaRepository
 import org.koitharu.kotatsu.mihon.model.MihonMangaSource
+import org.koitharu.kotatsu.novel.NovelMangaRepository
+import org.koitharu.kotatsu.novel.NovelMangaSource
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -75,6 +77,7 @@ class FaviconFetcher(
 		return when (val repo = mangaRepositoryFactory.create(mangaSource)) {
 			is ParserMangaRepository -> fetchParserFavicon(repo)
 			is MihonMangaRepository -> fetchMihonIcon(repo)
+			is NovelMangaRepository -> fetchNovelIcon(repo)
 			is ExternalMangaRepository -> fetchPluginIcon(repo)
 			is EmptyMangaRepository -> {
 				val resolvedMihon = resolveMihonSource(mangaSource.name)
@@ -176,6 +179,44 @@ class FaviconFetcher(
 			isSampled = false,
 			dataSource = DataSource.DISK,
 		)
+	}
+
+	private suspend fun fetchNovelIcon(repository: NovelMangaRepository): FetchResult? {
+		val source = repository.source
+		if (source == NovelMangaSource.LOCAL_EPUB) {
+			return imageLoader.fetch(R.drawable.ic_storage, options)
+		}
+		val iconUrl = source.iconUrl.trim()
+		if (iconUrl.isBlank()) {
+			return imageLoader.fetch(R.drawable.ic_manga_source, options)
+		}
+		val cacheKey = options.diskCacheKey ?: "novel_${source.pluginId}_i${iconUrl.hashCode()}"
+		if (options.diskCachePolicy.readEnabled) {
+			val cached = withContext(Dispatchers.IO) {
+				localStorageCache[cacheKey]?.let { file ->
+					file to MimeTypes.probeMimeType(file)?.toString()
+				}
+			}
+			if (cached != null) {
+				val (file, mimeType) = cached
+				return SourceFetchResult(
+					source = ImageSource(file.toOkioPath(), FileSystem.SYSTEM),
+					mimeType = mimeType,
+					dataSource = DataSource.DISK,
+				)
+			}
+		}
+		val result = runCatchingCancellable {
+			imageLoader.fetch(iconUrl, options.copy(extras = coil3.Extras.EMPTY))
+		}.getOrNull()
+		if (result != null) {
+			return if (options.diskCachePolicy.writeEnabled) {
+				writeToCache(cacheKey, result)
+			} else {
+				result
+			}
+		}
+		return imageLoader.fetch(R.drawable.ic_manga_source, options)
 	}
 
 	private suspend fun fetchMihonIcon(repository: MihonMangaRepository): FetchResult =

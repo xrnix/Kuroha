@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
 use crate::error::{Result, SourceError};
 use crate::html::{
     collect_chapter_links, collect_manga_cards, collect_page_images, doc_first_text,
@@ -9,22 +12,54 @@ use crate::http::HttpClient;
 use crate::model::{Chapter, Manga, Page, SearchFilters, SourceConfig};
 use regex::Regex;
 
+static POPULAR_TMPL_CACHE: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
+
+fn tmpl_cache() -> &'static RwLock<HashMap<String, String>> {
+    POPULAR_TMPL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
 fn base(cfg: &SourceConfig) -> &str {
     cfg.base_url.trim_end_matches('/')
 }
 
 pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result<Vec<Manga>> {
-    let url = if let Some(tmpl) = &cfg.selectors.popular_url {
+    let cached = tmpl_cache().read().ok().and_then(|g| g.get(&cfg.id).cloned());
+    if let Some(tmpl) = cached {
+        let u = tmpl.replace("{page}", &page.to_string());
+        match http.get_text(&u, &cfg.headers, Some(&cfg.base_url)).await {
+            Ok(html) => {
+                let items = parse_listing(&html, cfg);
+                if !items.is_empty() || page > 1 {
+                    return Ok(items);
+                }
+            }
+            Err(SourceError::HttpStatus { status: 404 | 410, .. }) if page > 1 => {
+                return Ok(Vec::new());
+            }
+            Err(e) if page > 1 => return Err(e),
+            Err(_) => {}
+        }
+    }
+
+    let primary_tmpl = if let Some(tmpl) = &cfg.selectors.popular_url {
         tmpl.replace("{base_url}", base(cfg))
             .replace("{base}", base(cfg))
-            .replace("{page}", &page.to_string())
     } else {
-        format!("{}/manga/?page={page}&order=popular", base(cfg))
+        format!("{}/manga/?page={{page}}&order=popular", base(cfg))
     };
+    let url = primary_tmpl.replace("{page}", &page.to_string());
     let mut cf_err: Option<SourceError> = None;
     let mut items = match http.get_text(&url, &cfg.headers, Some(&cfg.base_url)).await {
-        Ok(html) => parse_listing(&html, cfg),
-        Err(e) if page == 1 => {
+        Ok(html) => {
+            let parsed = parse_listing(&html, cfg);
+            if !parsed.is_empty() && primary_tmpl.contains("{page}") {
+                if let Ok(mut g) = tmpl_cache().write() {
+                    g.insert(cfg.id.clone(), primary_tmpl.clone());
+                }
+            }
+            parsed
+        }
+        Err(e) => {
             if matches!(e, SourceError::HttpStatus { status: 404 | 410 | 400 | 403, .. }) {
                 if matches!(e, SourceError::HttpStatus { status: 403, .. }) {
                     cf_err = Some(e);
@@ -34,24 +69,39 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
                 return Err(e);
             }
         }
-        Err(e) => return Err(e),
     };
-    if items.is_empty() && page == 1 {
-        for fb in [
-            format!("{}/manga/?page={page}&order=popular", base(cfg)),
-            format!("{}/series/?page={page}&order=popular", base(cfg)),
-            format!("{}/komik/?page={page}&order=popular", base(cfg)),
-            format!("{}/comics/?page={page}&order=popular", base(cfg)),
-            format!("{}/", base(cfg)),
-        ] {
+    if items.is_empty() {
+        let paginated_fallbacks = [
+            format!("{}/manga/?page={{page}}&order=popular", base(cfg)),
+            format!("{}/series/?page={{page}}&order=popular", base(cfg)),
+            format!("{}/komik/?page={{page}}&order=popular", base(cfg)),
+            format!("{}/comics/?page={{page}}&order=popular", base(cfg)),
+            format!("{}/manga/page/{{page}}/?order=popular", base(cfg)),
+            format!("{}/series/page/{{page}}/?order=popular", base(cfg)),
+            format!("{}/komik/page/{{page}}/?order=popular", base(cfg)),
+            format!("{}/page/{{page}}/", base(cfg)),
+        ];
+        for fb_tmpl in paginated_fallbacks {
+            let fb = fb_tmpl.replace("{page}", &page.to_string());
             if fb == url {
                 continue;
             }
             if let Ok(fb_html) = http.get_text(&fb, &cfg.headers, Some(&cfg.base_url)).await {
                 items = parse_listing(&fb_html, cfg);
                 if !items.is_empty() {
+                    if let Ok(mut g) = tmpl_cache().write() {
+                        g.insert(cfg.id.clone(), fb_tmpl);
+                    }
                     break;
                 }
+            }
+        }
+    }
+    if items.is_empty() && page == 1 {
+        let home = format!("{}/", base(cfg));
+        if home != url {
+            if let Ok(fb_html) = http.get_text(&home, &cfg.headers, Some(&cfg.base_url)).await {
+                items = parse_listing(&fb_html, cfg);
             }
         }
     }
@@ -74,6 +124,9 @@ pub async fn popular(http: &HttpClient, cfg: &SourceConfig, page: u32) -> Result
         }
     }
     if items.is_empty() {
+        if page > 1 {
+            return Ok(Vec::new());
+        }
         if let Some(e) = cf_err {
             return Err(e);
         }
