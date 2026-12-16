@@ -15,6 +15,7 @@ import coil3.disk.directory
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.svg.SvgDecoder
 import coil3.util.DebugLogger
@@ -134,6 +135,7 @@ interface AppModule {
 				.fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8))
 				.decoderCoroutineContext(Dispatchers.IO.limitedParallelism(3))
 				.diskCache(diskCacheFactory)
+				.allowHardware(false)
 				.allowRgb565(context.isLowRamDevice())
 				.eventListener(captchaHandler)
 				.components {

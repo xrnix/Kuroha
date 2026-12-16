@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.settings.sources.catalog
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,14 @@ class SourcesCatalogViewModel @Inject constructor(
 	private val kotatsuSourceMap: KotatsuSourceMap,
 	private val mangaDatabase: MangaDatabase,
 	private val novelAddonManager: NovelAddonManager,
+	savedStateHandle: SavedStateHandle,
 ) : BaseViewModel() {
+
+	private val onlyNovels: Boolean =
+		savedStateHandle.get<Boolean>(SourcesCatalogFragment.ARG_ONLY_NOVELS) == true
+
+	private fun List<ExtensionStoreState>.filterForScope(): List<ExtensionStoreState> =
+		filter { it.isNovelStore() == onlyNovels }
 
 	private val appContext = context
 	private val defaultLocales: Set<String?> = setOf(null)
@@ -82,7 +90,7 @@ class SourcesCatalogViewModel @Inject constructor(
 	/** Source name of a freshly installed extension, so the caller can offer to open it. */
 	val onExtensionInstalled = MutableEventFlow<String>()
 	val pages: StateFlow<List<ExtensionCatalogPage>> = storeManager.states.map { states ->
-		buildExtensionCatalogPages(states.map { it.store })
+		buildExtensionCatalogPages(states.filterForScope().map { it.store })
 	}.stateIn(
 		viewModelScope + Dispatchers.Default,
 		SharingStarted.Eagerly,
@@ -121,7 +129,7 @@ class SourcesCatalogViewModel @Inject constructor(
 		val privateMode = args[7] as Boolean
 		val pageId = args[8] as String
 		@Suppress("UNCHECKED_CAST")
-		val storeStates = args[9] as List<ExtensionStoreState>
+		val storeStates = (args[9] as List<ExtensionStoreState>).filterForScope()
 		val mode = if (privateMode) ExtensionInstallMode.SANDBOX else ExtensionInstallMode.SYSTEM
 		val result = buildPage(pageId, storeStates, mode, f, q)
 		isRefreshing.value = false
@@ -400,10 +408,14 @@ class SourcesCatalogViewModel @Inject constructor(
 		val statesById = storeStates.associateBy { it.store.id }
 		val q = query?.takeIf(String::isNotBlank)
 		val inProgress = installingPackages.value
-		val installed = mihonExtensionLoader.getInstalledExtensions(
-			appContext,
-			privateMode = mode == ExtensionInstallMode.SANDBOX,
-		)
+		val installed = if (onlyNovels) {
+			emptyList()
+		} else {
+			mihonExtensionLoader.getInstalledExtensions(
+				appContext,
+				privateMode = mode == ExtensionInstallMode.SANDBOX,
+			)
+		}
 		val installedSourcesByPackage = allMihonSources.value.groupBy { it.pkgName }
 		val updates = ArrayList<SourceCatalogItem.Extension>()
 		val installedItems = ArrayList<SourceCatalogItem.Extension>()
@@ -468,7 +480,7 @@ class SourcesCatalogViewModel @Inject constructor(
 				isPrivateMode = mode == ExtensionInstallMode.SANDBOX,
 			)
 		}
-		if (novelAddonManager.isEnabled) {
+		if (onlyNovels && novelAddonManager.isEnabled) {
 			val installedNovels = novelAddonManager.getEngineOrNull()?.getInstalledPlugins().orEmpty()
 			for (plugin in installedNovels) {
 				if (filter.locale != null && plugin.lang != filter.locale) continue
@@ -593,6 +605,7 @@ class SourcesCatalogViewModel @Inject constructor(
 			emptySet()
 		}
 		for (entry in available) {
+			if (entry.isNovelExtension != onlyNovels) continue
 			if (entry.isLnPlugin && (!novelAddonManager.isEnabled || entry.packageName in installedNovelIds)) continue
 			if (entry.packageName in recommendedPackages) continue // surfaced in the Recommended section
 			if (entry.contentWarning > contentFilter.value) continue
@@ -758,6 +771,7 @@ class SourcesCatalogViewModel @Inject constructor(
 		}
 		val disabledItems = ArrayList<SourceCatalogItem.Extension>()
 		for (entry in available) {
+			if (entry.isNovelExtension != onlyNovels) continue
 			if (entry.isLnPlugin && (!novelAddonManager.isEnabled || entry.packageName in installedNovelIds)) continue
 			if (entry.packageName in recommendedPackages) continue
 			// Novel plugins are never package installs, so private mode does not change how they load.
@@ -830,7 +844,11 @@ class SourcesCatalogViewModel @Inject constructor(
 	): List<SourceCatalogItem.Extension> {
 		val privateMode = mode == ExtensionInstallMode.SANDBOX
 		val sourcesByPackage = allMihonSources.value.groupBy { it.pkgName }
-		val items = mihonExtensionLoader.getInstalledExtensions(appContext, privateMode)
+		val items = (if (onlyNovels) {
+			emptyList()
+		} else {
+			mihonExtensionLoader.getInstalledExtensions(appContext, privateMode)
+		})
 			.mapNotNull { local ->
 				val owner = storeManager.owner(mode, local) ?: return@mapNotNull null
 				if (owner.id != storeState.store.id) return@mapNotNull null
@@ -861,7 +879,7 @@ class SourcesCatalogViewModel @Inject constructor(
 					isPrivateMode = privateMode,
 				)
 			}.toMutableList()
-		if (novelAddonManager.isEnabled) {
+		if (onlyNovels && novelAddonManager.isEnabled) {
 			val installedNovels = novelAddonManager.getEngineOrNull()?.getInstalledPlugins().orEmpty()
 			val storeCatalogById = storeState.catalog.filter { it.isLnPlugin }.associateBy { it.packageName }
 			for (plugin in installedNovels) {

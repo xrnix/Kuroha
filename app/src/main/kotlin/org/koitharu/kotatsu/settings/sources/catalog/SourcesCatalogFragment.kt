@@ -221,7 +221,8 @@ class SourcesCatalogFragment : Fragment(),
 
 	override fun onResume() {
 		super.onResume()
-		val title = getString(R.string.extensions_catalog)
+		val onlyNovels = arguments?.getBoolean(ARG_ONLY_NOVELS, false) == true
+		val title = if (onlyNovels) "Novel extensions" else getString(R.string.extensions_catalog)
 		(activity as? SettingsActivity)?.setSectionTitle(title) ?: activity?.setTitle(title)
 	}
 
@@ -595,11 +596,12 @@ class SourcesCatalogFragment : Fragment(),
 	}
 
 	fun onManageRepoRequested() {
+		val onlyNovels = arguments?.getBoolean(ARG_ONLY_NOVELS, false) == true
 		val settingsActivity = activity as? SettingsActivity
 		if (settingsActivity != null) {
 			settingsActivity.openFragment(
 				ExtensionStoresFragment::class.java,
-				null,
+				Bundle(1).apply { putBoolean(ExtensionStoresFragment.ARG_ONLY_NOVELS, onlyNovels) },
 				isFromRoot = false,
 			)
 		} else {
@@ -1120,11 +1122,12 @@ class SourcesCatalogFragment : Fragment(),
 		val systemRemovalCompleted: Boolean = false,
 	)
 
-	private companion object {
-		const val STALE_APK_AGE_MS = 24L * 60L * 60L * 1000L
+	companion object {
+		const val ARG_ONLY_NOVELS = "only_novels"
+		private const val STALE_APK_AGE_MS = 24L * 60L * 60L * 1000L
 
 		/** Novel plugins are the requests whose download url is raw javascript rather than an apk. */
-		val SourcesCatalogViewModel.InstallRequest.isNovelPlugin: Boolean
+		private val SourcesCatalogViewModel.InstallRequest.isNovelPlugin: Boolean
 			get() = url.substringBefore('?').endsWith(".js", ignoreCase = true)
 	}
 }

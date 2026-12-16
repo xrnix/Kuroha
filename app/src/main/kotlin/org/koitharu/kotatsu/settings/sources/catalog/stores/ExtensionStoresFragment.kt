@@ -114,10 +114,11 @@ class ExtensionStoresFragment : Fragment(), ExtensionStoresAdapter.Listener {
 			Lifecycle.State.RESUMED,
 		)
 
+		val onlyNovels = arguments?.getBoolean(ARG_ONLY_NOVELS, false) == true
 		viewLifecycleOwner.lifecycleScope.launch {
 			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
 				viewModel.stores.collect { list ->
-					adapter.submitList(list.filterNot { it.isNovelStore() })
+					adapter.submitList(list.filter { it.isNovelStore() == onlyNovels })
 				}
 			}
 		}
@@ -125,7 +126,8 @@ class ExtensionStoresFragment : Fragment(), ExtensionStoresAdapter.Listener {
 
 	override fun onResume() {
 		super.onResume()
-		val title = getString(R.string.extension_stores)
+		val onlyNovels = arguments?.getBoolean(ARG_ONLY_NOVELS, false) == true
+		val title = if (onlyNovels) "Novel repositories" else getString(R.string.extension_stores)
 		(activity as? SettingsActivity)?.setSectionTitle(title) ?: activity?.setTitle(title)
 	}
 
@@ -262,5 +264,9 @@ class ExtensionStoresFragment : Fragment(), ExtensionStoresAdapter.Listener {
 			val original = viewModel.stores.value.indexOfFirst { it.store.id == item.store.id }
 			if (original >= 0 && original != target) viewModel.moveStore(original, target)
 		}
+	}
+
+	companion object {
+		const val ARG_ONLY_NOVELS = "only_novels"
 	}
 }
