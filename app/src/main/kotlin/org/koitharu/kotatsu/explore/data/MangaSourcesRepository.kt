@@ -339,19 +339,19 @@ class MangaSourcesRepository @Inject constructor(
 		}
 	}
 
-	fun observeHasNewSources(): Flow<Boolean> = combine(observeIsNsfwDisabled(), observeParsers()) { skipNsfw, _ ->
-		val sources = dao.findAllFromVersion(BuildConfig.VERSION_CODE).toSources(skipNsfw, null)
+	fun observeHasNewSources(): Flow<Boolean> = combine(observeContentFilter(), observeParsers()) { contentFilter, _ ->
+		val sources = dao.findAllFromVersion(BuildConfig.VERSION_CODE).toSources(contentFilter, null)
 		sources.isNotEmpty() && sources.size != allMangaSources.size
 	}.onStart { assimilateNewSources() }
 
 	fun observeHasNewSourcesForBadge(): Flow<Boolean> = combine(
 		settings.observeAsFlow(AppSettings.KEY_SOURCES_VERSION) { sourcesVersion },
-		observeIsNsfwDisabled(),
+		observeContentFilter(),
 		settings.observeAsFlow(AppSettings.KEY_SOURCES_NEW_DOWNLOADED) { hasNewDownloadedSources },
 		observeParsers(),
-	) { version, skipNsfw, hasDownloaded, _ ->
+	) { version, contentFilter, hasDownloaded, _ ->
 		if (version < BuildConfig.VERSION_CODE) {
-			val sources = dao.findAllFromVersion(version).toSources(skipNsfw, null)
+			val sources = dao.findAllFromVersion(version).toSources(contentFilter, null)
 			sources.isNotEmpty()
 		} else {
 			hasDownloaded
