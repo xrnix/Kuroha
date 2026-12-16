@@ -153,6 +153,21 @@ class MangaSourcesRepository @Inject constructor(
 		return (externalTop + nativeTop).take(limit)
 	}
 
+	suspend fun isSourceEnabled(source: MangaSource): Boolean {
+		val unwrapped = source.unwrap()
+		val resolved = when (unwrapped) {
+			is ParserMangaSource -> ActiveParsers.findSource(unwrapped.name) ?: unwrapped
+			is org.koitharu.kotatsu.core.model.MissingMangaSource -> ActiveParsers.findSource(unwrapped.name) ?: return true
+			else -> return true
+		}
+		if (settings.isAllSourcesEnabled) {
+			return true
+		}
+		assimilateNewSources()
+		val enabled = dao.isEnabled(resolved.name) ?: dao.isEnabled(unwrapped.name)
+		return enabled == true
+	}
+
 	suspend fun getDisabledSources(): Set<MangaSource> {
 		assimilateNewSources()
 		if (settings.isAllSourcesEnabled) {

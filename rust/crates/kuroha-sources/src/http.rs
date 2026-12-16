@@ -52,6 +52,8 @@ struct HostGate {
 
 static HOST_GATES: OnceLock<Mutex<HashMap<String, Arc<HostGate>>>> = OnceLock::new();
 
+const HOST_GATE_PERMITS: usize = 6;
+
 fn host_gate(url: &str) -> Arc<HostGate> {
     let key = Url::parse(url)
         .ok()
@@ -63,7 +65,7 @@ fn host_gate(url: &str) -> Arc<HostGate> {
         .entry(key)
         .or_insert_with(|| {
             Arc::new(HostGate {
-                sem: Arc::new(Semaphore::new(2)),
+                sem: Arc::new(Semaphore::new(HOST_GATE_PERMITS)),
                 reduced: AtomicBool::new(false),
             })
         })
@@ -75,7 +77,7 @@ impl HostGate {
     /// request. No host names are stored in the binary; this adapts per host.
     fn throttle(&self) {
         if !self.reduced.swap(true, Ordering::SeqCst) {
-            self.sem.forget_permits(1);
+            self.sem.forget_permits(HOST_GATE_PERMITS.saturating_sub(1));
         }
     }
 }
@@ -115,6 +117,9 @@ pub struct HttpClient {
     cf_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     /// Short-lived GET text cache (30s TTL) so `details` + `chapters` on the same URL share one fetch.
     text_cache: Arc<RwLock<HashMap<String, (std::time::Instant, String)>>>,
+    /// Short-lived GET bytes cache (30s TTL) so protobuf APIs (e.g. MangaPlus `title_detailV3`)
+    /// deduplicate concurrent `details` + `chapters` calls into a single request.
+    bytes_cache: Arc<RwLock<HashMap<String, (std::time::Instant, Vec<u8>)>>>,
     /// Per-URL in-flight lock so concurrent `details` + `chapters` deduplicate into 1 network request.
     url_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     /// Optional WebView-backed fetcher for TLS-bound Cloudflare clearances.
@@ -130,6 +135,8 @@ impl HttpClient {
             .cookie_store(true)
             .timeout(Duration::from_secs(timeout_secs))
             .connect_timeout(Duration::from_secs(10))
+            .pool_max_idle_per_host(12)
+            .pool_idle_timeout(Duration::from_secs(120))
             .redirect(wreq::redirect::Policy::limited(8))
             .build()
             .map_err(|e| SourceError::Config(format!("failed to build wreq client: {e}")))?;
@@ -143,6 +150,7 @@ impl HttpClient {
             cf_attempted: Arc::new(RwLock::new(HashSet::new())),
             cf_locks: Arc::new(Mutex::new(HashMap::new())),
             text_cache: Arc::new(RwLock::new(HashMap::new())),
+            bytes_cache: Arc::new(RwLock::new(HashMap::new())),
             url_locks: Arc::new(Mutex::new(HashMap::new())),
             browser_fetcher: Arc::new(OnceLock::new()),
             browser_only_hosts: Arc::new(RwLock::new(HashSet::new())),
@@ -156,6 +164,8 @@ impl HttpClient {
                 .cookie_store(false)
                 .timeout(Duration::from_secs(self.timeout_secs))
                 .connect_timeout(Duration::from_secs(10))
+                .pool_max_idle_per_host(12)
+                .pool_idle_timeout(Duration::from_secs(120))
                 .redirect(wreq::redirect::Policy::limited(8))
                 .build()
                 .unwrap_or_else(|_| self.client.clone())
@@ -170,6 +180,8 @@ impl HttpClient {
                 .tls_cert_verification(false)
                 .timeout(Duration::from_secs(self.timeout_secs))
                 .connect_timeout(Duration::from_secs(10))
+                .pool_max_idle_per_host(12)
+                .pool_idle_timeout(Duration::from_secs(120))
                 .redirect(wreq::redirect::Policy::limited(8))
                 .build()
                 .unwrap_or_else(|_| self.client.clone())
@@ -511,32 +523,75 @@ impl HttpClient {
         headers: &HashMap<String, String>,
         referer: Option<&str>,
     ) -> Result<Vec<u8>> {
-        if self.is_browser_only(url)
+        let cache_key = format!("b::{}::{}", url, referer.unwrap_or(""));
+        if let Ok(guard) = self.bytes_cache.read() {
+            if let Some((ts, cached)) = guard.get(&cache_key) {
+                if ts.elapsed() < Duration::from_secs(30) {
+                    return Ok(cached.clone());
+                }
+            }
+        }
+        let lock = {
+            let mut locks = self.url_locks.lock().unwrap();
+            if locks.len() > 256 {
+                locks.retain(|_, v| Arc::strong_count(v) > 1);
+            }
+            locks
+                .entry(cache_key.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        let _guard = lock.lock().await;
+        if let Ok(guard) = self.bytes_cache.read() {
+            if let Some((ts, cached)) = guard.get(&cache_key) {
+                if ts.elapsed() < Duration::from_secs(30) {
+                    return Ok(cached.clone());
+                }
+            }
+        }
+
+        let bytes = if self.is_browser_only(url)
             && let Some(fetcher) = self.browser_fetcher.get()
         {
-            return fetcher.fetch_bytes(url, headers, referer).await;
-        }
-        match self.send_get(url, headers, referer).await {
-            Ok(resp) => resp
-                .bytes()
-                .await
-                .map(|b| b.to_vec())
-                .map_err(|e| SourceError::Network {
-                    url: url.to_string(),
-                    message: e.to_string(),
-                    is_dns: false,
-                }),
-            Err(SourceError::HttpStatus { status, cloudflare, .. })
-                if (cloudflare || status == 403 || status == 503)
-                    && self.has_clearance(url)
-                    && self.browser_fetcher.get().is_some() =>
-            {
-                let fetcher = self.browser_fetcher.get().unwrap();
-                self.mark_browser_only(url);
-                fetcher.fetch_bytes(url, headers, referer).await
+            fetcher.fetch_bytes(url, headers, referer).await?
+        } else {
+            match self.send_get(url, headers, referer).await {
+                Ok(resp) => resp
+                    .bytes()
+                    .await
+                    .map(|b| b.to_vec())
+                    .map_err(|e| SourceError::Network {
+                        url: url.to_string(),
+                        message: e.to_string(),
+                        is_dns: false,
+                    })?,
+                Err(SourceError::HttpStatus { status, cloudflare, .. })
+                    if (cloudflare || status == 403 || status == 503)
+                        && self.has_clearance(url)
+                        && self.browser_fetcher.get().is_some() =>
+                {
+                    let fetcher = self.browser_fetcher.get().unwrap();
+                    self.mark_browser_only(url);
+                    fetcher.fetch_bytes(url, headers, referer).await?
+                }
+                Err(err) => return Err(err),
             }
-            Err(err) => Err(err),
+        };
+
+        if bytes.len() <= 2 * 1024 * 1024 {
+            if let Ok(mut guard) = self.bytes_cache.write() {
+                if guard.len() >= 64 {
+                    let cutoff = Duration::from_secs(30);
+                    guard.retain(|_, (ts, _)| ts.elapsed() < cutoff);
+                    if guard.len() >= 64 {
+                        guard.clear();
+                    }
+                }
+                guard.insert(cache_key, (std::time::Instant::now(), bytes.clone()));
+            }
         }
+
+        Ok(bytes)
     }
 
     pub async fn get_bytes_and_header(

@@ -40,6 +40,9 @@ abstract class MangaSourcesDao {
 	@Query("SELECT enabled FROM sources WHERE source = :source")
 	abstract fun observeIsEnabled(source: String): Flow<Boolean>
 
+	@Query("SELECT enabled FROM sources WHERE source = :source LIMIT 1")
+	abstract suspend fun isEnabled(source: String): Boolean?
+
 	@Query("SELECT IFNULL(MAX(sort_key),0) FROM sources")
 	abstract suspend fun getMaxSortKey(): Int
 

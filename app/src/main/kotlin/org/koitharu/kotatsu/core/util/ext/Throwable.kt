@@ -136,7 +136,11 @@ private fun Throwable.getDisplayMessageOrNull(resources: Resources): String? = w
 
     is WrongPasswordException -> resources.getString(R.string.wrong_password)
     is NotFoundException -> resources.getString(R.string.not_found_404)
-    is UnsupportedSourceException -> resources.getString(R.string.unsupported_source)
+    is UnsupportedSourceException -> if (message?.contains("disabled", ignoreCase = true) == true) {
+        resources.getString(R.string.source_disabled)
+    } else {
+        resources.getString(R.string.unsupported_source)
+    }
 
     is HttpException -> getHttpDisplayMessage(response.code, resources)
     is HttpStatusException -> getHttpDisplayMessage(statusCode, resources)

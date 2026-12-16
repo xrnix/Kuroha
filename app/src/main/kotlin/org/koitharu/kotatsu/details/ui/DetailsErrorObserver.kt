@@ -44,7 +44,9 @@ class DetailsErrorObserver(
 		var isRecommended = false
 		if (value is UnsupportedSourceException) {
 			val manga = value.manga
-			if (manga != null && viewModel.isSourceRecommended(manga.source.name)) {
+			if (value.message?.contains("disabled", ignoreCase = true) == true) {
+				displayMessage = host.context.resources.getString(R.string.source_disabled)
+			} else if (manga != null && viewModel.isSourceRecommended(manga.source.name)) {
 				isRecommended = true
 				displayMessage = host.context.resources.getString(R.string.install_extension_to_read_manga)
 			}

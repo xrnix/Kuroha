@@ -71,45 +71,16 @@ fn resolve_source_url(raw: &str, base_url: &str) -> String {
     trimmed.to_string()
 }
 
-fn extract_num_from_url(url: &str) -> Option<f32> {
-    let lower = url.to_ascii_lowercase();
-    for marker in ["chapter-", "chapter_", "chap-", "ch-", "ch_", "ep-", "episode-", "/c"] {
-        if let Some(pos) = lower.rfind(marker) {
-            let rest = &lower[pos + marker.len()..];
-            let num_str: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
-                .collect();
-            if let Ok(v) = num_str.trim_end_matches('.').parse::<f32>() {
-                if v.is_finite() && v >= 0.0 {
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
-}
-
 fn clean_chapters(chaps: Vec<Chapter>) -> Vec<Chapter> {
     let mut out = Vec::with_capacity(chaps.len());
     let mut seen_urls = HashSet::with_capacity(chaps.len());
-    let mut seen_nums: HashSet<(Option<String>, i64)> = HashSet::with_capacity(chaps.len());
     for c in chaps {
         if kuroha_sources::html::is_badge_text(&c.name) {
             continue;
         }
-        if !seen_urls.insert(c.url.clone()) {
+        let url_key = c.url.trim().to_string();
+        if url_key.is_empty() || !seen_urls.insert(url_key) {
             continue;
-        }
-        let num = c
-            .number
-            .filter(|n| n.is_finite() && *n >= 0.0)
-            .or_else(|| extract_num_from_url(&c.url));
-        if let Some(n) = num {
-            let key = (n * 100.0).round() as i64;
-            if !seen_nums.insert((c.branch.clone(), key)) {
-                continue;
-            }
         }
         out.push(c);
     }

@@ -5,9 +5,12 @@ import androidx.annotation.CheckResult
 import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.koitharu.kotatsu.core.exceptions.UnsupportedSourceException
 import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaAutoResolveCoordinator
+import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.details.data.MangaDetails
+import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaPage
@@ -60,6 +63,7 @@ internal fun List<ReaderPage>.indexOfPosition(chapterId: Long, page: Int): Int? 
 @ViewModelScoped
 class ChaptersLoader @Inject constructor(
 	private val mangaRepositoryFactory: MangaRepository.Factory,
+	private val mangaSourcesRepository: MangaSourcesRepository,
 	private val captchaAutoResolveCoordinator: CaptchaAutoResolveCoordinator,
 	private val hiddenImages: HiddenImagesRepository,
 ) {
@@ -180,6 +184,9 @@ class ChaptersLoader @Inject constructor(
 		mayStartVerification: Boolean,
 	): List<ReaderPage> {
 		val chapter = checkNotNull(chapters[chapterId]) { "Requested chapter not found" }
+		if (!chapter.source.isLocal && !mangaSourcesRepository.isSourceEnabled(chapter.source)) {
+			throw UnsupportedSourceException("This source is disabled", manga)
+		}
 		val repo = mangaRepositoryFactory.create(chapter.source)
 		val pages = captchaAutoResolveCoordinator.runWithVerification(
 			source = chapter.source,

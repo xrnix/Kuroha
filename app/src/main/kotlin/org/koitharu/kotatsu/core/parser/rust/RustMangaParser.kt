@@ -17,6 +17,7 @@ import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.MangaParserAuthProvider
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
+import org.koitharu.kotatsu.parsers.exception.NotFoundException
 import org.koitharu.kotatsu.parsers.model.ContentRating
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Favicon
@@ -47,9 +48,13 @@ class RustMangaParser(
 	private val context: MangaLoaderContext,
 ) : MangaParser {
 
-	private data class PageCursor(val lastOffset: Int, val lastPage: Int)
+	private data class PageCursor(
+		val lastOffset: Int,
+		val lastPage: Int,
+		val seenKeys: MutableSet<String> = HashSet(),
+		val exhausted: Boolean = false,
+	)
 
-	private val pageMetaCache = ConcurrentHashMap<String, RustPage>()
 	private val paginationCursors = ConcurrentHashMap<String, PageCursor>()
 
 	private val fallbackVariant: SourceVariant by lazy {
@@ -216,15 +221,23 @@ class RustMangaParser(
 			append(filter.states.firstOrNull()?.name.orEmpty())
 		}
 
-		val page = if (offset <= 0) {
+		val prevCursor = if (offset <= 0) {
 			paginationCursors.remove(queryKey)
+			null
+		} else {
+			paginationCursors[queryKey]
+		}
+		if (offset > 0 && prevCursor?.exhausted == true) {
+			return@withContext emptyList()
+		}
+
+		val page = if (offset <= 0) {
 			1
 		} else {
-			val prev = paginationCursors[queryKey]
 			when {
-				prev == null -> (offset / 20) + 1
-				offset > prev.lastOffset -> prev.lastPage + 1
-				offset == prev.lastOffset -> prev.lastPage
+				prevCursor == null -> (offset / 20) + 1
+				offset > prevCursor.lastOffset -> prevCursor.lastPage + 1
+				offset == prevCursor.lastOffset -> prevCursor.lastPage
 				else -> (offset / 20) + 1
 			}
 		}
@@ -248,8 +261,38 @@ class RustMangaParser(
 			}
 		}
 
-		var items = fetchPage(page)
+		var items = if (offset > 0) {
+			try {
+				fetchPage(page)
+			} catch (e: NotFoundException) {
+				paginationCursors[queryKey] = (prevCursor ?: PageCursor(offset, page)).copy(exhausted = true)
+				return@withContext emptyList()
+			} catch (e: java.io.IOException) {
+				if (isEndOfListError(e)) {
+					paginationCursors[queryKey] = (prevCursor ?: PageCursor(offset, page)).copy(exhausted = true)
+					return@withContext emptyList()
+				}
+				throw e
+			}
+		} else {
+			fetchPage(page)
+		}
 		var loadedPage = page
+		val seen = prevCursor?.seenKeys?.toMutableSet() ?: HashSet(items.size * 2)
+
+		if (offset <= 0) {
+			val deduped = ArrayList<RustManga>(items.size)
+			for (m in items) {
+				if (seen.add(m.url.ifEmpty { m.id })) deduped.add(m)
+			}
+			items = deduped
+		} else {
+			val fresh = ArrayList<RustManga>(items.size)
+			for (m in items) {
+				if (seen.add(m.url.ifEmpty { m.id })) fresh.add(m)
+			}
+			items = fresh
+		}
 
 		// Some sources return a tiny page 1 (e.g. 4–10 items) that fits on a tall Android screen
 		// without overflowing the grid, preventing scroll-triggered pagination. Prefetch page 2
@@ -257,11 +300,8 @@ class RustMangaParser(
 		if (offset <= 0 && items.size in 1 until 12) {
 			val page2 = runCatching { fetchPage(2) }.getOrDefault(emptyList())
 			if (page2.isNotEmpty()) {
-				val seen = HashSet<String>(items.size + page2.size)
 				val merged = ArrayList<RustManga>(items.size + page2.size)
-				for (m in items) {
-					if (seen.add(m.url.ifEmpty { m.id })) merged.add(m)
-				}
+				merged.addAll(items)
 				val beforeP2 = merged.size
 				for (m in page2) {
 					if (seen.add(m.url.ifEmpty { m.id })) merged.add(m)
@@ -274,7 +314,9 @@ class RustMangaParser(
 		}
 
 		if (items.isNotEmpty()) {
-			paginationCursors[queryKey] = PageCursor(offset, loadedPage)
+			paginationCursors[queryKey] = PageCursor(offset, loadedPage, seen, exhausted = false)
+		} else if (offset > 0) {
+			paginationCursors[queryKey] = PageCursor(offset, loadedPage, seen, exhausted = true)
 		}
 
 		items.map { it.toAppManga(variant) }
@@ -305,18 +347,15 @@ class RustMangaParser(
 		val combined = KurohaRustBridge.detailsAndChapters(source, variant.id, mangaUrl, headers, fallbackUrl)
 		val details = combined.details
 		val orderedChapters = normalizeChapterOrder(combined.chapters)
-		val branchIndices = HashMap<String?, Int>()
 		val mappedChapters = orderedChapters.map { ch ->
 			val cleanUrl = resolveSourceUrl(ch.url, variant)
 			val branch = ch.branch?.trim()?.takeIf { it.isNotEmpty() }
 			val scanlator = ch.scanlator?.trim()?.takeIf { it.isNotEmpty() }
-			val branchIdx = (branchIndices[branch] ?: 0) + 1
-			branchIndices[branch] = branchIdx
 			val cleanedName = sanitizeChapterTitle(ch.name)
 			MangaChapter(
 				id = "${source.name}:ch:${ch.id.ifEmpty { cleanUrl }}".longHashCode(),
 				title = cleanedName.ifBlank { null },
-				number = ch.number ?: branchIdx.toFloat(),
+				number = ch.number?.takeIf { it.isFinite() && it >= 0f } ?: 0f,
 				volume = 0,
 				url = cleanUrl,
 				scanlator = scanlator,
@@ -346,9 +385,6 @@ class RustMangaParser(
 		syncCookiesToRust(variant, chapterUrl)
 		val headers = getRequestHeaders()
 		val rustPages = KurohaRustBridge.pages(source, variant.id, chapterUrl, headers, variant.baseUrl)
-		if (pageMetaCache.size > MAX_PAGE_META_CACHE) {
-			pageMetaCache.clear()
-		}
 		rustPages.mapIndexed { idx, rp ->
 			val decodedUrl = resolveSourceUrl(rp.imageUrl, variant)
 			val normalizedPage = rp.copy(
@@ -356,7 +392,7 @@ class RustMangaParser(
 				imageUrl = decodedUrl,
 				referer = rp.referer?.let { resolveSourceUrl(it, variant) } ?: variant.baseUrl.ifEmpty { null },
 			)
-			pageMetaCache[decodedUrl] = normalizedPage
+			cachePageMeta(decodedUrl, normalizedPage)
 			MangaPage(
 				id = "${source.name}:pg:${chapter.id}:$idx:$decodedUrl".longHashCode(),
 				url = decodedUrl,
@@ -396,10 +432,14 @@ class RustMangaParser(
 			val variant = activeVariant()
 			val cleanUrl = decodeUrl(imageUrl)
 			syncCookiesToRust(variant, cleanUrl)
-			val cached = pageMetaCache[cleanUrl] ?: page?.url?.let { pageMetaCache[decodeUrl(it)] }
-			val rustPage = cached?.copy(imageUrl = cleanUrl) ?: RustPage(
+			val cached = lookupPageMeta(cleanUrl) ?: page?.url?.let { lookupPageMeta(decodeUrl(it)) }
+			val effectiveImageUrl = when {
+				cached != null && cached.imageUrl.contains('#') && !cleanUrl.contains('#') -> cached.imageUrl
+				else -> cleanUrl
+			}
+			val rustPage = cached?.copy(imageUrl = effectiveImageUrl) ?: RustPage(
 				index = 0,
-				imageUrl = cleanUrl,
+				imageUrl = effectiveImageUrl,
 				referer = variant.baseUrl.ifEmpty { null },
 				headers = variant.headers,
 			)
@@ -430,10 +470,14 @@ class RustMangaParser(
 				try {
 					val variant = activeVariant()
 					syncCookiesToRust(variant, url)
-					val cached = pageMetaCache[url]
-					val rustPage = cached?.copy(imageUrl = url) ?: RustPage(
+					val cached = lookupPageMeta(url)
+					val effectiveImageUrl = when {
+						cached != null && cached.imageUrl.contains('#') && !url.contains('#') -> cached.imageUrl
+						else -> url
+					}
+					val rustPage = cached?.copy(imageUrl = effectiveImageUrl) ?: RustPage(
 						index = 0,
-						imageUrl = url,
+						imageUrl = effectiveImageUrl,
 						referer = req.header("Referer") ?: variant.baseUrl.ifEmpty { null },
 						headers = variant.headers,
 					)
@@ -499,7 +543,40 @@ class RustMangaParser(
 	}
 
 	companion object {
-		private const val MAX_PAGE_META_CACHE = 1024
+		private const val MAX_PAGE_META_CACHE = 4096
+
+		private val pageMetaCache = object : LinkedHashMap<String, RustPage>(512, 0.75f, true) {
+			override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RustPage>?): Boolean {
+				return size > MAX_PAGE_META_CACHE
+			}
+		}
+
+		private fun cachePageMeta(url: String, page: RustPage) {
+			synchronized(pageMetaCache) {
+				pageMetaCache[url] = page
+				val bare = url.substringBefore('#')
+				if (bare != url) {
+					pageMetaCache[bare] = page
+				}
+			}
+		}
+
+		private fun lookupPageMeta(url: String): RustPage? {
+			synchronized(pageMetaCache) {
+				return pageMetaCache[url] ?: pageMetaCache[url.substringBefore('#')]
+			}
+		}
+
+		private fun isEndOfListError(e: java.io.IOException): Boolean {
+			val msg = e.message?.lowercase(Locale.ROOT) ?: return false
+			return msg.contains("0 items") ||
+				msg.contains("0 titles") ||
+				msg.contains("0 results") ||
+				msg.contains("no results") ||
+				msg.contains("empty") ||
+				msg.contains("404") ||
+				msg.contains("410")
+		}
 
 		private val dateFormats = ThreadLocal.withInitial {
 			val utc = TimeZone.getTimeZone("UTC")

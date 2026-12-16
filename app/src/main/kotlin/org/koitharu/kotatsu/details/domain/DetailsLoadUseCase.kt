@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runInterruptible
+import org.koitharu.kotatsu.core.exceptions.UnsupportedSourceException
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.nav.MangaIntent
 import org.koitharu.kotatsu.core.os.NetworkState
@@ -25,6 +26,7 @@ import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.ui.model.MangaOverride
 import org.koitharu.kotatsu.core.util.ext.sanitize
 import org.koitharu.kotatsu.details.data.MangaDetails
+import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
 import org.koitharu.kotatsu.explore.domain.RecoverMangaUseCase
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
 import org.koitharu.kotatsu.local.domain.model.LocalManga
@@ -39,6 +41,7 @@ class DetailsLoadUseCase @Inject constructor(
     private val mangaDataRepository: MangaDataRepository,
     private val localMangaRepository: LocalMangaRepository,
     private val mangaRepositoryFactory: MangaRepository.Factory,
+    private val mangaSourcesRepository: MangaSourcesRepository,
     private val recoverUseCase: RecoverMangaUseCase,
     private val imageGetter: Html.ImageGetter,
     private val networkState: NetworkState,
@@ -152,6 +155,9 @@ class DetailsLoadUseCase @Inject constructor(
     }
 
     private suspend fun getDetails(seed: Manga, force: Boolean) = runCatchingCancellable {
+        if (!mangaSourcesRepository.isSourceEnabled(seed.source)) {
+            throw UnsupportedSourceException("This source is disabled", seed)
+        }
         val repository = mangaRepositoryFactory.create(seed.source)
         if (repository is CachingMangaRepository) {
             repository.getDetails(seed, if (force) CachePolicy.WRITE_ONLY else CachePolicy.ENABLED)
