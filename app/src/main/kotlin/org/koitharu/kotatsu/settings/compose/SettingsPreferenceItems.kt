@@ -265,24 +265,17 @@ fun NavigationSettingsItem(
 
 private const val MAX_VALUE_PILLS = 8
 
-/** The chevron on a tonal disc at the end of a row that opens another screen. */
+/** Material 3 Expressive rounded navigation glyph at the end of a row that opens another screen. */
 @Composable
 private fun NavigationChevron(enabled: Boolean) {
 	val cs = MaterialTheme.colorScheme
 	val alpha = if (enabled) 1f else 0.38f
-	Box(
-		modifier = Modifier
-			.size(32.dp)
-			.background(cs.surfaceContainerHighest.copy(alpha = alpha), CircleShape),
-		contentAlignment = Alignment.Center,
-	) {
-		Image(
-			painter = rememberAnyDrawablePainter(R.drawable.ic_chevron_right),
-			contentDescription = null,
-			modifier = Modifier.size(20.dp),
-			colorFilter = ColorFilter.tint(cs.onSurfaceVariant.copy(alpha = alpha)),
-		)
-	}
+	Image(
+		painter = rememberAnyDrawablePainter(R.drawable.ic_chevron_right),
+		contentDescription = null,
+		modifier = Modifier.size(24.dp),
+		colorFilter = ColorFilter.tint(cs.onSurfaceVariant.copy(alpha = alpha)),
+	)
 }
 
 /** A plain clickable row (replaces an action-only Preference). Same as NavigationSettingsItem in

@@ -52,6 +52,7 @@ import org.koitharu.kotatsu.core.util.ext.roundTopCorners
 import org.koitharu.kotatsu.databinding.FragmentExtensionStoresBinding
 import org.koitharu.kotatsu.settings.SettingsActivity
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreState
+import org.koitharu.kotatsu.settings.sources.catalog.isNovelStore
 
 @AndroidEntryPoint
 class ExtensionStoresFragment : Fragment(), ExtensionStoresAdapter.Listener {
@@ -115,7 +116,9 @@ class ExtensionStoresFragment : Fragment(), ExtensionStoresAdapter.Listener {
 
 		viewLifecycleOwner.lifecycleScope.launch {
 			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-				viewModel.stores.collect(adapter::submitList)
+				viewModel.stores.collect { list ->
+					adapter.submitList(list.filterNot { it.isNovelStore() })
+				}
 			}
 		}
 	}

@@ -203,7 +203,7 @@ private fun RootSettingsContent(
 		item {
 			SettingsGroup {
 				SettingsSection.entries
-					.filter { it.fragmentClass != null && (it != SettingsSection.NOVELS || showNovelSettings) }
+					.filter { it.fragmentClass != null }
 					.forEach { section ->
 					item { pos ->
 						val subtitle = if (section == SettingsSection.ABOUT) {

@@ -259,11 +259,37 @@ class TrackingRepository @Inject constructor(
 	}
 
 	suspend fun gc() = db.withTransaction {
+		purgeLegacyBulkFeedEntriesIfNeeded()
 		db.getTracksDao().gc()
 		db.getTracksDao().clearStaleCounters(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MAX_STALE_UPDATE_DAYS))
 		db.getTrackLogsDao().run {
 			gc()
 			trim(MAX_LOG_SIZE)
+		}
+	}
+
+	private suspend fun purgeLegacyBulkFeedEntriesIfNeeded() {
+		val prefs = context.getSharedPreferences(PREFS_TRACKER_MAINTENANCE, Context.MODE_PRIVATE)
+		if (prefs.getBoolean(KEY_PURGED_BULK_LOGS_V2, false)) return
+		val logsDao = db.getTrackLogsDao()
+		val tracksDao = db.getTracksDao()
+		val logs = logsDao.findAllForSync()
+		val affectedMangaIds = HashSet<Long>()
+		var removedCount = 0
+		for (log in logs) {
+			val chapterCount = log.chapters.lineSequence().count { it.isNotBlank() }
+			if (chapterCount >= LEGACY_BULK_LOG_THRESHOLD) {
+				logsDao.delete(log.id)
+				affectedMangaIds.add(log.mangaId)
+				removedCount++
+			}
+		}
+		for (mangaId in affectedMangaIds) {
+			tracksDao.clearCounter(mangaId)
+		}
+		prefs.edit().putBoolean(KEY_PURGED_BULK_LOGS_V2, true).apply()
+		if (removedCount > 0) {
+			Log.i(TAG, "Purged $removedCount legacy bulk feed log(s) across ${affectedMangaIds.size} manga")
 		}
 	}
 
@@ -464,5 +490,8 @@ class TrackingRepository @Inject constructor(
 
 		// Enough for the release days StaleTrackPolicy looks at, unless several chapters land on most of them
 		const val RELEASE_DATES_LIMIT = 64
+		const val PREFS_TRACKER_MAINTENANCE = "tracker_maintenance"
+		const val KEY_PURGED_BULK_LOGS_V2 = "purged_bulk_false_logs_v2"
+		const val LEGACY_BULK_LOG_THRESHOLD = 10
 	}
 }

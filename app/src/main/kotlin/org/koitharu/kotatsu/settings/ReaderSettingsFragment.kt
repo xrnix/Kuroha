@@ -160,6 +160,7 @@ private fun ReaderScreen(
 	var pagesNumbers by rememberBooleanPref(AppSettings.KEY_PAGES_NUMBERS, false)
 	var titleTapToRead by rememberBooleanPref(AppSettings.KEY_TITLE_TAP_TO_READ, false)
 	var checkDuplicates by rememberBooleanPref(AppSettings.KEY_CHECK_DUPLICATES, true)
+	var hideDecimalChapters by rememberBooleanPref(AppSettings.KEY_HIDE_DECIMAL_CHAPTERS, false)
 
 	val isWebtoonMode = readerMode == ReaderMode.WEBTOON.name
 
@@ -206,6 +207,17 @@ private fun ReaderScreen(
 						checked = checkDuplicates,
 						onCheckedChange = { checkDuplicates = it },
 						icon = R.drawable.ic_duplicate,
+
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.hide_decimal_chapters),
+						subtitle = stringResource(R.string.hide_decimal_chapters_summary),
+						checked = hideDecimalChapters,
+						onCheckedChange = { hideDecimalChapters = it },
+						icon = R.drawable.ic_filter_menu,
 
 						shape = pos.shape,
 					)

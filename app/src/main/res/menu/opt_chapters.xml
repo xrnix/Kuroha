@@ -30,6 +30,14 @@
 		app:showAsAction="never" />
 
 	<item
+		android:id="@+id/action_hide_decimal"
+		android:icon="@drawable/ic_filter_menu"
+		android:checkable="true"
+		android:orderInCategory="25"
+		android:title="@string/hide_decimal_chapters"
+		app:showAsAction="never" />
+
+	<item
 		android:id="@+id/action_grid_view"
 		android:icon="@drawable/ic_grid"
 		android:checkable="true"

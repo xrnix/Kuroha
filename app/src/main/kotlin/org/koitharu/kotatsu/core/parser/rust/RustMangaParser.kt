@@ -312,9 +312,10 @@ class RustMangaParser(
 			val scanlator = ch.scanlator?.trim()?.takeIf { it.isNotEmpty() }
 			val branchIdx = (branchIndices[branch] ?: 0) + 1
 			branchIndices[branch] = branchIdx
+			val cleanedName = sanitizeChapterTitle(ch.name)
 			MangaChapter(
 				id = "${source.name}:ch:${ch.id.ifEmpty { cleanUrl }}".longHashCode(),
-				title = ch.name.ifBlank { null },
+				title = cleanedName.ifBlank { null },
 				number = ch.number ?: branchIdx.toFloat(),
 				volume = 0,
 				url = cleanUrl,
@@ -529,6 +530,39 @@ class RustMangaParser(
 			"""(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mon|month|months|y|yr|yrs|year|years)\b""",
 			RegexOption.IGNORE_CASE,
 		)
+
+		private val chapterNoisePatterns = listOf(
+			// Relative times ("2 hours ago", "3 days ago", "1 mo ago", "just now", "yesterday", "today")
+			Regex("""(?i)(?:[\s|•·\-–—,/]+|^)(?:\d+\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mon|month|months|y|yr|yrs|year|years)\s+ago|just\s+now|yesterday|today)(?:\b|$)"""),
+			// ISO / numeric dates ("2026-12-12", "12/12/2026", "12.12.2026", "2026/12/12")
+			Regex("""(?:[\s|•·\-–—,/]+|^)(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})(?:\b|$)"""),
+			// Month-name dates ("Dec 12, 2026", "December 12 2026", "12 Dec 2026", "Dec 12")
+			Regex("""(?i)(?:[\s|•·\-–—,/]+|^)(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{2,4})?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:,?\s+\d{2,4})?)(?:\b|$)"""),
+			// View / read / comment counters ("1.2K views", "345 views", "12,345 reads", "👁 123", "45 comments")
+			Regex("""(?i)(?:[\s|•·\-–—,/]+|^)(?:[👁👀💬]\s*)?\d[\d,.]*\s*[kmb]?\s*(?:views?|reads?|comments?|likes?)\b"""),
+			Regex("""(?:[\s|•·\-–—,/]+|^)[👁👀💬]\s*\d[\d,.]*\s*[kmb]?\b"""),
+			// Trailing/leading badge tokens ("NEW", "HOT", "UP", "RAW", "FREE", "LOCKED")
+			Regex("""(?i)(?:[\s|•·\-–—]+)(?:new|hot|up|raw|free|locked|vip)\s*$"""),
+			Regex("""(?i)^(?:new|hot|up)\s+"""),
+		)
+
+		fun sanitizeChapterTitle(raw: String): String {
+			val normalized = raw.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+				.replace(Regex("""\s+"""), " ")
+				.trim()
+			if (normalized.isEmpty()) return ""
+			var cleaned = normalized
+			for (pattern in chapterNoisePatterns) {
+				cleaned = pattern.replace(cleaned, " ")
+			}
+			cleaned = cleaned
+				.replace(Regex("""\s+"""), " ")
+				.trim()
+				.trimEnd('-', '–', '—', '|', '•', '·', ',', ':', '/')
+				.trimStart('|', '•', '·', ',', '/')
+				.trim()
+			return cleaned.ifEmpty { normalized }
+		}
 
 		fun decodeUrl(url: String): String = url.trim().replace("&amp;", "&")
 

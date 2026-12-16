@@ -37,6 +37,14 @@ data class ExtensionStoreState(
 	val error: Throwable? = null,
 )
 
+fun ExtensionStoreState.isNovelStore(): Boolean {
+	val kind = catalog.extensionStoreKind()
+	if (kind == ExtensionStoreKind.NOVEL) return true
+	if (kind != null) return false
+	val url = store.indexUrl.lowercase()
+	return url.contains("lnreader") || url.contains("plugins.min.json") || url.contains("novel")
+}
+
 @Singleton
 class ExtensionStoreManager @Inject constructor(
 	@ApplicationContext private val context: Context,

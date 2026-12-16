@@ -450,6 +450,30 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_GRID_VIEW_CHAPTERS, false)
 		set(value) = prefs.edit { putBoolean(KEY_GRID_VIEW_CHAPTERS, value) }
 
+	var isHideDecimalChaptersDefault: Boolean
+		get() = prefs.getBoolean(KEY_HIDE_DECIMAL_CHAPTERS, false)
+		set(value) = prefs.edit { putBoolean(KEY_HIDE_DECIMAL_CHAPTERS, value) }
+
+	val hideDecimalChaptersOverridesVersion: Int
+		get() = prefs.getInt(KEY_HIDE_DECIMAL_CHAPTERS_OVERRIDES_VERSION, 0)
+
+	fun isHideDecimalChaptersForManga(mangaId: Long): Boolean {
+		val key = KEY_HIDE_DECIMAL_CHAPTERS_PER_MANGA_PREFIX + mangaId
+		return if (prefs.contains(key)) {
+			prefs.getBoolean(key, isHideDecimalChaptersDefault)
+		} else {
+			isHideDecimalChaptersDefault
+		}
+	}
+
+	fun setHideDecimalChaptersForManga(mangaId: Long, hide: Boolean) {
+		val nextVersion = prefs.getInt(KEY_HIDE_DECIMAL_CHAPTERS_OVERRIDES_VERSION, 0) + 1
+		prefs.edit {
+			putBoolean(KEY_HIDE_DECIMAL_CHAPTERS_PER_MANGA_PREFIX + mangaId, hide)
+			putInt(KEY_HIDE_DECIMAL_CHAPTERS_OVERRIDES_VERSION, nextVersion)
+		}
+	}
+
 	val zoomMode: ZoomMode
 		get() = prefs.getEnumValue(KEY_ZOOM_MODE, ZoomMode.FIT_CENTER)
 
@@ -1277,6 +1301,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_PROGRESS_INDICATORS = "progress_indicators"
 		const val KEY_REVERSE_CHAPTERS = "reverse_chapters"
 		const val KEY_GRID_VIEW_CHAPTERS = "grid_view_chapters"
+		const val KEY_HIDE_DECIMAL_CHAPTERS = "hide_decimal_chapters"
+		const val KEY_HIDE_DECIMAL_CHAPTERS_OVERRIDES_VERSION = "hide_decimal_chapters_overrides_ver"
+		private const val KEY_HIDE_DECIMAL_CHAPTERS_PER_MANGA_PREFIX = "hide_decimal_chapters_manga_"
 		const val KEY_INCOGNITO_NSFW = "incognito_nsfw"
 		const val KEY_PAGES_NUMBERS = "pages_numbers"
 		const val KEY_SCREENSHOTS_POLICY = "screenshots_policy"

@@ -986,19 +986,12 @@ private fun OnboardingActionTile(
 					color = cs.onSurfaceVariant,
 				)
 			}
-			Box(
-				modifier = Modifier
-					.size(30.dp)
-					.background(cs.surfaceContainerHighest, CircleShape),
-				contentAlignment = Alignment.Center,
-			) {
-				Icon(
-					painter = painterResource(R.drawable.ic_chevron_right),
-					contentDescription = null,
-					tint = cs.onSurfaceVariant,
-					modifier = Modifier.size(18.dp),
-				)
-			}
+			Icon(
+				painter = painterResource(R.drawable.ic_chevron_right),
+				contentDescription = null,
+				tint = cs.onSurfaceVariant,
+				modifier = Modifier.size(24.dp),
+			)
 		}
 	}
 }

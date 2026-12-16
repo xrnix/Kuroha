@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -28,19 +29,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,16 +71,25 @@ import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.novel.ExpressiveChoiceRow
 import org.koitharu.kotatsu.novel.LocalEpubImporter
 import org.koitharu.kotatsu.novel.NovelBarControl
+import org.koitharu.kotatsu.novel.addon.NovelAddonManager
+import org.koitharu.kotatsu.novel.addon.NovelAddonStatus
+import org.koitharu.kotatsu.settings.SettingsActivity
+import org.koitharu.kotatsu.settings.compose.ActionSettingsItem
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
+import org.koitharu.kotatsu.settings.compose.CategoryPalette
 import org.koitharu.kotatsu.settings.compose.ConfirmDialog
 import org.koitharu.kotatsu.settings.compose.InlineSliderSettingsRow
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.settings.compose.LocalSettingsItemColor
 import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
-import org.koitharu.kotatsu.settings.compose.PillSegmentedToggle
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
+import org.koitharu.kotatsu.settings.compose.SettingsItem
 import org.koitharu.kotatsu.settings.compose.SettingsScaffold
 import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
+import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreManager
+import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreState
+import org.koitharu.kotatsu.settings.sources.catalog.StoreHealth
+import org.koitharu.kotatsu.settings.sources.catalog.isNovelStore
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -83,6 +100,12 @@ class NovelSettingsFragment : BaseComposeSettingsFragment(R.string.novel_setting
 
 	@Inject
 	lateinit var epubImporter: LocalEpubImporter
+
+	@Inject
+	lateinit var addonManager: NovelAddonManager
+
+	@Inject
+	lateinit var extensionStoreManager: ExtensionStoreManager
 
 	private var onCustomFontPicked: ((String) -> Unit)? = null
 
@@ -128,6 +151,11 @@ class NovelSettingsFragment : BaseComposeSettingsFragment(R.string.novel_setting
 			KurohaTheme {
 				NovelSettingsScreen(
 					initialTab = initialTab,
+					addonManager = addonManager,
+					extensionStoreManager = extensionStoreManager,
+					onTitleChange = { title ->
+						(activity as? SettingsActivity)?.setSectionTitle(title)
+					},
 					onPickCustomFont = { cb ->
 						onCustomFontPicked = cb
 						fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*"))
@@ -250,25 +278,72 @@ private fun countJsonArrayFile(file: File): Int {
 	return runCatching { JSONArray(file.readText()).length() }.getOrDefault(0)
 }
 
+private enum class NovelSettingsPage(val title: String) {
+	MENU("Novels"),
+	EXTENSIONS("Novel extensions"),
+	READER("Novel reader settings"),
+	BAR_CONTROLS("Bottom bar controls"),
+}
+
 @Composable
 private fun NovelSettingsScreen(
 	initialTab: Int,
+	addonManager: NovelAddonManager,
+	extensionStoreManager: ExtensionStoreManager,
+	onTitleChange: (String) -> Unit,
 	onPickCustomFont: ((String) -> Unit) -> Unit,
 	onImportEpub: () -> Unit,
 ) {
 	val context = LocalContext.current
 	val cs = MaterialTheme.colorScheme
+	val scope = rememberCoroutineScope()
 	val dataDir = remember { File(context.filesDir, "novel_addon_data") }
 	val prefsFile = remember { File(dataDir, "reader_prefs.json") }
 	val highlightsFile = remember { File(dataDir, "novel_highlights.json") }
 	val bookmarksFile = remember { File(dataDir, "novel_bookmarks.json") }
 	var prefs by remember { mutableStateOf(NovelReaderPrefsModel.load(prefsFile)) }
-	var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
-	var showBarEditor by remember { mutableStateOf(false) }
+	var currentPage by remember {
+		mutableStateOf(
+			if (initialTab == NovelSettingsFragment.TAB_READER) NovelSettingsPage.READER else NovelSettingsPage.MENU,
+		)
+	}
+	var barControlsParent by remember { mutableStateOf(NovelSettingsPage.MENU) }
 	var confirmResetDefaults by remember { mutableStateOf(false) }
 	var confirmClearHighlights by remember { mutableStateOf(false) }
 	var confirmClearBookmarks by remember { mutableStateOf(false) }
+	var confirmUninstallAddon by remember { mutableStateOf(false) }
+	var showAddNovelRepoDialog by remember { mutableStateOf(false) }
+	var pendingRemoveStore by remember { mutableStateOf<ExtensionStoreState?>(null) }
 	var dataReloadTick by remember { mutableIntStateOf(0) }
+
+	val addonStatus by addonManager.status.collectAsState()
+	val allStores by extensionStoreManager.states.collectAsState()
+	val novelStores = remember(allStores) { allStores.filter { it.isNovelStore() } }
+
+	LaunchedEffect(Unit) {
+		withContext(Dispatchers.IO) {
+			extensionStoreManager.initialize()
+		}
+	}
+
+	LaunchedEffect(addonStatus) {
+		val st = addonStatus
+		if (st is NovelAddonStatus.Installed && st.loaded) {
+			addonManager.checkForUpdate()
+		}
+	}
+
+	LaunchedEffect(currentPage) {
+		onTitleChange(currentPage.title)
+	}
+
+	BackHandler(enabled = currentPage != NovelSettingsPage.MENU) {
+		currentPage = if (currentPage == NovelSettingsPage.BAR_CONTROLS) {
+			barControlsParent
+		} else {
+			NovelSettingsPage.MENU
+		}
+	}
 
 	val highlightsCount = remember(dataReloadTick) { countJsonArrayFile(highlightsFile) }
 	val bookmarksCount = remember(dataReloadTick) { countJsonArrayFile(bookmarksFile) }
@@ -283,6 +358,105 @@ private fun NovelSettingsScreen(
 	val themeLabels = listOf("App", "Paper", "Sepia", "Night", "OLED")
 	val fontKeys = listOf("serif", "sans", "mono", "custom")
 	val fontLabels = listOf("Serif", "Sans", "Mono", "Custom")
+
+	if (confirmUninstallAddon) {
+		ConfirmDialog(
+			title = "Uninstall Novel Reader?",
+			message = "Removes the downloaded Novel Reader add-on. Your library entries and sync progress stay intact.",
+			confirmLabel = "Uninstall",
+			icon = R.drawable.ic_delete,
+			onConfirm = {
+				confirmUninstallAddon = false
+				addonManager.uninstall()
+			},
+			onDismiss = { confirmUninstallAddon = false },
+		)
+	}
+
+	if (showAddNovelRepoDialog) {
+		var repoUrl by remember { mutableStateOf("") }
+		var isValidating by remember { mutableStateOf(false) }
+		var errorText by remember { mutableStateOf<String?>(null) }
+		AlertDialog(
+			onDismissRequest = { if (!isValidating) showAddNovelRepoDialog = false },
+			title = { Text("Add novel repository") },
+			text = {
+				Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+					Text(
+						text = "Enter an LNReader plugin index URL (plugins.min.json) or novel extension repository URL.",
+						style = MaterialTheme.typography.bodySmall,
+						color = cs.onSurfaceVariant,
+					)
+					OutlinedTextField(
+						value = repoUrl,
+						onValueChange = {
+							repoUrl = it
+							errorText = null
+						},
+						label = { Text("Repository URL") },
+						singleLine = true,
+						enabled = !isValidating,
+						isError = errorText != null,
+						modifier = Modifier.fillMaxWidth(),
+					)
+					if (errorText != null) {
+						Text(
+							text = errorText!!,
+							style = MaterialTheme.typography.bodySmall,
+							color = cs.error,
+						)
+					}
+				}
+			},
+			confirmButton = {
+				Button(
+					enabled = !isValidating && repoUrl.isNotBlank(),
+					onClick = {
+						val trimmed = repoUrl.trim()
+						isValidating = true
+						errorText = null
+						scope.launch {
+							val result = withContext(Dispatchers.IO) {
+								extensionStoreManager.validateAndAdd(trimmed)
+							}
+							isValidating = false
+							result.onSuccess { record ->
+								showAddNovelRepoDialog = false
+								Toast.makeText(context, "Added ${record.displayName}", Toast.LENGTH_SHORT).show()
+							}.onFailure { err ->
+								errorText = err.message ?: "Could not add repository"
+							}
+						}
+					},
+				) {
+					Text(if (isValidating) "Adding…" else "Add")
+				}
+			},
+			dismissButton = {
+				TextButton(
+					enabled = !isValidating,
+					onClick = { showAddNovelRepoDialog = false },
+				) {
+					Text("Cancel")
+				}
+			},
+		)
+	}
+
+	pendingRemoveStore?.let { storeToRemove ->
+		ConfirmDialog(
+			title = "Remove novel repository?",
+			message = "Remove \"${storeToRemove.store.displayName}\" from novel extensions?",
+			confirmLabel = "Remove",
+			icon = R.drawable.ic_delete,
+			onConfirm = {
+				pendingRemoveStore = null
+				extensionStoreManager.removeStore(storeToRemove.store.id)
+				Toast.makeText(context, "Repository removed", Toast.LENGTH_SHORT).show()
+			},
+			onDismiss = { pendingRemoveStore = null },
+		)
+	}
 
 	if (confirmResetDefaults) {
 		ConfirmDialog(
@@ -335,30 +509,11 @@ private fun NovelSettingsScreen(
 
 	CompositionLocalProvider(LocalSettingsItemColor provides cs.surfaceContainer) {
 		SettingsScaffold {
-			// Kuroha fluid M3E PillSegmentedToggle (spring-animated gliding pill + stretch)
-			item {
-				PillSegmentedToggle(
-					options = listOf(
-						NovelSettingsFragment.TAB_GENERAL to "General",
-						NovelSettingsFragment.TAB_READER to "Reader Settings",
-					),
-					selected = selectedTab,
-					onSelect = { tabId ->
-						selectedTab = tabId
-						if (tabId == NovelSettingsFragment.TAB_GENERAL) showBarEditor = false
-					},
-					modifier = Modifier.fillMaxWidth(),
-				)
-			}
-
-			item { Spacer(Modifier.height(14.dp)) }
-
 			item {
 				AnimatedContent(
-					targetState = selectedTab to showBarEditor,
+					targetState = currentPage,
 					transitionSpec = {
-						val forward = targetState.first > initialState.first ||
-							(targetState.first == initialState.first && targetState.second && !initialState.second)
+						val forward = targetState.ordinal > initialState.ordinal
 						val spec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = FastOutSlowInEasing)
 						val fadeSpec = tween<Float>(200)
 						if (forward) {
@@ -369,11 +524,159 @@ private fun NovelSettingsScreen(
 								(slideOutHorizontally(spec) { it / 4 } + fadeOut(fadeSpec))
 						}
 					},
-					label = "novel_settings_tab",
-				) { (tab, barEditor) ->
+					label = "novel_settings_page",
+				) { page ->
 					Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-						when {
-							tab == NovelSettingsFragment.TAB_GENERAL -> {
+						when (page) {
+							NovelSettingsPage.MENU -> {
+								val iconPalette = CategoryPalette.forKey("services")
+								SettingsGroup(title = "Novel Reader Add-on") {
+									when (val st = addonStatus) {
+										NovelAddonStatus.NotInstalled -> {
+											item { pos ->
+												SettingsItem(
+													title = "Novel Reader Add-on",
+													subtitle = "LNReader JS plugins & local EPUB support",
+													icon = R.drawable.ic_auto_stories,
+													iconColors = iconPalette,
+													shape = pos.shape,
+													trailing = {
+														Surface(
+															shape = CircleShape,
+															color = cs.primaryContainer,
+															contentColor = cs.onPrimaryContainer,
+														) {
+															Text(
+																text = "Install",
+																style = MaterialTheme.typography.labelLarge,
+																modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+															)
+														}
+													},
+													onClick = { scope.launch { addonManager.downloadAndInstall() } },
+												)
+											}
+										}
+
+										is NovelAddonStatus.Downloading -> {
+											item { pos ->
+												val pct = (st.progress * 100).toInt().coerceIn(0, 100)
+												SettingsItem(
+													title = "Downloading Novel Reader…",
+													subtitle = "Verifying package from GitHub Releases",
+													icon = R.drawable.ic_download,
+													iconColors = iconPalette,
+													shape = pos.shape,
+													trailing = {
+														Surface(
+															shape = CircleShape,
+															color = cs.secondaryContainer,
+															contentColor = cs.onSecondaryContainer,
+														) {
+															Text(
+																text = "$pct%",
+																style = MaterialTheme.typography.labelLarge,
+																modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+															)
+														}
+													},
+													below = {
+														LinearProgressIndicator(
+															progress = { st.progress },
+															modifier = Modifier
+																.fillMaxWidth()
+																.padding(start = 58.dp, top = 8.dp),
+														)
+													},
+												)
+											}
+										}
+
+										is NovelAddonStatus.Installed -> {
+											item { pos ->
+												SwitchSettingsItem(
+													title = "Novel Reader Add-on",
+													subtitle = buildString {
+														append("Version ${st.version}")
+														if (!st.enabled) append(" • Disabled")
+														else if (st.loaded) append(" • Active")
+														else append(" • Failed to load")
+													},
+													checked = st.enabled,
+													onCheckedChange = { addonManager.setEnabled(it) },
+													icon = R.drawable.ic_auto_stories,
+													iconColors = iconPalette,
+													shape = pos.shape,
+												)
+											}
+											if (st.updateAvailable != null) {
+												item { pos ->
+													ActionSettingsItem(
+														title = "Update to ${st.updateAvailable}",
+														subtitle = "Download the latest Novel Reader add-on release",
+														icon = R.drawable.ic_download,
+														iconColors = CategoryPalette.forKey("downloads"),
+														shape = pos.shape,
+														onClick = { scope.launch { addonManager.downloadAndInstall() } },
+													)
+												}
+											}
+											item { pos ->
+												ActionSettingsItem(
+													title = "Uninstall Novel Reader",
+													subtitle = "Remove the downloaded add-on package",
+													icon = R.drawable.ic_delete,
+													shape = pos.shape,
+													onClick = { confirmUninstallAddon = true },
+												)
+											}
+										}
+
+										is NovelAddonStatus.Error -> {
+											item { pos ->
+												SettingsItem(
+													title = "Novel Reader Add-on",
+													subtitle = st.message,
+													icon = R.drawable.ic_auto_stories,
+													iconColors = iconPalette,
+													shape = pos.shape,
+													trailing = {
+														Surface(
+															shape = CircleShape,
+															color = cs.errorContainer,
+															contentColor = cs.onErrorContainer,
+														) {
+															Text(
+																text = "Retry",
+																style = MaterialTheme.typography.labelLarge,
+																modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+															)
+														}
+													},
+													onClick = { scope.launch { addonManager.downloadAndInstall() } },
+												)
+											}
+										}
+									}
+								}
+
+								val totalNovelPlugins = novelStores.sumOf { it.catalog.size }
+								SettingsGroup(title = "Extensions") {
+									item { pos ->
+										NavigationSettingsItem(
+											title = "Novel extension repositories",
+											subtitle = if (novelStores.isEmpty()) {
+												"Add LNReader or novel extension repositories"
+											} else {
+												"${novelStores.size} ${if (novelStores.size == 1) "repository" else "repositories"} · $totalNovelPlugins plugins"
+											},
+											icon = R.drawable.ic_extension_settings,
+											shape = pos.shape,
+											onClick = { currentPage = NovelSettingsPage.EXTENSIONS },
+										)
+									}
+								}
+
 								val enabledControlsCount = prefs.bottomBarLayout.count { it.second }
 								SettingsGroup(title = "Reader") {
 									item { pos ->
@@ -382,7 +685,7 @@ private fun NovelSettingsScreen(
 											subtitle = "Theme, typography, margins, reading aids & TTS",
 											icon = R.drawable.ic_book_page,
 											shape = pos.shape,
-											onClick = { selectedTab = NovelSettingsFragment.TAB_READER },
+											onClick = { currentPage = NovelSettingsPage.READER },
 										)
 									}
 									item { pos ->
@@ -392,8 +695,8 @@ private fun NovelSettingsScreen(
 											icon = R.drawable.ic_slider,
 											shape = pos.shape,
 											onClick = {
-												selectedTab = NovelSettingsFragment.TAB_READER
-												showBarEditor = true
+												barControlsParent = NovelSettingsPage.MENU
+												currentPage = NovelSettingsPage.BAR_CONTROLS
 											},
 										)
 									}
@@ -452,15 +755,90 @@ private fun NovelSettingsScreen(
 								}
 							}
 
-							barEditor -> {
+							NovelSettingsPage.EXTENSIONS -> {
+								NovelSubPageHeader(
+									title = "Novel extensions",
+									onBack = { currentPage = NovelSettingsPage.MENU },
+								)
+								SettingsGroup(title = "Manage") {
+									item { pos ->
+										ActionSettingsItem(
+											title = "Add novel repository",
+											subtitle = "Add an LNReader plugins.min.json or novel extension repo",
+											icon = R.drawable.ic_add,
+											shape = pos.shape,
+											onClick = { showAddNovelRepoDialog = true },
+										)
+									}
+									item { pos ->
+										ActionSettingsItem(
+											title = "Refresh repositories",
+											subtitle = "Check novel extension indexes for updates",
+											icon = R.drawable.ic_sync,
+											shape = pos.shape,
+											onClick = {
+												scope.launch {
+													withContext(Dispatchers.IO) {
+														extensionStoreManager.refresh(forceRefresh = true)
+													}
+													Toast.makeText(context, "Novel repositories refreshed", Toast.LENGTH_SHORT).show()
+												}
+											},
+										)
+									}
+								}
+								SettingsGroup(title = "Repositories") {
+									if (novelStores.isEmpty()) {
+										item { pos ->
+											SettingsItem(
+												title = "No novel repositories added",
+												subtitle = "Tap \"Add novel repository\" above to add an LNReader plugin index.",
+												icon = R.drawable.ic_extension_settings,
+												shape = pos.shape,
+											)
+										}
+									} else {
+										novelStores.forEach { storeState ->
+											val statusText = when (storeState.health) {
+												StoreHealth.CHECKING -> "Checking…"
+												StoreHealth.AVAILABLE -> "${storeState.catalog.size} plugins"
+												StoreHealth.UNAVAILABLE -> "Unavailable"
+											}
+											item { pos ->
+												SettingsItem(
+													title = storeState.store.displayName,
+													subtitle = "$statusText · ${storeState.store.indexUrl}",
+													icon = R.drawable.ic_extension_settings,
+													shape = pos.shape,
+													trailing = {
+														IconButton(onClick = { pendingRemoveStore = storeState }) {
+															Icon(
+																painter = painterResource(R.drawable.ic_delete),
+																contentDescription = "Remove repository",
+																tint = cs.onSurfaceVariant,
+															)
+														}
+													},
+												)
+											}
+										}
+									}
+								}
+							}
+
+							NovelSettingsPage.BAR_CONTROLS -> {
 								NovelBarControlsEditor(
 									layout = prefs.bottomBarLayout,
 									onChange = { next -> update { it.copy(bottomBarLayout = next) } },
-									onBack = { showBarEditor = false },
+									onBack = { currentPage = barControlsParent },
 								)
 							}
 
-							else -> {
+							NovelSettingsPage.READER -> {
+								NovelSubPageHeader(
+									title = "Novel reader settings",
+									onBack = { currentPage = NovelSettingsPage.MENU },
+								)
 								val enabledCount = prefs.bottomBarLayout.count { it.second }
 								SettingsGroup(title = "Controls") {
 									item { pos ->
@@ -469,7 +847,10 @@ private fun NovelSettingsScreen(
 											subtitle = "$enabledCount controls active · Choose and reorder buttons",
 											icon = R.drawable.ic_slider,
 											shape = pos.shape,
-											onClick = { showBarEditor = true },
+											onClick = {
+												barControlsParent = NovelSettingsPage.READER
+												currentPage = NovelSettingsPage.BAR_CONTROLS
+											},
 										)
 									}
 								}
@@ -764,6 +1145,32 @@ private fun NovelSettingsScreen(
 
 			item { Spacer(Modifier.height(24.dp)) }
 		}
+	}
+}
+
+@Composable
+private fun NovelSubPageHeader(
+	title: String,
+	onBack: () -> Unit,
+) {
+	val cs = MaterialTheme.colorScheme
+	Row(
+		modifier = Modifier.fillMaxWidth(),
+		verticalAlignment = Alignment.CenterVertically,
+	) {
+		IconButton(onClick = onBack) {
+			Icon(
+				painter = painterResource(R.drawable.ic_arrow_back),
+				contentDescription = "Back",
+				tint = cs.onSurface,
+			)
+		}
+		Text(
+			text = title,
+			style = MaterialTheme.typography.titleMedium,
+			fontWeight = FontWeight.SemiBold,
+			color = cs.onSurface,
+		)
 	}
 }
 

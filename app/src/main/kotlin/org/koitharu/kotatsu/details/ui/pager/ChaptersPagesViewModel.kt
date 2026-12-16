@@ -94,6 +94,26 @@ abstract class ChaptersPagesViewModel(
 		valueProducer = { isChaptersGridView },
 	)
 
+	private val isHideDecimalChaptersDefault = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_HIDE_DECIMAL_CHAPTERS,
+		valueProducer = { isHideDecimalChaptersDefault },
+	)
+
+	private val hideDecimalChaptersOverridesVersion = settings.observeAsStateFlow(
+		scope = viewModelScope + Dispatchers.Default,
+		key = AppSettings.KEY_HIDE_DECIMAL_CHAPTERS_OVERRIDES_VERSION,
+		valueProducer = { hideDecimalChaptersOverridesVersion },
+	)
+
+	val isHideDecimalChapters: StateFlow<Boolean> = combine(
+		mangaDetails,
+		isHideDecimalChaptersDefault,
+		hideDecimalChaptersOverridesVersion,
+	) { details, defaultVal, _ ->
+		details?.let { settings.isHideDecimalChaptersForManga(it.id) } ?: defaultVal
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.isHideDecimalChaptersDefault)
+
 	val isDownloadedOnly = MutableStateFlow(false)
 
 	val newChaptersCount = mangaDetails.flatMapLatest { d ->
@@ -159,9 +179,11 @@ abstract class ChaptersPagesViewModel(
 			).orEmpty()
 		},
 		isChaptersReversed,
+		isHideDecimalChapters,
 		chaptersQuery,
-	) { list, reversed, query ->
-		(if (reversed) list.asReversed() else list).filterSearch(query)
+	) { list, reversed, hideDecimal, query ->
+		val filtered = if (hideDecimal) list.filterNot { isDecimalChapter(it) } else list
+		(if (reversed) filtered.asReversed() else filtered).filterSearch(query)
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
 
 	val quickFilter = combine(
@@ -194,6 +216,23 @@ abstract class ChaptersPagesViewModel(
 
 	fun setChaptersInGridView(newValue: Boolean) {
 		settings.isChaptersGridView = newValue
+	}
+
+	fun setHideDecimalChapters(newValue: Boolean) {
+		val mangaId = mangaDetails.value?.id ?: return
+		settings.setHideDecimalChaptersForManga(mangaId, newValue)
+	}
+
+	private fun isDecimalChapter(item: ChapterListItem): Boolean {
+		val number = item.chapter.number
+		if (number > 0f && number % 1f != 0f) {
+			return true
+		}
+		val title = item.chapter.title
+		if (!title.isNullOrBlank() && DECIMAL_CHAPTER_REGEX.containsMatchIn(title)) {
+			return true
+		}
+		return false
 	}
 
 	fun setSelectedBranch(branch: String?) {
@@ -331,5 +370,9 @@ abstract class ChaptersPagesViewModel(
 			is DetailsActivity, is DetailsExpressiveActivity -> DetailsViewModel::class.java
 			else -> error("Wrong activity ${activity.javaClass.simpleName} for ${ChaptersPagesViewModel::class.java.simpleName}")
 		}
+	}
+
+	private companion object {
+		val DECIMAL_CHAPTER_REGEX = Regex("""(?<![\d.])\d+\.\d+(?![\d.])""")
 	}
 }

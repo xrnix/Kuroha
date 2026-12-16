@@ -368,7 +368,7 @@ class NovelReaderActivity : ComponentActivity() {
 				manga != null -> {
 					val source = manga.source.unwrap() as? NovelMangaSource
 						?: throw IllegalStateException("Not a novel source")
-					engine.getChapterHtml(source.pluginId, chapter.path)
+					NovelMangaRepository.getOrFetchChapterHtml(engine, source.pluginId, chapter.path)
 				}
 				else -> throw IllegalStateException("No active book")
 			}
@@ -401,7 +401,7 @@ class NovelReaderActivity : ComponentActivity() {
 						manga != null -> {
 							val source = manga.source.unwrap() as? NovelMangaSource
 								?: throw IllegalStateException("Not a novel source")
-							engine.getChapterHtml(source.pluginId, chapter.path)
+							NovelMangaRepository.getOrFetchChapterHtml(engine, source.pluginId, chapter.path)
 						}
 						else -> throw IllegalStateException("No active book")
 					}
@@ -414,6 +414,20 @@ class NovelReaderActivity : ComponentActivity() {
 					)
 				}
 				persistProgressImmediate(index, initialOffset, 0f)
+				// Prefetch the next 2 chapters in the background so turning pages feels instant.
+				if (currentEpubFile == null) {
+					val source = currentManga?.source?.unwrap() as? NovelMangaSource
+					if (source != null) {
+						lifecycleScope.launch(Dispatchers.IO) {
+							for (nextIndex in (index + 1)..(index + 2)) {
+								val nextChapter = chapters.getOrNull(nextIndex) ?: break
+								runCatching {
+									NovelMangaRepository.prefetchChapterHtml(engine, source.pluginId, nextChapter.path)
+								}
+							}
+						}
+					}
+				}
 			}.onFailure { err ->
 				readerState.update {
 					it.copy(
