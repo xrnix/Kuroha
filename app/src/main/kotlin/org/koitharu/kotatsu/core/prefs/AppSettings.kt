@@ -815,6 +815,29 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val is32BitColorsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_32BIT_COLOR, false)
 
+	val isReaderUpscaleEnabled: Boolean
+		get() = prefs.getBoolean(KEY_READER_UPSCALE, false)
+
+	val readerUpsamplingMode: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
+		get() {
+			val raw = prefs.getString(KEY_READER_UPSAMPLING, null)
+			return org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.BILINEAR
+		}
+
+	val readerDownsamplingKernel: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
+		get() {
+			val raw = prefs.getString(KEY_READER_DOWNSAMPLING, null)
+			return org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.DEFAULT
+		}
+
+	val isReaderLinearLightDownsampling: Boolean
+		get() = prefs.getBoolean(KEY_READER_LINEAR_LIGHT, false)
+
+	val isReaderStretchSmallImages: Boolean
+		get() = prefs.getBoolean(KEY_READER_STRETCH_SMALL, false)
+
 	val isDiscordRpcEnabled: Boolean
 		get() = prefs.getBoolean(KEY_DISCORD_RPC, false)
 
@@ -1224,6 +1247,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_ADBLOCK = "adblock"
 		const val KEY_READER_DOUBLE_TAP_FILL = "reader_double_tap_fill"
 		const val KEY_READER_UPSCALE = "reader_upscale"
+		const val KEY_READER_UPSAMPLING = "reader_upsampling"
+		const val KEY_READER_DOWNSAMPLING = "reader_downsampling"
+		const val KEY_READER_LINEAR_LIGHT = "reader_linear_light"
+		const val KEY_READER_STRETCH_SMALL = "reader_stretch_small"
 		const val KEY_READER_ROTATE_WIDE = "reader_rotate_wide"
 		const val KEY_READER_ROTATE_WIDE_INVERT = "reader_rotate_wide_invert"
 		const val KEY_READER_WIDE_SPLIT = "reader_wide_split"

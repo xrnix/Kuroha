@@ -186,6 +186,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		boundData?.let { pageLoader.onPageUnbound(it.id) }
 		boundData = null
 		animationPlayer?.reset()
+		org.koitharu.kotatsu.reader.ui.config.ReaderUpscaleEffect.clear(ssiv)
 		ssiv.recycle()
 	}
 

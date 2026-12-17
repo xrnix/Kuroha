@@ -1,3 +1,5 @@
+mod native_accel;
+
 use jni::objects::{JClass, JString};
 use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;

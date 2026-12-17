@@ -36,7 +36,10 @@ class EdgeDetector(private val context: Context) {
 		}
 		return mutex.withLock {
 			withContext(Dispatchers.IO) {
-				val decoder = SkiaPooledImageRegionDecoder(Bitmap.Config.RGB_565)
+				val useRust = org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge.isLoaded
+				val decoder = SkiaPooledImageRegionDecoder(
+					if (useRust) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565,
+				)
 				try {
 					val size = runInterruptible {
 						decoder.init(context, imageSource)
@@ -50,6 +53,26 @@ class EdgeDetector(private val context: Context) {
 					)
 
 					try {
+						if (useRust && fullBitmap.config == Bitmap.Config.ARGB_8888) {
+							val rgba = ByteArray(fullBitmap.width * fullBitmap.height * 4)
+							fullBitmap.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(rgba))
+							val bounds = org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge.detectTrimBounds(
+								rgba = rgba,
+								width = fullBitmap.width,
+								height = fullBitmap.height,
+								tolerance = COLOR_TOLERANCE,
+							)
+							if (bounds != null && bounds.size == 4) {
+								val left = (bounds[0] * sampleSize).coerceIn(0, size.x)
+								val top = (bounds[1] * sampleSize).coerceIn(0, size.y)
+								val right = (bounds[2] * sampleSize).coerceIn(left, size.x)
+								val bottom = (bounds[3] * sampleSize).coerceIn(top, size.y)
+								if (right > left && bottom > top && (left > 0 || top > 0 || right < size.x || bottom < size.y)) {
+									return@withContext Rect(left, top, right, bottom)
+								}
+							}
+							return@withContext null
+						}
 						val edges = coroutineScope {
 							listOf(
 								async { detectLeftRightEdge(fullBitmap, size, sampleSize, isLeft = true) },

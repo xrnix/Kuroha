@@ -105,6 +105,62 @@ object KurohaRustBridge {
 	@Throws(IOException::class)
 	private external fun nativeFetchImage(sourceId: String, pageJson: String): ByteArray
 
+	@JvmStatic
+	private external fun nativeResizeRgba(
+		srcRgba: ByteArray,
+		srcWidth: Int,
+		srcHeight: Int,
+		dstWidth: Int,
+		dstHeight: Int,
+		kernelId: Int,
+		linearLight: Boolean,
+	): ByteArray?
+
+	@JvmStatic
+	private external fun nativeDetectTrimBounds(
+		rgba: ByteArray,
+		width: Int,
+		height: Int,
+		tolerance: Int,
+	): IntArray?
+
+	@JvmStatic
+	private external fun nativeParseNovelHtml(html: String): String?
+
+	fun resizeRgba(
+		srcRgba: ByteArray,
+		srcWidth: Int,
+		srcHeight: Int,
+		dstWidth: Int,
+		dstHeight: Int,
+		kernelId: Int,
+		linearLight: Boolean,
+	): ByteArray? {
+		if (!isLoaded) return null
+		return runCatching {
+			nativeResizeRgba(srcRgba, srcWidth, srcHeight, dstWidth, dstHeight, kernelId, linearLight)
+		}.getOrNull()
+	}
+
+	fun detectTrimBounds(
+		rgba: ByteArray,
+		width: Int,
+		height: Int,
+		tolerance: Int,
+	): IntArray? {
+		if (!isLoaded) return null
+		return runCatching {
+			nativeDetectTrimBounds(rgba, width, height, tolerance)
+		}.getOrNull()
+	}
+
+	fun parseNovelHtml(html: String): String? {
+		if (!isLoaded) return null
+		return runCatching {
+			nativeParseNovelHtml(html)
+		}.getOrNull()
+	}
+
 	fun loadSignedIndex(
 		signedJson: String,
 		publicKeyB64: String,

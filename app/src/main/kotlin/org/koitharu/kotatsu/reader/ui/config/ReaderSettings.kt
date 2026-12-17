@@ -28,6 +28,9 @@ import org.koitharu.kotatsu.core.util.MediatorStateFlow
 import org.koitharu.kotatsu.core.util.ext.isLowRamDevice
 import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
 import org.koitharu.kotatsu.reader.domain.ReaderColorFilter
+import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
+import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
+import org.koitharu.kotatsu.reader.ui.erase.MaskedRegionDecoder
 
 data class ReaderSettings(
 	val zoomMode: ZoomMode,
@@ -38,6 +41,11 @@ data class ReaderSettings(
 	val isPagesNumbersEnabled: Boolean,
 	val isPagesCropEnabledStandard: Boolean,
 	val isPagesCropEnabledWebtoon: Boolean,
+	val upsamplingMode: ReaderUpsamplingMode,
+	val downsamplingKernel: ReaderDownsamplingKernel,
+	val isLinearLightDownsampling: Boolean,
+	val isStretchSmallImages: Boolean,
+	val isReaderUpscaleEnabled: Boolean,
 ) {
 
 	private constructor(settings: AppSettings, colorFilterOverride: ReaderColorFilter?) : this(
@@ -53,6 +61,11 @@ data class ReaderSettings(
 		isPagesNumbersEnabled = settings.isPagesNumbersEnabled,
 		isPagesCropEnabledStandard = settings.isPagesCropEnabled(ReaderMode.STANDARD),
 		isPagesCropEnabledWebtoon = settings.isPagesCropEnabled(ReaderMode.WEBTOON),
+		upsamplingMode = settings.readerUpsamplingMode,
+		downsamplingKernel = settings.readerDownsamplingKernel,
+		isLinearLightDownsampling = settings.isReaderLinearLightDownsampling,
+		isStretchSmallImages = settings.isReaderStretchSmallImages,
+		isReaderUpscaleEnabled = settings.isReaderUpscaleEnabled,
 	)
 
 	fun applyBackground(view: View) {
@@ -72,12 +85,42 @@ data class ReaderSettings(
 
 	@CheckResult
 	fun applyBitmapConfig(ssiv: SubsamplingScaleImageView): Boolean {
+		ReaderUpscaleEffect.apply(ssiv, upsamplingMode, isReaderUpscaleEnabled)
 		val config = bitmapConfig
-		return if (ssiv.regionDecoderFactory.bitmapConfig != config) {
-			ssiv.regionDecoderFactory = if (ssiv.context.isLowRamDevice()) {
+		val needsRustDecoder = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT ||
+			(isStretchSmallImages && upsamplingMode != ReaderUpsamplingMode.BILINEAR)
+		val currentUnwrapped = (ssiv.regionDecoderFactory as? MaskedRegionDecoder.Factory)?.delegate
+			?: ssiv.regionDecoderFactory
+
+		val matches = if (needsRustDecoder) {
+			currentUnwrapped is RustResamplingRegionDecoder.Factory &&
+				currentUnwrapped.bitmapConfig == config &&
+				currentUnwrapped.downsamplingKernel == downsamplingKernel &&
+				currentUnwrapped.upsamplingMode == upsamplingMode &&
+				currentUnwrapped.linearLight == isLinearLightDownsampling &&
+				currentUnwrapped.stretchSmallImages == isStretchSmallImages
+		} else {
+			currentUnwrapped !is RustResamplingRegionDecoder.Factory &&
+				currentUnwrapped.bitmapConfig == config
+		}
+
+		return if (!matches) {
+			val baseFactory = if (ssiv.context.isLowRamDevice()) {
 				SkiaImageRegionDecoder.Factory(config)
 			} else {
 				SkiaPooledImageRegionDecoder.Factory(config)
+			}
+			ssiv.regionDecoderFactory = if (needsRustDecoder) {
+				RustResamplingRegionDecoder.Factory(
+					delegate = baseFactory,
+					bitmapConfig = config,
+					downsamplingKernel = downsamplingKernel,
+					upsamplingMode = upsamplingMode,
+					linearLight = isLinearLightDownsampling,
+					stretchSmallImages = isStretchSmallImages,
+				)
+			} else {
+				baseFactory
 			}
 			ssiv.bitmapDecoderFactory = SkiaImageDecoder.Factory(config)
 			true
@@ -103,6 +146,11 @@ data class ReaderSettings(
 			AppSettings.KEY_CF_INVERTED,
 			AppSettings.KEY_CF_GRAYSCALE,
 			AppSettings.KEY_READER_CROP,
+			AppSettings.KEY_READER_UPSCALE,
+			AppSettings.KEY_READER_UPSAMPLING,
+			AppSettings.KEY_READER_DOWNSAMPLING,
+			AppSettings.KEY_READER_LINEAR_LIGHT,
+			AppSettings.KEY_READER_STRETCH_SMALL,
 		)
 		private var job: Job? = null
 

@@ -1,0 +1,656 @@
+use fast_image_resize::images::Image;
+use fast_image_resize::{
+    create_srgb_mapper, Filter, FilterType, PixelComponentMapper, PixelType, ResizeAlg,
+    ResizeOptions, Resizer,
+};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jbyteArray, jint, jintArray, jstring};
+use jni::JNIEnv;
+use scraper::{ElementRef, Html, Node, Selector};
+use serde::Serialize;
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+static SRGB_MAPPER: OnceLock<PixelComponentMapper> = OnceLock::new();
+
+thread_local! {
+    static RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+}
+
+fn srgb_mapper() -> &'static PixelComponentMapper {
+    SRGB_MAPPER.get_or_init(create_srgb_mapper)
+}
+
+#[inline]
+fn sinc(x: f64) -> f64 {
+    if x == 0.0 {
+        1.0
+    } else {
+        let px = x * std::f64::consts::PI;
+        px.sin() / px
+    }
+}
+
+fn lanczos2_filter(mut x: f64) -> f64 {
+    x = x.abs();
+    if x < 2.0 {
+        sinc(x) * sinc(x * 0.5)
+    } else {
+        0.0
+    }
+}
+
+fn resize_alg_for_id(kernel_id: jint) -> ResizeAlg {
+    match kernel_id {
+        0 => ResizeAlg::Nearest,
+        1 => ResizeAlg::Convolution(FilterType::Bilinear),
+        2 => ResizeAlg::Convolution(FilterType::Mitchell),
+        3 => {
+            let filter = Filter::new("Lanczos2", lanczos2_filter, 2.0)
+                .expect("Lanczos2 filter support is valid");
+            ResizeAlg::Convolution(FilterType::Custom(filter))
+        }
+        4 => ResizeAlg::Convolution(FilterType::Lanczos3),
+        _ => ResizeAlg::Convolution(FilterType::Bilinear),
+    }
+}
+
+/// High-speed ARM NEON / SIMD RGBA8888 image resizer supporting:
+/// kernel_id: 0 = Nearest, 1 = Bilinear, 2 = Mitchell, 3 = Lanczos2, 4 = Lanczos3.
+/// When `linear_light` is true (and kernel != Nearest), converts sRGB -> 16-bit linear light
+/// before resampling and converts back to sRGB to prevent halftone/screentone darkening.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeResizeRgba(
+    env: JNIEnv,
+    _class: JClass,
+    src_rgba: JByteArray,
+    src_width: jint,
+    src_height: jint,
+    dst_width: jint,
+    dst_height: jint,
+    kernel_id: jint,
+    linear_light: jboolean,
+) -> jbyteArray {
+    let result = (|| -> Result<Vec<u8>, String> {
+        if src_width <= 0 || src_height <= 0 || dst_width <= 0 || dst_height <= 0 {
+            return Err("invalid dimensions".to_string());
+        }
+        let sw = src_width as u32;
+        let sh = src_height as u32;
+        let dw = dst_width as u32;
+        let dh = dst_height as u32;
+
+        let src_bytes = env
+            .convert_byte_array(&src_rgba)
+            .map_err(|e| format!("convert_byte_array failed: {e}"))?;
+        let expected_len = (sw as usize)
+            .checked_mul(sh as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| "dimension overflow".to_string())?;
+        if src_bytes.len() != expected_len {
+            return Err("source byte length mismatch".to_string());
+        }
+
+        let src_img = Image::from_vec_u8(sw, sh, src_bytes, PixelType::U8x4)
+            .map_err(|e| format!("src image error: {e}"))?;
+        let mut dst_img = Image::new(dw, dh, PixelType::U8x4);
+        let options = ResizeOptions::new().resize_alg(resize_alg_for_id(kernel_id));
+
+        if linear_light != 0 && kernel_id != 0 {
+            let mapper = srgb_mapper();
+            let mut lin_src = Image::new(sw, sh, PixelType::U16x4);
+            mapper
+                .forward_map(&src_img, &mut lin_src)
+                .map_err(|e| format!("srgb->linear failed: {e}"))?;
+            let mut lin_dst = Image::new(dw, dh, PixelType::U16x4);
+            RESIZER.with(|r| {
+                r.borrow_mut()
+                    .resize(&lin_src, &mut lin_dst, Some(&options))
+                    .map_err(|e| format!("linear resize failed: {e}"))
+            })?;
+            mapper
+                .backward_map(&lin_dst, &mut dst_img)
+                .map_err(|e| format!("linear->srgb failed: {e}"))?;
+        } else {
+            RESIZER.with(|r| {
+                r.borrow_mut()
+                    .resize(&src_img, &mut dst_img, Some(&options))
+                    .map_err(|e| format!("resize failed: {e}"))
+            })?;
+        }
+
+        Ok(dst_img.into_vec())
+    })();
+
+    match result {
+        Ok(out) => match env.byte_array_from_slice(&out) {
+            Ok(arr) => arr.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        },
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[inline]
+fn is_not_white_rgba(px: &[u8], tol: u8) -> bool {
+    let min_val = 255u8.saturating_sub(tol);
+    px[0] < min_val || px[1] < min_val || px[2] < min_val || px[3] < min_val
+}
+
+/// Fast native 4-edge white border detector on contiguous RGBA8888 pixels.
+/// Returns IntArray[left, top, right, bottom] in pixel coordinates, or null if no border exists
+/// or if a margin exceeds 1/3 of the page dimension.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeDetectTrimBounds(
+    env: JNIEnv,
+    _class: JClass,
+    rgba: JByteArray,
+    width: jint,
+    height: jint,
+    tolerance: jint,
+) -> jintArray {
+    if width <= 2 || height <= 2 {
+        return std::ptr::null_mut();
+    }
+    let w = width as usize;
+    let h = height as usize;
+    let tol = tolerance.clamp(0, 255) as u8;
+
+    let bytes = match env.convert_byte_array(&rgba) {
+        Ok(b) => b,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let expected = match w.checked_mul(h).and_then(|n| n.checked_mul(4)) {
+        Some(n) => n,
+        None => return std::ptr::null_mut(),
+    };
+    if bytes.len() != expected {
+        return std::ptr::null_mut();
+    }
+
+    let stride = w * 4;
+    let max_x = w / 3;
+    let max_y = h / 3;
+
+    // Left edge
+    let mut left = 0usize;
+    let mut found_left = false;
+    while left <= max_x {
+        let mut hit = false;
+        let col_off = left * 4;
+        for y in 0..h {
+            let idx = y * stride + col_off;
+            if is_not_white_rgba(&bytes[idx..idx + 4], tol) {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            found_left = true;
+            break;
+        }
+        left += 1;
+    }
+    if !found_left {
+        return std::ptr::null_mut();
+    }
+
+    // Right edge (distance from right side)
+    let mut right_margin = 0usize;
+    let mut found_right = false;
+    while right_margin <= max_x {
+        let x = w - 1 - right_margin;
+        let mut hit = false;
+        let col_off = x * 4;
+        for y in 0..h {
+            let idx = y * stride + col_off;
+            if is_not_white_rgba(&bytes[idx..idx + 4], tol) {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            found_right = true;
+            break;
+        }
+        right_margin += 1;
+    }
+    if !found_right {
+        return std::ptr::null_mut();
+    }
+
+    // Top edge
+    let mut top = 0usize;
+    let mut found_top = false;
+    while top <= max_y {
+        let row = &bytes[top * stride..(top + 1) * stride];
+        let mut hit = false;
+        for px in row.chunks_exact(4) {
+            if is_not_white_rgba(px, tol) {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            found_top = true;
+            break;
+        }
+        top += 1;
+    }
+    if !found_top {
+        return std::ptr::null_mut();
+    }
+
+    // Bottom edge (distance from bottom side)
+    let mut bottom_margin = 0usize;
+    let mut found_bottom = false;
+    while bottom_margin <= max_y {
+        let y = h - 1 - bottom_margin;
+        let row = &bytes[y * stride..(y + 1) * stride];
+        let mut hit = false;
+        for px in row.chunks_exact(4) {
+            if is_not_white_rgba(px, tol) {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            found_bottom = true;
+            break;
+        }
+        bottom_margin += 1;
+    }
+    if !found_bottom {
+        return std::ptr::null_mut();
+    }
+
+    if left == 0 && top == 0 && right_margin == 0 && bottom_margin == 0 {
+        return std::ptr::null_mut();
+    }
+    let right_px = w - right_margin;
+    let bottom_px = h - bottom_margin;
+    if right_px <= left || bottom_px <= top {
+        return std::ptr::null_mut();
+    }
+
+    let out = [left as jint, top as jint, right_px as jint, bottom_px as jint];
+    match env.new_int_array(4) {
+        Ok(arr) => {
+            if env.set_int_array_region(&arr, 0, &out).is_ok() {
+                arr.into_raw()
+            } else {
+                std::ptr::null_mut()
+            }
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[derive(Serialize)]
+struct NovelSpanOut {
+    t: &'static str,
+    s: usize,
+    e: usize,
+}
+
+#[derive(Serialize)]
+struct NovelBlockOut {
+    k: &'static str,
+    l: u8,
+    x: String,
+    sp: Vec<NovelSpanOut>,
+}
+
+struct InlineBuilder {
+    text: String,
+    utf16_len: usize,
+    spans: Vec<NovelSpanOut>,
+}
+
+impl InlineBuilder {
+    fn new() -> Self {
+        Self {
+            text: String::new(),
+            utf16_len: 0,
+            spans: Vec::new(),
+        }
+    }
+
+    fn push_str(&mut self, s: &str) {
+        self.text.push_str(s);
+        for ch in s.chars() {
+            self.utf16_len += ch.len_utf16();
+        }
+    }
+
+    fn push_normalized_text(&mut self, raw: &str) {
+        let mut prev_ws = false;
+        for ch in raw.chars() {
+            if ch.is_whitespace() {
+                if !prev_ws {
+                    self.text.push(' ');
+                    self.utf16_len += 1;
+                    prev_ws = true;
+                }
+            } else {
+                self.text.push(ch);
+                self.utf16_len += ch.len_utf16();
+                prev_ws = false;
+            }
+        }
+    }
+
+    fn finish_trimmed(self) -> Option<(String, Vec<NovelSpanOut>)> {
+        let mut lead_bytes = 0usize;
+        let mut lead_utf16 = 0usize;
+        for (idx, ch) in self.text.char_indices() {
+            if ch.is_whitespace() {
+                lead_bytes = idx + ch.len_utf8();
+                lead_utf16 += ch.len_utf16();
+            } else {
+                break;
+            }
+        }
+        if lead_bytes >= self.text.len() {
+            return None;
+        }
+        let mut trail_bytes = self.text.len();
+        let mut trail_utf16 = 0usize;
+        for (idx, ch) in self.text.char_indices().rev() {
+            if idx < lead_bytes {
+                break;
+            }
+            if ch.is_whitespace() {
+                trail_bytes = idx;
+                trail_utf16 += ch.len_utf16();
+            } else {
+                break;
+            }
+        }
+        if lead_bytes >= trail_bytes {
+            return None;
+        }
+        let trimmed = self.text[lead_bytes..trail_bytes].to_string();
+        let trimmed_utf16_len = self.utf16_len.saturating_sub(lead_utf16 + trail_utf16);
+        let mut adjusted = Vec::with_capacity(self.spans.len());
+        for sp in self.spans {
+            if sp.e <= lead_utf16 {
+                continue;
+            }
+            let ns = sp.s.saturating_sub(lead_utf16);
+            let ne = sp.e.saturating_sub(lead_utf16).min(trimmed_utf16_len);
+            if ns < ne {
+                adjusted.push(NovelSpanOut {
+                    t: sp.t,
+                    s: ns,
+                    e: ne,
+                });
+            }
+        }
+        Some((trimmed, adjusted))
+    }
+}
+
+fn is_ignored_tag(tag: &str) -> bool {
+    matches!(tag, "script" | "style" | "noscript" | "nav" | "iframe")
+}
+
+fn walk_inline_node(node: ego_tree::NodeRef<'_, Node>, b: &mut InlineBuilder) {
+    match node.value() {
+        Node::Text(t) => b.push_normalized_text(t.text.as_ref()),
+        Node::Element(el) => {
+            let tag = el.name();
+            if is_ignored_tag(tag) {
+                return;
+            }
+            match tag {
+                "br" => b.push_str("\n"),
+                "b" | "strong" => {
+                    let s = b.utf16_len;
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                    let e = b.utf16_len;
+                    if s < e {
+                        b.spans.push(NovelSpanOut { t: "b", s, e });
+                    }
+                }
+                "i" | "em" | "cite" => {
+                    let s = b.utf16_len;
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                    let e = b.utf16_len;
+                    if s < e {
+                        b.spans.push(NovelSpanOut { t: "i", s, e });
+                    }
+                }
+                "u" => {
+                    let s = b.utf16_len;
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                    let e = b.utf16_len;
+                    if s < e {
+                        b.spans.push(NovelSpanOut { t: "u", s, e });
+                    }
+                }
+                "s" | "del" | "strike" => {
+                    let s = b.utf16_len;
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                    let e = b.utf16_len;
+                    if s < e {
+                        b.spans.push(NovelSpanOut { t: "s", s, e });
+                    }
+                }
+                "code" | "pre" => {
+                    let s = b.utf16_len;
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                    let e = b.utf16_len;
+                    if s < e {
+                        b.spans.push(NovelSpanOut { t: "m", s, e });
+                    }
+                }
+                "ruby" => {
+                    let mut rt_text = String::new();
+                    for c in node.children() {
+                        if let Node::Element(child_el) = c.value() {
+                            match child_el.name() {
+                                "rt" => {
+                                    if let Some(el_ref) = ElementRef::wrap(c) {
+                                        for t in el_ref.text() {
+                                            rt_text.push_str(t);
+                                        }
+                                    }
+                                    continue;
+                                }
+                                "rp" => continue,
+                                _ => {}
+                            }
+                        }
+                        walk_inline_node(c, b);
+                    }
+                    let rt_trimmed = rt_text.trim();
+                    if !rt_trimmed.is_empty() {
+                        let s = b.utf16_len;
+                        b.push_str(" (");
+                        b.push_str(rt_trimmed);
+                        b.push_str(")");
+                        let e = b.utf16_len;
+                        b.spans.push(NovelSpanOut { t: "i", s, e });
+                    }
+                }
+                _ => {
+                    for c in node.children() {
+                        walk_inline_node(c, b);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_novel_blocks(container: ego_tree::NodeRef<'_, Node>, out: &mut Vec<NovelBlockOut>) {
+    let mut inline_buf: Vec<ego_tree::NodeRef<'_, Node>> = Vec::new();
+
+    let flush_inline = |buf: &mut Vec<ego_tree::NodeRef<'_, Node>>, out: &mut Vec<NovelBlockOut>| {
+        if buf.is_empty() {
+            return;
+        }
+        let mut b = InlineBuilder::new();
+        for n in buf.drain(..) {
+            walk_inline_node(n, &mut b);
+        }
+        if let Some((text, spans)) = b.finish_trimmed() {
+            out.push(NovelBlockOut {
+                k: "p",
+                l: 0,
+                x: text,
+                sp: spans,
+            });
+        }
+    };
+
+    for child in container.children() {
+        if let Node::Element(el) = child.value() {
+            let tag = el.name();
+            if is_ignored_tag(tag) {
+                continue;
+            }
+            match tag {
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    flush_inline(&mut inline_buf, out);
+                    let level = tag.as_bytes()[1].saturating_sub(b'0').clamp(1, 6);
+                    let mut b = InlineBuilder::new();
+                    for c in child.children() {
+                        walk_inline_node(c, &mut b);
+                    }
+                    if let Some((text, spans)) = b.finish_trimmed() {
+                        out.push(NovelBlockOut {
+                            k: "h",
+                            l: level,
+                            x: text,
+                            sp: spans,
+                        });
+                    }
+                }
+                "hr" => {
+                    flush_inline(&mut inline_buf, out);
+                    out.push(NovelBlockOut {
+                        k: "br",
+                        l: 0,
+                        x: String::new(),
+                        sp: Vec::new(),
+                    });
+                }
+                "blockquote" => {
+                    flush_inline(&mut inline_buf, out);
+                    let mut b = InlineBuilder::new();
+                    for c in child.children() {
+                        walk_inline_node(c, &mut b);
+                    }
+                    if let Some((text, spans)) = b.finish_trimmed() {
+                        out.push(NovelBlockOut {
+                            k: "q",
+                            l: 0,
+                            x: text,
+                            sp: spans,
+                        });
+                    }
+                }
+                "p" | "li" => {
+                    flush_inline(&mut inline_buf, out);
+                    let mut b = InlineBuilder::new();
+                    for c in child.children() {
+                        walk_inline_node(c, &mut b);
+                    }
+                    if let Some((text, spans)) = b.finish_trimmed() {
+                        if text == "***" || text == "* * *" || text == "---" {
+                            out.push(NovelBlockOut {
+                                k: "br",
+                                l: 0,
+                                x: String::new(),
+                                sp: Vec::new(),
+                            });
+                        } else {
+                            out.push(NovelBlockOut {
+                                k: "p",
+                                l: 0,
+                                x: text,
+                                sp: spans,
+                            });
+                        }
+                    }
+                }
+                "div" | "section" | "article" | "main" | "header" | "footer" | "ul" | "ol" => {
+                    flush_inline(&mut inline_buf, out);
+                    collect_novel_blocks(child, out);
+                }
+                _ => inline_buf.push(child),
+            }
+        } else {
+            inline_buf.push(child);
+        }
+    }
+    flush_inline(&mut inline_buf, out);
+}
+
+/// Fast native HTML -> structured NovelBlock JSON parser using html5ever/scraper.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeParseNovelHtml(
+    mut env: JNIEnv,
+    _class: JClass,
+    html: JString,
+) -> jstring {
+    let input: String = match env.get_string(&html) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    let doc = Html::parse_document(&input);
+    let body_sel = Selector::parse("body").ok();
+    let root_node = body_sel
+        .as_ref()
+        .and_then(|sel| doc.select(sel).next())
+        .map(|el| *el)
+        .unwrap_or_else(|| *doc.root_element());
+
+    let mut blocks: Vec<NovelBlockOut> = Vec::new();
+    collect_novel_blocks(root_node, &mut blocks);
+
+    if blocks.is_empty() {
+        let mut fallback = String::new();
+        if let Some(el_ref) = ElementRef::wrap(root_node) {
+            for t in el_ref.text() {
+                fallback.push_str(t);
+            }
+        }
+        let trimmed = fallback.trim();
+        if !trimmed.is_empty() {
+            for part in trimmed.split("\n\n") {
+                let clean = part.trim();
+                if !clean.is_empty() {
+                    blocks.push(NovelBlockOut {
+                        k: "p",
+                        l: 0,
+                        x: clean.to_string(),
+                        sp: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    match serde_json::to_string(&blocks) {
+        Ok(json) => match env.new_string(json) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        },
+        Err(_) => std::ptr::null_mut(),
+    }
+}

@@ -56,24 +56,7 @@ internal object NovelHtmlParser {
         searchQuery: String = "",
         highlightBg: Color = Color(0x66FFD54F),
     ): List<NovelBlock> {
-        val doc = Jsoup.parse(html)
-        doc.select("script, style, noscript, nav, iframe").remove()
-        val body = doc.body() ?: return emptyList()
-
-        val rawBlocks = mutableListOf<RawBlock>()
-        collectBlocks(body, rawBlocks)
-
-        if (rawBlocks.isEmpty()) {
-            val fallback = body.text().trim()
-            if (fallback.isNotEmpty()) {
-                fallback.split(Regex("\\n\\s*\\n")).forEach { para ->
-                    val clean = para.trim()
-                    if (clean.isNotEmpty()) {
-                        rawBlocks.add(RawBlock.Para(AnnotatedString(clean)))
-                    }
-                }
-            }
-        }
+        val rawBlocks = parseWithRust(html) ?: parseWithJsoup(html)
 
         val result = mutableListOf<NovelBlock>()
         var cursor = 0
@@ -103,6 +86,79 @@ internal object NovelHtmlParser {
             }
         }
         return result
+    }
+
+    private fun parseWithRust(html: String): List<RawBlock>? {
+        val rawJson = org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge.parseNovelHtml(html) ?: return null
+        return runCatching {
+            val arr = org.json.JSONArray(rawJson)
+            val blocks = ArrayList<RawBlock>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                when (obj.optString("k")) {
+                    "br" -> blocks.add(RawBlock.Break)
+                    "h", "q", "p" -> {
+                        val text = obj.optString("x")
+                        if (text.isEmpty()) continue
+                        val spansArr = obj.optJSONArray("sp")
+                        val annotated = if (spansArr == null || spansArr.length() == 0) {
+                            AnnotatedString(text)
+                        } else {
+                            buildAnnotatedString {
+                                append(text)
+                                val len = text.length
+                                for (j in 0 until spansArr.length()) {
+                                    val sp = spansArr.getJSONObject(j)
+                                    val s = sp.optInt("s", 0).coerceIn(0, len)
+                                    val e = sp.optInt("e", 0).coerceIn(0, len)
+                                    if (s < e) {
+                                        val style = when (sp.optString("t")) {
+                                            "b" -> SpanStyle(fontWeight = FontWeight.Bold)
+                                            "i" -> SpanStyle(fontStyle = FontStyle.Italic)
+                                            "u" -> SpanStyle(textDecoration = TextDecoration.Underline)
+                                            "s" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                                            "m" -> SpanStyle(fontFamily = FontFamily.Monospace)
+                                            else -> null
+                                        }
+                                        if (style != null) {
+                                            addStyle(style, s, e)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        when (obj.optString("k")) {
+                            "h" -> blocks.add(RawBlock.Head(obj.optInt("l", 2).coerceIn(1, 6), annotated))
+                            "q" -> blocks.add(RawBlock.Quote(annotated))
+                            else -> blocks.add(RawBlock.Para(annotated))
+                        }
+                    }
+                }
+            }
+            blocks
+        }.getOrNull()
+    }
+
+    private fun parseWithJsoup(html: String): List<RawBlock> {
+        val doc = Jsoup.parse(html)
+        doc.select("script, style, noscript, nav, iframe").remove()
+        val body = doc.body() ?: return emptyList()
+
+        val rawBlocks = mutableListOf<RawBlock>()
+        collectBlocks(body, rawBlocks)
+
+        if (rawBlocks.isEmpty()) {
+            val fallback = body.text().trim()
+            if (fallback.isNotEmpty()) {
+                fallback.split(Regex("\\n\\s*\\n")).forEach { para ->
+                    val clean = para.trim()
+                    if (clean.isNotEmpty()) {
+                        rawBlocks.add(RawBlock.Para(AnnotatedString(clean)))
+                    }
+                }
+            }
+        }
+        return rawBlocks
     }
 
     private sealed interface RawBlock {
