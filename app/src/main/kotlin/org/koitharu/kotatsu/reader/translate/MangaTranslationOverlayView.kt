@@ -68,14 +68,25 @@ class MangaTranslationOverlayView(
 	private val featherRect = RectF()
 	private val pillRect = RectF()
 
-	private val stateListener = object : SubsamplingScaleImageView.DefaultOnStateChangedListener() {
-		override fun onCenterChanged(newCenter: PointF?, origin: Int) {
-			invalidate()
-		}
+	private var lastScale = Float.NaN
+	private var lastCenterX = Float.NaN
+	private var lastCenterY = Float.NaN
 
-		override fun onScaleChanged(newScale: Float, origin: Int) {
-			invalidate()
+	private val preDrawListener = android.view.ViewTreeObserver.OnPreDrawListener {
+		val imageView = ssiv
+		if (imageView != null && visibility == VISIBLE && imageView.isReady) {
+			val s = imageView.scale
+			val c = imageView.center
+			val cx = c?.x ?: Float.NaN
+			val cy = c?.y ?: Float.NaN
+			if (s != lastScale || cx != lastCenterX || cy != lastCenterY) {
+				lastScale = s
+				lastCenterX = cx
+				lastCenterY = cy
+				invalidate()
+			}
 		}
+		true
 	}
 
 	private val layoutListener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -92,13 +103,17 @@ class MangaTranslationOverlayView(
 		if (ssiv === view) return
 		detach()
 		ssiv = view
-		view.addOnStateChangedListener(stateListener)
+		view.viewTreeObserver.addOnPreDrawListener(preDrawListener)
 		view.addOnLayoutChangeListener(layoutListener)
 	}
 
 	fun detach() {
-		ssiv?.removeOnStateChangedListener(stateListener)
-		ssiv?.removeOnLayoutChangeListener(layoutListener)
+		ssiv?.let { v ->
+			if (v.viewTreeObserver.isAlive) {
+				v.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+			}
+			v.removeOnLayoutChangeListener(layoutListener)
+		}
 		ssiv = null
 	}
 
