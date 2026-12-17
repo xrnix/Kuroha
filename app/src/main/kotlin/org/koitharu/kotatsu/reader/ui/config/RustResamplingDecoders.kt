@@ -5,22 +5,26 @@ import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
+import android.util.Log
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.decoder.DecoderFactory
+import com.davemorrissey.labs.subscaleview.decoder.ImageDecoder
 import com.davemorrissey.labs.subscaleview.decoder.ImageRegionDecoder
 import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
 import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
 import java.nio.ByteBuffer
 
+private const val TAG = "KurohaScaling"
+
 /**
  * Wraps SSIV's region decoder to perform high-quality ARM NEON SIMD resampling via Rust
  * (`fast_image_resize`):
- * - Downsampling (`sampleSize > 1`): decodes at higher resolution and resamples with
- *   Lanczos3 / Lanczos2 / Mitchell + optional 16-bit linear-light sRGB conversion to
- *   eliminate halftone/screentone moiré.
- * - Upsampling (`sampleSize == 1` on small/low-res pages when `stretchSmallImages` is on):
- *   upsamples tiles cleanly using Lanczos3 / Mitchell / Nearest so SSIV renders crisp native pixels.
+ * - Downsampling (`downsamplingKernel != DEFAULT`): handles both `sampleSize > 1` tiles AND
+ *   unzoomed `sampleSize == 1` tiles whose source width exceeds the screen width (e.g. 1200–2159px
+ *   manga pages on a 1080p display), with optional 16-bit linear-light sRGB conversion.
+ * - Upsampling (`upsamplingMode != BILINEAR` or `stretchSmallImages`): upsamples small/low-res
+ *   pages to screen width using Lanczos3 / Mitchell / Nearest / Bilinear.
  */
 class RustResamplingRegionDecoder(
 	private val delegate: ImageRegionDecoder,
@@ -38,12 +42,12 @@ class RustResamplingRegionDecoder(
 	private var displayWidth: Int = 0
 
 	override fun init(context: Context, uri: Uri): Point {
-		displayWidth = context.resources.displayMetrics.widthPixels
+		displayWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
 		return delegate.init(context, uri).also { sourceWidth = it.x }
 	}
 
 	override fun init(context: Context, source: ImageSource): Point {
-		displayWidth = context.resources.displayMetrics.widthPixels
+		displayWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
 		return delegate.init(context, source).also { sourceWidth = it.x }
 	}
 
@@ -57,7 +61,7 @@ class RustResamplingRegionDecoder(
 			return delegate.decodeRegion(sRect, sampleSize)
 		}
 
-		// 1. High-quality Rust SIMD downsampling
+		// 1A. High-quality Rust SIMD downsampling for sampleSize > 1 tiles
 		if (sampleSize > 1 && downsamplingKernel != ReaderDownsamplingKernel.DEFAULT) {
 			val dstW = (sRect.width() / sampleSize).coerceAtLeast(1)
 			val dstH = (sRect.height() / sampleSize).coerceAtLeast(1)
@@ -77,6 +81,7 @@ class RustResamplingRegionDecoder(
 								kernelId = downsamplingKernel.nativeKernelId,
 								linearLight = linearLight,
 								targetConfig = targetConfig,
+								label = "downsample(ss=$sampleSize,kernel=$downsamplingKernel,linear=$linearLight)",
 							)?.also { raw.recycle() } ?: raw
 						}
 					} catch (t: Throwable) {
@@ -90,36 +95,82 @@ class RustResamplingRegionDecoder(
 			}
 		}
 
-		// 2. High-quality Rust SIMD upsampling for small/low-res pages
-		if (sampleSize == 1 && stretchSmallImages && upsamplingMode != ReaderUpsamplingMode.BILINEAR) {
-			val sw = sourceWidth
-			val dw = displayWidth
-			if (sw in 64 until dw) {
-				val factor = (dw.toFloat() / sw.toFloat()).coerceAtMost(2.0f)
-				if (factor >= 1.2f) {
-					val dstW = (sRect.width() * factor).toInt().coerceAtLeast(1)
-					val dstH = (sRect.height() * factor).toInt().coerceAtLeast(1)
-					if (dstW.toLong() * dstH.toLong() <= MAX_UPSAMPLE_PIXELS) {
-						val upsampled = runCatching {
-							val raw = delegate.decodeRegion(sRect, 1)
-							try {
-								resampleBitmap(
-									src = raw,
-									dstW = dstW,
-									dstH = dstH,
-									kernelId = upsamplingMode.nativeKernelId,
-									linearLight = false,
-									targetConfig = targetConfig,
-								)?.also { raw.recycle() } ?: raw
-							} catch (t: Throwable) {
-								raw.recycle()
-								throw t
-							}
-						}.getOrNull()
-						if (upsampled != null) {
-							return upsampled
+		// 1B. High-quality Rust SIMD downsampling for unzoomed 1200–2159px pages (where SSIV uses sampleSize=1)
+		val sw = sourceWidth
+		val dw = displayWidth
+		if (
+			sampleSize == 1 &&
+			downsamplingKernel != ReaderDownsamplingKernel.DEFAULT &&
+			sw > dw &&
+			sRect.width() >= (sw * 0.85f).toInt()
+		) {
+			val scale = dw.toFloat() / sw.toFloat()
+			if (scale in 0.25f..0.95f) {
+				val dstW = (sRect.width() * scale).toInt().coerceAtLeast(1)
+				val dstH = (sRect.height() * scale).toInt().coerceAtLeast(1)
+				val srcPixels = sRect.width().toLong() * sRect.height().toLong()
+				if (srcPixels in 1L..MAX_SOURCE_PIXELS && dstW < sRect.width() && dstH < sRect.height()) {
+					val resampled = runCatching {
+						val raw = delegate.decodeRegion(sRect, 1)
+						try {
+							resampleBitmap(
+								src = raw,
+								dstW = dstW,
+								dstH = dstH,
+								kernelId = downsamplingKernel.nativeKernelId,
+								linearLight = linearLight,
+								targetConfig = targetConfig,
+								label = "downsample-fit(kernel=$downsamplingKernel,linear=$linearLight)",
+							)?.also { raw.recycle() } ?: raw
+						} catch (t: Throwable) {
+							raw.recycle()
+							throw t
 						}
+					}.getOrNull()
+					if (resampled != null) {
+						return resampled
 					}
+				}
+			}
+		}
+
+		// 2. High-quality Rust SIMD upsampling for small/low-res pages or Nearest Neighbour zoom
+		val shouldUpsampleSmall = sampleSize == 1 &&
+			sw in 64 until dw &&
+			(upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)
+		val shouldUpsampleNearestZoom = sampleSize == 1 &&
+			upsamplingMode == ReaderUpsamplingMode.NEAREST &&
+			sw >= dw &&
+			sRect.width() < (sw * 0.85f).toInt()
+
+		if (shouldUpsampleSmall || shouldUpsampleNearestZoom) {
+			val factor = if (shouldUpsampleSmall) {
+				(dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+			} else {
+				2.0f
+			}
+			val dstW = (sRect.width() * factor).toInt().coerceAtLeast(1)
+			val dstH = (sRect.height() * factor).toInt().coerceAtLeast(1)
+			if (dstW.toLong() * dstH.toLong() <= MAX_UPSAMPLE_PIXELS) {
+				val upsampled = runCatching {
+					val raw = delegate.decodeRegion(sRect, 1)
+					try {
+						resampleBitmap(
+							src = raw,
+							dstW = dstW,
+							dstH = dstH,
+							kernelId = upsamplingMode.nativeKernelId,
+							linearLight = false,
+							targetConfig = targetConfig,
+							label = "upsample(mode=$upsamplingMode,stretch=$stretchSmallImages)",
+						)?.also { raw.recycle() } ?: raw
+					} catch (t: Throwable) {
+						raw.recycle()
+						throw t
+					}
+				}.getOrNull()
+				if (upsampled != null) {
+					return upsampled
 				}
 			}
 		}
@@ -147,8 +198,8 @@ class RustResamplingRegionDecoder(
 	}
 
 	companion object {
-		private const val MAX_SOURCE_PIXELS = 12_000_000L
-		private const val MAX_UPSAMPLE_PIXELS = 6_000_000L
+		internal const val MAX_SOURCE_PIXELS = 12_000_000L
+		internal const val MAX_UPSAMPLE_PIXELS = 6_000_000L
 
 		fun resampleBitmap(
 			src: Bitmap,
@@ -157,8 +208,10 @@ class RustResamplingRegionDecoder(
 			kernelId: Int,
 			linearLight: Boolean,
 			targetConfig: Bitmap.Config,
+			label: String,
 		): Bitmap? {
 			if (dstW <= 0 || dstH <= 0) return null
+			val t0 = System.nanoTime()
 			val rgbaSrc = if (src.config == Bitmap.Config.ARGB_8888) {
 				src
 			} else {
@@ -180,6 +233,8 @@ class RustResamplingRegionDecoder(
 
 				val argbOut = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
 				argbOut.copyPixelsFromBuffer(ByteBuffer.wrap(dstBytes))
+				val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+				Log.d(TAG, "$label ${rgbaSrc.width}x${rgbaSrc.height} -> ${dstW}x${dstH} in %.1f ms".format(elapsedMs))
 				return if (targetConfig == Bitmap.Config.RGB_565) {
 					val rgb565 = argbOut.copy(Bitmap.Config.RGB_565, false)
 					if (rgb565 != null) {
@@ -197,5 +252,106 @@ class RustResamplingRegionDecoder(
 				}
 			}
 		}
+	}
+}
+
+/**
+ * Wraps SSIV's full-image decoder (used for non-tiled / small pages) so upsampling and downsampling
+ * apply consistently even when SSIV does not tile the image.
+ */
+class RustResamplingImageDecoder(
+	private val delegate: ImageDecoder,
+	private val targetConfig: Bitmap.Config,
+	private val downsamplingKernel: ReaderDownsamplingKernel,
+	private val upsamplingMode: ReaderUpsamplingMode,
+	private val linearLight: Boolean,
+	private val stretchSmallImages: Boolean,
+) : ImageDecoder {
+
+	override fun decode(context: Context, source: ImageSource): Bitmap {
+		val raw = delegate.decode(context, source)
+		return processBitmap(context, raw)
+	}
+
+	override fun decode(context: Context, uri: Uri): Bitmap {
+		val raw = delegate.decode(context, uri)
+		return processBitmap(context, raw)
+	}
+
+	private fun processBitmap(context: Context, raw: Bitmap): Bitmap {
+		if (!KurohaRustBridge.isLoaded) return raw
+		val dw = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+		val sw = raw.width
+		val sh = raw.height
+		if (sw <= 0 || sh <= 0) return raw
+
+		// Downsample oversized full-image bitmap
+		if (downsamplingKernel != ReaderDownsamplingKernel.DEFAULT && sw > dw) {
+			val scale = dw.toFloat() / sw.toFloat()
+			if (scale in 0.2f..0.95f && sw.toLong() * sh.toLong() <= RustResamplingRegionDecoder.MAX_SOURCE_PIXELS) {
+				val dstW = (sw * scale).toInt().coerceAtLeast(1)
+				val dstH = (sh * scale).toInt().coerceAtLeast(1)
+				val out = runCatching {
+					RustResamplingRegionDecoder.resampleBitmap(
+						src = raw,
+						dstW = dstW,
+						dstH = dstH,
+						kernelId = downsamplingKernel.nativeKernelId,
+						linearLight = linearLight,
+						targetConfig = targetConfig,
+						label = "full-downsample(kernel=$downsamplingKernel,linear=$linearLight)",
+					)
+				}.getOrNull()
+				if (out != null) {
+					raw.recycle()
+					return out
+				}
+			}
+		}
+
+		// Upsample small full-image bitmap
+		if (sw in 64 until dw && (upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)) {
+			val factor = (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+			val dstW = (sw * factor).toInt().coerceAtLeast(1)
+			val dstH = (sh * factor).toInt().coerceAtLeast(1)
+			if (dstW.toLong() * dstH.toLong() <= RustResamplingRegionDecoder.MAX_UPSAMPLE_PIXELS) {
+				val out = runCatching {
+					RustResamplingRegionDecoder.resampleBitmap(
+						src = raw,
+						dstW = dstW,
+						dstH = dstH,
+						kernelId = upsamplingMode.nativeKernelId,
+						linearLight = false,
+						targetConfig = targetConfig,
+						label = "full-upsample(mode=$upsamplingMode,stretch=$stretchSmallImages)",
+					)
+				}.getOrNull()
+				if (out != null) {
+					raw.recycle()
+					return out
+				}
+			}
+		}
+
+		return raw
+	}
+
+	data class Factory(
+		val delegate: DecoderFactory<out ImageDecoder>,
+		override val bitmapConfig: Bitmap.Config,
+		val downsamplingKernel: ReaderDownsamplingKernel,
+		val upsamplingMode: ReaderUpsamplingMode,
+		val linearLight: Boolean,
+		val stretchSmallImages: Boolean,
+	) : DecoderFactory<ImageDecoder> {
+
+		override fun make(): ImageDecoder = RustResamplingImageDecoder(
+			delegate = delegate.make(),
+			targetConfig = bitmapConfig,
+			downsamplingKernel = downsamplingKernel,
+			upsamplingMode = upsamplingMode,
+			linearLight = linearLight,
+			stretchSmallImages = stretchSmallImages,
+		)
 	}
 }

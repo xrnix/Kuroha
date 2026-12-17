@@ -587,7 +587,7 @@ fun ExpressiveOptionGroupItem(
 			.fillMaxWidth()
 			.heightIn(min = 52.dp)
 			.clip(shape)
-			.then(if (isSingle) Modifier else Modifier.background(colors.background))
+			.then(if (isSingle) Modifier else Modifier.background(colors.surfaceContainerLowest))
 			.then(
 				if (onClick != null) {
 					Modifier.clickable(enabled = enabled, onClick = onClick)

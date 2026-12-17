@@ -88,7 +88,8 @@ data class ReaderSettings(
 		ReaderUpscaleEffect.apply(ssiv, upsamplingMode, isReaderUpscaleEnabled)
 		val config = bitmapConfig
 		val needsRustDecoder = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT ||
-			(isStretchSmallImages && upsamplingMode != ReaderUpsamplingMode.BILINEAR)
+			upsamplingMode != ReaderUpsamplingMode.BILINEAR ||
+			isStretchSmallImages
 		val currentUnwrapped = (ssiv.regionDecoderFactory as? MaskedRegionDecoder.Factory)?.delegate
 			?: ssiv.regionDecoderFactory
 
@@ -105,14 +106,23 @@ data class ReaderSettings(
 		}
 
 		return if (!matches) {
-			val baseFactory = if (ssiv.context.isLowRamDevice()) {
+			val baseRegionFactory = if (ssiv.context.isLowRamDevice()) {
 				SkiaImageRegionDecoder.Factory(config)
 			} else {
 				SkiaPooledImageRegionDecoder.Factory(config)
 			}
-			ssiv.regionDecoderFactory = if (needsRustDecoder) {
-				RustResamplingRegionDecoder.Factory(
-					delegate = baseFactory,
+			val baseImageFactory = SkiaImageDecoder.Factory(config)
+			if (needsRustDecoder) {
+				ssiv.regionDecoderFactory = RustResamplingRegionDecoder.Factory(
+					delegate = baseRegionFactory,
+					bitmapConfig = config,
+					downsamplingKernel = downsamplingKernel,
+					upsamplingMode = upsamplingMode,
+					linearLight = isLinearLightDownsampling,
+					stretchSmallImages = isStretchSmallImages,
+				)
+				ssiv.bitmapDecoderFactory = RustResamplingImageDecoder.Factory(
+					delegate = baseImageFactory,
 					bitmapConfig = config,
 					downsamplingKernel = downsamplingKernel,
 					upsamplingMode = upsamplingMode,
@@ -120,9 +130,9 @@ data class ReaderSettings(
 					stretchSmallImages = isStretchSmallImages,
 				)
 			} else {
-				baseFactory
+				ssiv.regionDecoderFactory = baseRegionFactory
+				ssiv.bitmapDecoderFactory = baseImageFactory
 			}
-			ssiv.bitmapDecoderFactory = SkiaImageDecoder.Factory(config)
 			true
 		} else {
 			false

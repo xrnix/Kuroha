@@ -3,6 +3,7 @@ package org.koitharu.kotatsu.reader.ui.config
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.util.Log
 import android.view.View
 import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
 
@@ -35,25 +36,31 @@ object ReaderUpscaleEffect {
 		}
 	"""
 
+	private const val TAG = "KurohaScaling"
+
 	fun apply(view: View, upsamplingMode: ReaderUpsamplingMode, isGpuSharpenEnabled: Boolean) {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+			Log.d(TAG, "AGSL CAS skipped: SDK ${Build.VERSION.SDK_INT} < 33")
 			return
 		}
 		val sharpness = when {
-			isGpuSharpenEnabled -> 0.70f
-			upsamplingMode == ReaderUpsamplingMode.LANCZOS3 -> 0.50f
-			upsamplingMode == ReaderUpsamplingMode.MITCHELL -> 0.30f
+			isGpuSharpenEnabled -> 0.85f
+			upsamplingMode == ReaderUpsamplingMode.LANCZOS3 -> 0.45f
+			upsamplingMode == ReaderUpsamplingMode.MITCHELL -> 0.25f
 			else -> 0f
 		}
 		if (sharpness <= 0f) {
 			view.setRenderEffect(null)
+			Log.d(TAG, "AGSL CAS cleared (mode=$upsamplingMode, ai=$isGpuSharpenEnabled)")
 			return
 		}
 		runCatching {
 			val shader = RuntimeShader(CAS_AGSL)
 			shader.setFloatUniform("sharpness", sharpness)
 			view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+			Log.d(TAG, "AGSL CAS applied (sharpness=$sharpness, mode=$upsamplingMode, ai=$isGpuSharpenEnabled)")
 		}.onFailure {
+			Log.w(TAG, "AGSL CAS failed", it)
 			view.setRenderEffect(null)
 		}
 	}
