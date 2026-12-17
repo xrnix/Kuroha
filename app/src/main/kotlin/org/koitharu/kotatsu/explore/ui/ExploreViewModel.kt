@@ -32,6 +32,7 @@ import org.koitharu.kotatsu.explore.data.SourcePreset
 import org.koitharu.kotatsu.explore.data.SourcePresetsRepository
 import org.koitharu.kotatsu.explore.domain.ExploreRepository
 import org.koitharu.kotatsu.explore.ui.model.ExploreButtons
+import org.koitharu.kotatsu.explore.ui.model.ExploreSourcesHeader
 import org.koitharu.kotatsu.explore.ui.model.MangaSourceItem
 import org.koitharu.kotatsu.explore.ui.model.RecommendationsItem
 import org.koitharu.kotatsu.list.ui.model.EmptyHint
@@ -39,6 +40,9 @@ import org.koitharu.kotatsu.list.ui.model.ListHeader
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingState
 import org.koitharu.kotatsu.list.ui.model.MangaCompactListModel
+import org.koitharu.kotatsu.novel.NovelMangaSource
+import org.koitharu.kotatsu.novel.addon.NovelAddonManager
+import org.koitharu.kotatsu.novel.addon.NovelAddonStatus
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.sourcescore.domain.SourceRanker
@@ -56,6 +60,7 @@ class ExploreViewModel @Inject constructor(
 	private val shortcutManager: AppShortcutManager,
 	private val sourceRanker: SourceRanker,
 	private val dismissals: DiscoverDismissals,
+	private val novelAddonManager: NovelAddonManager,
 ) : BaseViewModel() {
 
 	val isGrid = settings.observeAsStateFlow(
@@ -86,6 +91,22 @@ class ExploreViewModel @Inject constructor(
 	val onActionDone = MutableEventFlow<ReversibleAction>()
 	val onShowSuggestionsTip = MutableEventFlow<Unit>()
 	private val isRandomLoading = MutableStateFlow(false)
+	private val isNovelTabSelected = MutableStateFlow(false)
+
+	val isNovelTab: StateFlow<Boolean>
+		get() = isNovelTabSelected
+
+	fun selectSourceTab(isNovel: Boolean) {
+		isNovelTabSelected.value = isNovel
+	}
+
+	private val novelTabStateFlow: Flow<Pair<Boolean, Boolean>> = combine(
+		novelAddonManager.status,
+		isNovelTabSelected,
+	) { status, selected ->
+		val enabled = status is NovelAddonStatus.Installed && status.enabled
+		enabled to (enabled && selected)
+	}
 
 	val presets: StateFlow<List<SourcePreset>> = presetsRepository.observeAll()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
@@ -202,33 +223,51 @@ class ExploreViewModel @Inject constructor(
 		observeSourcesForDisplay(),
 		isGrid,
 		isRandomLoading,
-		isAllSourcesEnabled,
 		activePresetFlow,
-	) { sources, grid, randomLoading, allSourcesEnabled, activePreset ->
-		buildList(sources, grid, randomLoading, allSourcesEnabled, activePreset)
+		novelTabStateFlow,
+	) { sources, grid, randomLoading, activePreset, novelTabState ->
+		buildList(sources, grid, randomLoading, activePreset, novelTabState)
 	}.withErrorHandling()
 
 	private suspend fun buildList(
 		sources: List<MangaSourceInfo>,
 		isGrid: Boolean,
 		randomLoading: Boolean,
-		allSourcesEnabled: Boolean,
 		activePreset: SourcePreset?,
+		novelTabState: Pair<Boolean, Boolean>,
 	): List<ListModel> {
-		val result = ArrayList<ListModel>(sources.size + 2)
+		val (showNovelToggle, isNovelSelected) = novelTabState
+		val visibleSources = if (isNovelSelected) {
+			sources.filter { it.mangaSource is NovelMangaSource || it.name.startsWith(NovelMangaSource.PREFIX) }
+		} else {
+			sources.filterNot { it.mangaSource is NovelMangaSource || it.name.startsWith(NovelMangaSource.PREFIX) }
+		}
+		val result = ArrayList<ListModel>(visibleSources.size + 3)
 		result += ExploreButtons(randomLoading, activePreset?.title)
-		if (sources.isNotEmpty()) {
-			result += ListHeader(
-				textRes = R.string.remote_sources,
-				buttonTextRes = R.string.sources,
-				secondaryButtonTextRes = R.string.extensions,
+		if (showNovelToggle || visibleSources.isNotEmpty()) {
+			result += ExploreSourcesHeader(
+				showNovelToggle = showNovelToggle,
+				isNovelSelected = isNovelSelected,
 			)
+		}
+		if (visibleSources.isNotEmpty()) {
 			// Markers come from the community score, ranked within this user's language. A failure
 			// here just means no markers - it must never cost the source list itself.
-			val trending = runCatchingCancellable {
-				sourceRanker.trendingSources(sources.map { it.mangaSource })
-			}.getOrDefault(emptySet())
-			sources.mapTo(result) { MangaSourceItem(it, isGrid, it.name in trending) }
+			val trending = if (isNovelSelected) {
+				emptySet()
+			} else {
+				runCatchingCancellable {
+					sourceRanker.trendingSources(visibleSources.map { it.mangaSource })
+				}.getOrDefault(emptySet())
+			}
+			visibleSources.mapTo(result) { MangaSourceItem(it, isGrid, it.name in trending) }
+		} else if (isNovelSelected) {
+			result += EmptyHint(
+				icon = R.drawable.ic_empty_common,
+				textPrimary = R.string.no_novel_sources,
+				textSecondary = R.string.no_novel_sources_text,
+				actionStringRes = R.string.novel_extensions,
+			)
 		} else {
 			result += EmptyHint(
 				icon = R.drawable.ic_empty_common,

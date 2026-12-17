@@ -332,6 +332,9 @@ class SourcesCatalogActivity : BaseActivity<ActivitySourcesCatalogBinding>(),
 			}
 		}
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = false)
+		if (intent?.getBooleanExtra(SourcesCatalogFragment.ARG_ONLY_NOVELS, false) == true) {
+			setTitle(R.string.novel_extensions)
+		}
 		pagesAdapter = SourcesCatalogPagesAdapter(
 			extensionActionListener = this,
 			headerClickListener = this,

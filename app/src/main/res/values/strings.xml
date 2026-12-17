@@ -2125,4 +2125,9 @@ Optional — skip it and you appear as anon.</string>
 	<string name="novel_addon_required_hint">Enable the Novel Reader add-on in Settings → Add-ons first</string>
 	<string name="hide_decimal_chapters">Hide decimal chapters</string>
 	<string name="hide_decimal_chapters_summary">Hide fractional chapters (e.g. 19.1, 19.2) by default across manga and novels; can be overridden per title</string>
+	<string name="explore_tab_manga">Manga</string>
+	<string name="explore_tab_novels">Novels</string>
+	<string name="novel_extensions">Novel extensions</string>
+	<string name="no_novel_sources">No novel sources</string>
+	<string name="no_novel_sources_text">Install novel extensions to browse and read light novels</string>
 </resources>

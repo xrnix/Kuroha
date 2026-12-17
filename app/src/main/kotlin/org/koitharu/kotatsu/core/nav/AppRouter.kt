@@ -239,6 +239,13 @@ class AppRouter private constructor(
 
     fun openSourcesCatalog() = startActivity(SourcesCatalogActivity::class.java)
 
+    fun openNovelExtensionsCatalog() {
+        startActivity(
+            Intent(contextOrNull(), SourcesCatalogActivity::class.java)
+                .putExtra(org.koitharu.kotatsu.settings.sources.catalog.SourcesCatalogFragment.ARG_ONLY_NOVELS, true),
+        )
+    }
+
     fun openExtensionStores() = startActivity(org.koitharu.kotatsu.settings.sources.catalog.stores.ExtensionStoresActivity::class.java)
 
     fun openDownloads() = startActivity(DownloadsActivity::class.java)

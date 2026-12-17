@@ -112,6 +112,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -1393,55 +1395,66 @@ internal fun KurohaNovelReaderScreen(
 										verticalAlignment = Alignment.CenterVertically,
 										horizontalArrangement = Arrangement.spacedBy(4.dp),
 									) {
-										Canvas(modifier = Modifier.size(width = 21.dp, height = 11.dp)) {
+										Canvas(modifier = Modifier.size(width = 23.dp, height = 11.dp)) {
 											val h = size.height
-											val bodyW = h * 1.65f
-											val nubGap = h * 0.08f
+											val bodyW = h * 1.82f
+											val nubGap = h * 0.10f
 											val nubW = (size.width - bodyW - nubGap).coerceAtLeast(1.5f)
-											val nubH = h * 0.44f
-											val stroke = (h * 0.12f).coerceAtLeast(1.2f)
-											val cornerR = CornerRadius(h * 0.28f, h * 0.28f)
-											drawRoundRect(
-												color = infoTint,
-												topLeft = Offset(stroke / 2f, stroke / 2f),
-												size = Size(bodyW - stroke, h - stroke),
-												cornerRadius = cornerR,
-												style = Stroke(width = stroke),
-											)
-											drawRoundRect(
-												color = infoTint,
-												topLeft = Offset(bodyW + nubGap, (h - nubH) / 2f),
-												size = Size(nubW, nubH),
-												cornerRadius = CornerRadius(nubW * 0.8f, nubW * 0.8f),
-											)
+											val nubH = h * 0.42f
+											val cornerR = CornerRadius(h * 0.30f, h * 0.30f)
 											val fillFrac = batteryPercent.coerceIn(0, 100) / 100f
-											val inset = stroke * 1.45f
-											val innerMaxW = (bodyW - inset * 2f).coerceAtLeast(0f)
-											if (fillFrac > 0f && innerMaxW > 0f) {
-												val fillW = (innerMaxW * fillFrac).coerceAtLeast((h - inset * 2f) * 0.35f).coerceAtMost(innerMaxW)
-												val innerR = (h * 0.28f - stroke * 0.7f).coerceAtLeast(1f)
-												drawRoundRect(
-													color = infoTint,
-													topLeft = Offset(inset, inset),
-													size = Size(fillW, (h - inset * 2f).coerceAtLeast(1f)),
-													cornerRadius = CornerRadius(innerR, innerR),
+											val trackColor = infoTint.copy(alpha = infoTint.alpha * 0.34f)
+											val fillColor = when {
+												batteryPercent in 0..15 && !isBatteryCharging -> Color(0xFFEF5350)
+												else -> infoTint
+											}
+											val bodyPath = Path().apply {
+												addRoundRect(
+													RoundRect(
+														left = 0f,
+														top = 0f,
+														right = bodyW,
+														bottom = h,
+														cornerRadius = cornerR,
+													),
 												)
 											}
+											// Material 3 Expressive translucent capsule track
+											drawPath(bodyPath, color = trackColor)
+											// Clipped full-height interior fill hugging the capsule corners
+											if (fillFrac > 0f) {
+												clipPath(bodyPath) {
+													drawRect(
+														color = fillColor,
+														topLeft = Offset.Zero,
+														size = Size(bodyW * fillFrac, h),
+													)
+												}
+											}
+											// Integrated right-side positive terminal nub
+											drawRoundRect(
+												color = if (batteryPercent >= 98) fillColor else trackColor,
+												topLeft = Offset(bodyW + nubGap, (h - nubH) / 2f),
+												size = Size(nubW, nubH),
+												cornerRadius = CornerRadius(nubW * 0.5f, nubW * 0.5f),
+											)
+											// Material charging bolt centered over capsule
 											if (isBatteryCharging) {
 												val cx = bodyW / 2f
 												val cy = h / 2f
-												val bh = h * 0.56f
-												val bw = h * 0.34f
+												val bh = h * 0.72f
+												val bw = h * 0.44f
 												val bolt = Path().apply {
-													moveTo(cx + bw * 0.10f, cy - bh * 0.50f)
-													lineTo(cx - bw * 0.45f, cy + bh * 0.06f)
-													lineTo(cx - bw * 0.02f, cy + bh * 0.06f)
+													moveTo(cx + bw * 0.12f, cy - bh * 0.50f)
+													lineTo(cx - bw * 0.46f, cy + bh * 0.08f)
+													lineTo(cx - bw * 0.04f, cy + bh * 0.08f)
 													lineTo(cx - bw * 0.14f, cy + bh * 0.50f)
-													lineTo(cx + bw * 0.45f, cy - bh * 0.06f)
-													lineTo(cx + bw * 0.02f, cy - bh * 0.06f)
+													lineTo(cx + bw * 0.46f, cy - bh * 0.08f)
+													lineTo(cx + bw * 0.04f, cy - bh * 0.08f)
 													close()
 												}
-												drawPath(bolt, color = if (fillFrac > 0.5f) palette.bg else infoTint)
+												drawPath(bolt, color = palette.bg, style = Stroke(width = h * 0.16f))
+												drawPath(bolt, color = if (fillFrac >= 0.5f) palette.bg else infoTint)
 											}
 										}
 										Text(

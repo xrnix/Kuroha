@@ -67,6 +67,7 @@ class ReaderInfoBarView @JvmOverloads constructor(
 	private val batteryBodyRect = RectF()
 	private val batteryFillRect = RectF()
 	private val batteryNubRect = RectF()
+	private val batteryClipPath = Path()
 	private val boltPath = Path()
 
 	private var currentTextColor: Int = Color.TRANSPARENT
@@ -314,23 +315,17 @@ class ReaderInfoBarView @JvmOverloads constructor(
 		centerY: Float,
 		glyphHeight: Float,
 	): Float {
-		val bodyWidth = glyphHeight * 1.72f
-		val nubGap = glyphHeight * 0.08f
-		val nubWidth = glyphHeight * 0.16f
-		val nubHeight = glyphHeight * 0.44f
+		val bodyWidth = glyphHeight * 1.82f
+		val nubGap = glyphHeight * 0.10f
+		val nubWidth = (glyphHeight * 0.14f).coerceAtLeast(2f)
+		val nubHeight = glyphHeight * 0.42f
 		val totalWidth = bodyWidth + nubGap + nubWidth
-		val stroke = (glyphHeight * 0.11f).coerceAtLeast(1.4f)
-		val cornerR = glyphHeight * 0.28f
+		val cornerR = glyphHeight * 0.30f
 
 		val left = rightX - totalWidth
 		val top = centerY - glyphHeight / 2f
 		val bottom = centerY + glyphHeight / 2f
-		batteryBodyRect.set(
-			left + stroke / 2f,
-			top + stroke / 2f,
-			left + bodyWidth - stroke / 2f,
-			bottom - stroke / 2f,
-		)
+		batteryBodyRect.set(left, top, left + bodyWidth, bottom)
 		batteryNubRect.set(
 			left + bodyWidth + nubGap,
 			centerY - nubHeight / 2f,
@@ -338,68 +333,71 @@ class ReaderInfoBarView @JvmOverloads constructor(
 			centerY + nubHeight / 2f,
 		)
 
+		val fillFrac = batteryLevel.coerceIn(0, 100) / 100f
+		val baseAlpha = Color.alpha(currentTextColor)
+		val trackColor = ColorUtils.setAlphaComponent(currentTextColor, (baseAlpha * 0.34f).toInt().coerceIn(32, 255))
+		val fillColor = if (batteryLevel in 0..15 && !isBatteryCharging) {
+			ColorUtils.setAlphaComponent(0xFFEF5350.toInt(), baseAlpha)
+		} else {
+			currentTextColor
+		}
+
 		if (!drawBackground) {
 			batteryPaint.color = currentOutlineColor
 			batteryPaint.style = Paint.Style.STROKE
-			batteryPaint.strokeWidth = stroke + paint.strokeWidth * 1.2f
+			batteryPaint.strokeWidth = paint.strokeWidth * 1.15f
 			canvas.drawRoundRect(batteryBodyRect, cornerR, cornerR, batteryPaint)
 			batteryPaint.style = Paint.Style.FILL
 			canvas.drawRoundRect(
-				batteryNubRect.left - paint.strokeWidth * 0.4f,
-				batteryNubRect.top - paint.strokeWidth * 0.4f,
-				batteryNubRect.right + paint.strokeWidth * 0.4f,
-				batteryNubRect.bottom + paint.strokeWidth * 0.4f,
+				batteryNubRect.left - paint.strokeWidth * 0.35f,
+				batteryNubRect.top - paint.strokeWidth * 0.35f,
+				batteryNubRect.right + paint.strokeWidth * 0.35f,
+				batteryNubRect.bottom + paint.strokeWidth * 0.35f,
 				nubWidth,
 				nubWidth,
 				batteryPaint,
 			)
 		}
 
-		// Outer capsule stroke
-		batteryPaint.color = currentTextColor
-		batteryPaint.style = Paint.Style.STROKE
-		batteryPaint.strokeWidth = stroke
-		canvas.drawRoundRect(batteryBodyRect, cornerR, cornerR, batteryPaint)
-
-		// Positive terminal nub on right
+		// Material 3 Expressive translucent capsule track
+		batteryClipPath.reset()
+		batteryClipPath.addRoundRect(batteryBodyRect, cornerR, cornerR, Path.Direction.CW)
 		batteryPaint.style = Paint.Style.FILL
-		canvas.drawRoundRect(batteryNubRect, nubWidth * 0.8f, nubWidth * 0.8f, batteryPaint)
+		batteryPaint.color = trackColor
+		canvas.drawPath(batteryClipPath, batteryPaint)
 
-		// Dynamic fill proportional to remaining battery percentage
-		val fillFrac = batteryLevel.coerceIn(0, 100) / 100f
-		val inset = stroke * 1.45f
-		val innerLeft = left + inset
-		val innerTop = top + inset
-		val innerRightMax = left + bodyWidth - inset
-		val innerBottom = bottom - inset
-		val innerWidthMax = (innerRightMax - innerLeft).coerceAtLeast(0f)
-		if (fillFrac > 0f && innerWidthMax > 0f) {
-			val fillW = (innerWidthMax * fillFrac).coerceAtLeast((innerBottom - innerTop) * 0.35f).coerceAtMost(innerWidthMax)
-			batteryFillRect.set(innerLeft, innerTop, innerLeft + fillW, innerBottom)
-			val innerR = (cornerR - stroke * 0.7f).coerceAtLeast(1.5f)
-			batteryPaint.color = currentTextColor
-			batteryPaint.style = Paint.Style.FILL
-			canvas.drawRoundRect(batteryFillRect, innerR, innerR, batteryPaint)
+		// Clipped full-height interior fill hugging the capsule corners
+		if (fillFrac > 0f) {
+			val saveCount = canvas.save()
+			canvas.clipPath(batteryClipPath)
+			batteryFillRect.set(left, top, left + bodyWidth * fillFrac, bottom)
+			batteryPaint.color = fillColor
+			canvas.drawRect(batteryFillRect, batteryPaint)
+			canvas.restoreToCount(saveCount)
 		}
 
-		// Charging bolt glyph when plugged in
+		// Integrated right-side positive terminal nub
+		batteryPaint.color = if (batteryLevel >= 98) fillColor else trackColor
+		canvas.drawRoundRect(batteryNubRect, nubWidth * 0.5f, nubWidth * 0.5f, batteryPaint)
+
+		// Material charging bolt centered over capsule
 		if (isBatteryCharging) {
 			val cx = left + bodyWidth / 2f
-			val bh = glyphHeight * 0.56f
-			val bw = glyphHeight * 0.34f
+			val bh = glyphHeight * 0.72f
+			val bw = glyphHeight * 0.44f
 			boltPath.reset()
-			boltPath.moveTo(cx + bw * 0.10f, centerY - bh * 0.50f)
-			boltPath.lineTo(cx - bw * 0.45f, centerY + bh * 0.06f)
-			boltPath.lineTo(cx - bw * 0.02f, centerY + bh * 0.06f)
+			boltPath.moveTo(cx + bw * 0.12f, centerY - bh * 0.50f)
+			boltPath.lineTo(cx - bw * 0.46f, centerY + bh * 0.08f)
+			boltPath.lineTo(cx - bw * 0.04f, centerY + bh * 0.08f)
 			boltPath.lineTo(cx - bw * 0.14f, centerY + bh * 0.50f)
-			boltPath.lineTo(cx + bw * 0.45f, centerY - bh * 0.06f)
-			boltPath.lineTo(cx + bw * 0.02f, centerY - bh * 0.06f)
+			boltPath.lineTo(cx + bw * 0.46f, centerY - bh * 0.08f)
+			boltPath.lineTo(cx + bw * 0.04f, centerY - bh * 0.08f)
 			boltPath.close()
 			batteryPaint.color = currentOutlineColor
 			batteryPaint.style = Paint.Style.STROKE
-			batteryPaint.strokeWidth = stroke * 0.85f
+			batteryPaint.strokeWidth = (glyphHeight * 0.16f).coerceAtLeast(1.5f)
 			canvas.drawPath(boltPath, batteryPaint)
-			batteryPaint.color = if (fillFrac > 0.5f) currentBackgroundColor else currentTextColor
+			batteryPaint.color = if (fillFrac >= 0.5f) currentBackgroundColor else currentTextColor
 			batteryPaint.style = Paint.Style.FILL
 			canvas.drawPath(boltPath, batteryPaint)
 		}
