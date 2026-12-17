@@ -1,8 +1,10 @@
 package org.koitharu.kotatsu.sync.domain
 
+import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import dagger.Reusable
+import dagger.hilt.android.qualifiers.ApplicationContext
 import org.koitharu.kotatsu.backups.data.model.MangaBackup
 import org.koitharu.kotatsu.sync.domain.CustomCoverCodec
 import org.koitharu.kotatsu.bookmarks.data.BookmarkEntity
@@ -16,6 +18,8 @@ import org.koitharu.kotatsu.favourites.data.FavouriteCategoryEntity
 import org.koitharu.kotatsu.favourites.data.FavouriteEntity
 import org.koitharu.kotatsu.history.data.HistoryEntity
 import org.koitharu.kotatsu.history.data.markFeedReadUpTo
+import org.koitharu.kotatsu.novel.NovelMangaSource
+import org.koitharu.kotatsu.novel.NovelSyncStorage
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.reader.data.erase.HiddenImageEntity
 import org.koitharu.kotatsu.reader.data.erase.HiddenImagesDatabase
@@ -31,6 +35,9 @@ import org.koitharu.kotatsu.sync.data.model.RFeed
 import org.koitharu.kotatsu.sync.data.model.RHiddenImage
 import org.koitharu.kotatsu.sync.data.model.RHistory
 import org.koitharu.kotatsu.sync.data.model.RMangaPrefs
+import org.koitharu.kotatsu.sync.data.model.RNovelBookmark
+import org.koitharu.kotatsu.sync.data.model.RNovelHighlight
+import org.koitharu.kotatsu.sync.data.model.RNovelReaderPrefs
 import org.koitharu.kotatsu.sync.data.model.RPref
 import org.koitharu.kotatsu.sync.data.model.RScrobbling
 import org.koitharu.kotatsu.sync.data.model.RSource
@@ -55,13 +62,17 @@ class SyncChanges(
 	val sourcePresets: List<RSourcePreset> = emptyList(),
 	val hiddenImages: List<RHiddenImage> = emptyList(),
 	val sandboxedExtensions: Boolean? = null,
+	val novelBookmarks: List<RNovelBookmark> = emptyList(),
+	val novelHighlights: List<RNovelHighlight> = emptyList(),
+	val novelReaderPrefs: RNovelReaderPrefs? = null,
 ) {
 
 	val isEmpty
 		get() = categories.isEmpty && favourites.isEmpty && history.isEmpty && stats.isEmpty &&
 			bookmarks.isEmpty && scrobblings.isEmpty && feed.isEmpty && mangaPrefs.isEmpty &&
 			prefs.isEmpty && sources.isEmpty && sourcePresets.isEmpty() && hiddenImages.isEmpty() &&
-			sandboxedExtensions == null
+			sandboxedExtensions == null && novelBookmarks.isEmpty() && novelHighlights.isEmpty() &&
+			novelReaderPrefs == null
 
 	val totalDeletes: Int
 		get() = categories.deletes.size + favourites.deletes.size + history.deletes.size
@@ -75,6 +86,7 @@ class SyncChanges(
  */
 @Reusable
 class ReplicaApplier @Inject constructor(
+	@ApplicationContext private val context: Context,
 	private val database: MangaDatabase,
 	private val coverCodec: CustomCoverCodec,
 	private val syncPrefs: SyncPrefs,
@@ -101,8 +113,8 @@ class ReplicaApplier @Inject constructor(
 			if (id in ensured) return true
 			val remote = manga[id]
 			val localMangaExists = syncDao.findMangaId(id) != null
-			// Manga imported from files point at another device's storage.
-			if (!localMangaExists && remote?.source == LocalMangaSource.name) return false
+			// Manga/EPUBs imported from local files point at another device's storage.
+			if (!localMangaExists && (remote?.source == LocalMangaSource.name || remote?.source == NovelMangaSource.LOCAL_EPUB.name)) return false
 			if (remote != null && !localMangaExists) {
 				val tags = remote.tags.map { it.toEntity() }
 				if (tags.isNotEmpty()) database.getTagsDao().upsert(tags)
@@ -402,6 +414,22 @@ class ReplicaApplier @Inject constructor(
 					}
 				}
 			}.onFailure { Log.w(TAG, "failed to apply synced hidden image rules", it) }
+		}
+
+		if (changes.novelBookmarks.isNotEmpty()) {
+			runCatchingCancellable {
+				NovelSyncStorage.mergeBookmarks(context, changes.novelBookmarks)
+			}.onFailure { Log.w(TAG, "failed to apply synced novel bookmarks", it) }
+		}
+		if (changes.novelHighlights.isNotEmpty()) {
+			runCatchingCancellable {
+				NovelSyncStorage.mergeHighlights(context, changes.novelHighlights)
+			}.onFailure { Log.w(TAG, "failed to apply synced novel highlights", it) }
+		}
+		changes.novelReaderPrefs?.let { remotePrefs ->
+			runCatchingCancellable {
+				NovelSyncStorage.writeReaderPrefs(context, remotePrefs)
+			}.onFailure { Log.w(TAG, "failed to apply synced novel reader prefs", it) }
 		}
 
 		if (!changes.sources.isEmpty) {

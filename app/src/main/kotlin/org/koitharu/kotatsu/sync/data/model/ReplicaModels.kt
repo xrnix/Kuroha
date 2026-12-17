@@ -31,6 +31,10 @@ class Replica(
 	@SerialName("installed_extensions") val installedExtensions: List<RInstalledExtension> = emptyList(),
 	@SerialName("sandboxed_extensions") val sandboxedExtensions: Boolean? = null,
 	@SerialName("hidden_images") val hiddenImages: List<RHiddenImage> = emptyList(),
+	@SerialName("novel_bookmarks") val novelBookmarks: List<RNovelBookmark> = emptyList(),
+	@SerialName("novel_highlights") val novelHighlights: List<RNovelHighlight> = emptyList(),
+	@SerialName("novel_reader_prefs") val novelReaderPrefs: RNovelReaderPrefs? = null,
+	@SerialName("installed_novel_plugins") val installedNovelPlugins: List<RInstalledNovelPlugin> = emptyList(),
 ) {
 
 	companion object {
@@ -241,3 +245,72 @@ data class RHiddenImage(
 ) {
 	val dedupeKey: String get() = "$hashHorizontal:$hashVertical:${pageId ?: 0L}"
 }
+
+/** A novel reader bookmark (SCHEMA 3 additive field; ignored by older builds). */
+@Serializable
+data class RNovelBookmark(
+	@SerialName("id") val id: String,
+	@SerialName("book_title") val bookTitle: String = "",
+	@SerialName("chapter_index") val chapterIndex: Int = 0,
+	@SerialName("chapter_title") val chapterTitle: String = "",
+	@SerialName("block_index") val blockIndex: Int = 0,
+	@SerialName("excerpt") val excerpt: String = "",
+	@SerialName("created_at") val createdAt: Long = 0L,
+)
+
+/** A novel reader highlight (SCHEMA 3 additive field; ignored by older builds). */
+@Serializable
+data class RNovelHighlight(
+	@SerialName("id") val id: String,
+	@SerialName("book_title") val bookTitle: String = "",
+	@SerialName("chapter_index") val chapterIndex: Int = 0,
+	@SerialName("chapter_title") val chapterTitle: String = "",
+	@SerialName("block_index") val blockIndex: Int = 0,
+	@SerialName("excerpt") val excerpt: String = "",
+	@SerialName("note") val note: String? = null,
+	@SerialName("color_key") val colorKey: String? = null,
+	@SerialName("created_at") val createdAt: Long = 0L,
+)
+
+/** Novel reader typography/theme/TTS preferences (SCHEMA 3 additive field; device-local customFontPath excluded). */
+@Serializable
+data class RNovelReaderPrefs(
+	@SerialName("font_size_sp") val fontSizeSp: Float = 18f,
+	@SerialName("line_height_multiplier") val lineHeightMultiplier: Float = 1.65f,
+	@SerialName("paragraph_spacing_dp") val paragraphSpacingDp: Float = 14f,
+	@SerialName("horizontal_padding_dp") val horizontalPaddingDp: Float = 20f,
+	@SerialName("vertical_padding_dp") val verticalPaddingDp: Float = 24f,
+	@SerialName("paragraph_indent_dp") val paragraphIndentDp: Float = 0f,
+	@SerialName("font_family") val fontFamily: String = "serif",
+	@SerialName("theme") val theme: String = "system",
+	@SerialName("custom_bg_argb") val customBgArgb: Int = 0xFF141218.toInt(),
+	@SerialName("custom_text_argb") val customTextArgb: Int = 0xFFE6E0E9.toInt(),
+	@SerialName("text_align") val textAlign: String = "left",
+	@SerialName("is_rtl") val isRtl: Boolean = false,
+	@SerialName("bionic_reading") val bionicReading: Boolean = false,
+	@SerialName("paged_mode") val pagedMode: Boolean = false,
+	@SerialName("paged_tap_gestures") val pagedTapGestures: Boolean = true,
+	@SerialName("chapter_divider") val chapterDivider: Boolean = true,
+	@SerialName("keep_screen_on") val keepScreenOn: Boolean = true,
+	@SerialName("volume_key_nav") val volumeKeyNav: Boolean = false,
+	@SerialName("show_info_bar") val showInfoBar: Boolean = true,
+	@SerialName("auto_scroll_speed") val autoScrollSpeed: Float = 3f,
+	@SerialName("tts_speed") val ttsSpeed: Float = 1.0f,
+	@SerialName("tts_pitch") val ttsPitch: Float = 1.0f,
+	@SerialName("tts_language_tag") val ttsLanguageTag: String? = null,
+	@SerialName("tts_voice_name") val ttsVoiceName: String? = null,
+	@SerialName("bottom_bar_controls") val bottomBarControls: String? = null,
+	@SerialName("updated_at") val updatedAt: Long = 0L,
+)
+
+/** Installed LNReader-compatible novel plugin manifest entry (IDs/metadata only; no JS bundles). */
+@Serializable
+data class RInstalledNovelPlugin(
+	@SerialName("id") val id: String,
+	@SerialName("name") val name: String = "",
+	@SerialName("lang") val lang: String = "",
+	@SerialName("version") val version: String = "",
+	@SerialName("site") val site: String = "",
+	@SerialName("icon_url") val iconUrl: String = "",
+	@SerialName("script_url") val scriptUrl: String = "",
+)

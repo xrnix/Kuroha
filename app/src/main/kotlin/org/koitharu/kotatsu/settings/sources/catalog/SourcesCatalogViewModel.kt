@@ -499,6 +499,7 @@ class SourcesCatalogViewModel @Inject constructor(
 						action = SourceCatalogItem.Extension.Action.UPDATE,
 						isInProgress = plugin.id in inProgress,
 						iconUrl = storeEntry.iconUrl ?: plugin.iconUrl.ifBlank { null },
+						sourceIconName = "${NovelMangaSource.PREFIX}${plugin.id}",
 						sourceName = "${NovelMangaSource.PREFIX}${plugin.id}",
 						storeId = matchingStore.store.id,
 					)
@@ -510,6 +511,7 @@ class SourcesCatalogViewModel @Inject constructor(
 					action = SourceCatalogItem.Extension.Action.UNINSTALL,
 					isInProgress = plugin.id in inProgress,
 					iconUrl = plugin.iconUrl.ifBlank { storeEntry?.iconUrl },
+					sourceIconName = "${NovelMangaSource.PREFIX}${plugin.id}",
 					sourceName = "${NovelMangaSource.PREFIX}${plugin.id}",
 					storeId = matchingStore?.store?.id,
 				)
@@ -893,6 +895,7 @@ class SourcesCatalogViewModel @Inject constructor(
 					action = SourceCatalogItem.Extension.Action.UNINSTALL,
 					isInProgress = plugin.id in installingPackages.value,
 					iconUrl = plugin.iconUrl.ifBlank { entry.iconUrl },
+					sourceIconName = "${NovelMangaSource.PREFIX}${plugin.id}",
 					sourceName = "${NovelMangaSource.PREFIX}${plugin.id}",
 					storeId = storeState.store.id,
 					isPrivateMode = privateMode,

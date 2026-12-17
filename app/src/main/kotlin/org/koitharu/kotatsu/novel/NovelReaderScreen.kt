@@ -27,6 +27,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +42,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.displayCutout
@@ -103,16 +106,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -322,6 +332,7 @@ private fun saveNovelPrefs(dir: File, prefs: NovelPrefs) {
 			put("ttsLanguageTag", prefs.ttsLanguageTag ?: "")
 			put("ttsVoiceName", prefs.ttsVoiceName ?: "")
 			put("bottomBarControls", NovelBarControl.serializeLayout(prefs.bottomBarLayout))
+			put("updatedAt", System.currentTimeMillis())
 		}
 		File(dir, PREFS_FILE).writeText(obj.toString())
 	}
@@ -1174,10 +1185,7 @@ internal fun KurohaNovelReaderScreen(
 						}
 					}
 
-					val statusBarTop = maxOf(
-						WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-						WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
-					)
+					val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 					LazyColumn(
 						state = listState,
 						modifier = Modifier
@@ -1192,7 +1200,7 @@ internal fun KurohaNovelReaderScreen(
 						contentPadding = PaddingValues(
 							start = pageHorizontal,
 							end = pageHorizontal,
-							top = statusBarTop + (if (prefs.showInfoBar) 44.dp else 16.dp) + pageVertical,
+							top = statusBarTop + (if (prefs.showInfoBar) 36.dp else 12.dp) + pageVertical,
 							bottom = pageVertical + 128.dp,
 						),
 					) {
@@ -1322,64 +1330,130 @@ internal fun KurohaNovelReaderScreen(
 					tonalElevation = 0.dp,
 					shadowElevation = 0.dp,
 				) {
-					val infoTopPadding = maxOf(
-						WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-						WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
-					)
+					val density = LocalDensity.current
+					val layoutDir = LocalLayoutDirection.current
+					val infoBarFont = remember { FontFamily(Font(R.font.google_sans_medium)) }
+					val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+					val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
+					val startCutout = cutoutPadding.calculateStartPadding(layoutDir)
+					val endCutout = cutoutPadding.calculateEndPadding(layoutDir)
+					val viewportSize = listState.layoutInfo.viewportSize
+					val totalPagesInChapter = remember(activeChapter, viewportSize, prefs.fontSizeSp, prefs.lineHeightMultiplier, prefs.horizontalPaddingDp) {
+						val ch = activeChapter ?: return@remember 1
+						val totalChars = ch.totalChars.coerceAtLeast(1)
+						val vpH = with(density) { viewportSize.height.toDp().value }.takeIf { it > 100f } ?: 680f
+						val vpW = with(density) { viewportSize.width.toDp().value }.takeIf { it > 100f } ?: 360f
+						val linesPerPage = ((vpH - 56f) / (prefs.fontSizeSp * prefs.lineHeightMultiplier)).coerceAtLeast(6f)
+						val charsPerLine = ((vpW - prefs.horizontalPaddingDp * 2f) / (prefs.fontSizeSp * 0.52f)).coerceAtLeast(20f)
+						val charsPerPage = (linesPerPage * charsPerLine * 0.85f).toInt().coerceAtLeast(250)
+						max(1, ceil(totalChars.toDouble() / charsPerPage).toInt())
+					}
+					val currentPageInChapter = if (progressFraction >= 0.99f) {
+						totalPagesInChapter
+					} else {
+						(kotlin.math.floor(progressFraction * totalPagesInChapter).toInt() + 1).coerceIn(1, totalPagesInChapter)
+					}
+					val infoTextStyle = MaterialTheme.typography.labelMedium.copy(fontFamily = infoBarFont)
 					Column(
 						modifier = Modifier
 							.fillMaxWidth()
-							.padding(top = infoTopPadding),
+							.padding(top = statusTop),
 					) {
 						val infoTint = palette.secondary.copy(alpha = 0.82f)
 						Row(
 							modifier = Modifier
 								.fillMaxWidth()
-								.padding(horizontal = 20.dp, vertical = 10.dp),
+								.padding(
+									start = maxOf(16.dp, startCutout + 8.dp),
+									end = maxOf(16.dp, endCutout + 8.dp),
+									top = 6.dp,
+									bottom = 6.dp,
+								),
 							horizontalArrangement = Arrangement.SpaceBetween,
 							verticalAlignment = Alignment.CenterVertically,
 						) {
 							Text(
-								text = activeChapterTitle.ifBlank { state.bookTitle },
-								style = MaterialTheme.typography.labelMedium,
+								text = "${activeChapterIndex + 1}/${max(1, state.chapters.size)}   ${currentPageInChapter}/${totalPagesInChapter}   ${(progressFraction * 100f).roundToInt()}%",
+								style = infoTextStyle,
 								color = infoTint,
 								maxLines = 1,
 								overflow = TextOverflow.Ellipsis,
-								modifier = Modifier.weight(1f),
 							)
-							Spacer(Modifier.width(10.dp))
 							Row(
 								verticalAlignment = Alignment.CenterVertically,
 								horizontalArrangement = Arrangement.spacedBy(8.dp),
 							) {
 								Text(
-									text = "${activeChapterIndex + 1}/${max(1, state.chapters.size)} · ${(progressFraction * 100f).roundToInt()}% · ${minutesRemaining}m",
-									style = MaterialTheme.typography.labelMedium,
+									text = "${minutesRemaining}m",
+									style = infoTextStyle,
 									color = infoTint,
 								)
 								if (batteryPercent >= 0) {
 									Row(
 										verticalAlignment = Alignment.CenterVertically,
-										horizontalArrangement = Arrangement.spacedBy(2.dp),
+										horizontalArrangement = Arrangement.spacedBy(4.dp),
 									) {
-										Icon(
-											painter = painterResource(
-												if (isBatteryCharging) R.drawable.ic_battery_charging else R.drawable.ic_battery_outline,
-											),
-											contentDescription = null,
-											tint = infoTint,
-											modifier = Modifier.size(14.dp),
-										)
+										Canvas(modifier = Modifier.size(width = 21.dp, height = 11.dp)) {
+											val h = size.height
+											val bodyW = h * 1.65f
+											val nubGap = h * 0.08f
+											val nubW = (size.width - bodyW - nubGap).coerceAtLeast(1.5f)
+											val nubH = h * 0.44f
+											val stroke = (h * 0.12f).coerceAtLeast(1.2f)
+											val cornerR = CornerRadius(h * 0.28f, h * 0.28f)
+											drawRoundRect(
+												color = infoTint,
+												topLeft = Offset(stroke / 2f, stroke / 2f),
+												size = Size(bodyW - stroke, h - stroke),
+												cornerRadius = cornerR,
+												style = Stroke(width = stroke),
+											)
+											drawRoundRect(
+												color = infoTint,
+												topLeft = Offset(bodyW + nubGap, (h - nubH) / 2f),
+												size = Size(nubW, nubH),
+												cornerRadius = CornerRadius(nubW * 0.8f, nubW * 0.8f),
+											)
+											val fillFrac = batteryPercent.coerceIn(0, 100) / 100f
+											val inset = stroke * 1.45f
+											val innerMaxW = (bodyW - inset * 2f).coerceAtLeast(0f)
+											if (fillFrac > 0f && innerMaxW > 0f) {
+												val fillW = (innerMaxW * fillFrac).coerceAtLeast((h - inset * 2f) * 0.35f).coerceAtMost(innerMaxW)
+												val innerR = (h * 0.28f - stroke * 0.7f).coerceAtLeast(1f)
+												drawRoundRect(
+													color = infoTint,
+													topLeft = Offset(inset, inset),
+													size = Size(fillW, (h - inset * 2f).coerceAtLeast(1f)),
+													cornerRadius = CornerRadius(innerR, innerR),
+												)
+											}
+											if (isBatteryCharging) {
+												val cx = bodyW / 2f
+												val cy = h / 2f
+												val bh = h * 0.56f
+												val bw = h * 0.34f
+												val bolt = Path().apply {
+													moveTo(cx + bw * 0.10f, cy - bh * 0.50f)
+													lineTo(cx - bw * 0.45f, cy + bh * 0.06f)
+													lineTo(cx - bw * 0.02f, cy + bh * 0.06f)
+													lineTo(cx - bw * 0.14f, cy + bh * 0.50f)
+													lineTo(cx + bw * 0.45f, cy - bh * 0.06f)
+													lineTo(cx + bw * 0.02f, cy - bh * 0.06f)
+													close()
+												}
+												drawPath(bolt, color = if (fillFrac > 0.5f) palette.bg else infoTint)
+											}
+										}
 										Text(
 											text = "$batteryPercent%",
-											style = MaterialTheme.typography.labelMedium,
+											style = infoTextStyle,
 											color = infoTint,
 										)
 									}
 								}
 								Text(
 									text = timeText,
-									style = MaterialTheme.typography.labelMedium,
+									style = infoTextStyle,
 									color = infoTint,
 								)
 							}

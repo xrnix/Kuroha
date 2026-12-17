@@ -82,6 +82,11 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getString(KEY_SYNCED_EXTENSIONS, null)
 		set(value) = prefs.edit { putString(KEY_SYNCED_EXTENSIONS, value) }
 
+	/** Serialized JSON list of installed novel plugins observed on synced remote replicas (IDs/metadata only). */
+	var syncedNovelPluginsJson: String?
+		get() = prefs.getString(KEY_SYNCED_NOVEL_PLUGINS, null)
+		set(value) = prefs.edit { putString(KEY_SYNCED_NOVEL_PLUGINS, value) }
+
 	var enabledContent: Set<String>
 		get() = prefs.getStringSet(KEY_CONTENT, null) ?: SyncContent.DEFAULT
 		set(value) = prefs.edit { putStringSet(KEY_CONTENT, value) }
@@ -144,6 +149,7 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		remove(KEY_HOUSEKEEPING)
 		remove(KEY_REPLICA_SINCE) // the next sync joins that cloud again
 		remove(KEY_SYNCED_EXTENSIONS)
+		remove(KEY_SYNCED_NOVEL_PLUGINS)
 	}
 
 	var syncYomiServerUrl: String
@@ -188,6 +194,7 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		private const val KEY_WIFI_ONLY = "wifi_only"
 		private const val KEY_DEVICE_LOCAL_LAYOUT = "device_local_layout"
 		private const val KEY_SYNCED_EXTENSIONS = "synced_extensions"
+		private const val KEY_SYNCED_NOVEL_PLUGINS = "synced_novel_plugins"
 		private const val KEY_CONTENT = "content"
 		private const val KEY_LAST_SYNC = "last_sync"
 		private const val KEY_LAST_ERROR = "last_error"
