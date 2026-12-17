@@ -367,8 +367,8 @@ class ReplicaBuilder @Inject constructor(
 
 		// Manga/EPUBs imported from local files point at this device's storage and can't open anywhere else.
 		val localOnly = HashSet<Long>().apply {
-			addAll(syncDao.findMangaIds(LocalMangaSource.name))
-			addAll(syncDao.findMangaIds(NovelMangaSource.LOCAL_EPUB.name))
+			syncDao.findMangaIds(LocalMangaSource.name).forEach { add(it) }
+			syncDao.findMangaIds(NovelMangaSource.LOCAL_EPUB.name).forEach { add(it) }
 		}
 		mangaIds.removeAll(localOnly)
 		val manga = mangaIds.chunked(500).flatMap { syncDao.findManga(it) }.map(::MangaBackup).sortedBy { it.id }
