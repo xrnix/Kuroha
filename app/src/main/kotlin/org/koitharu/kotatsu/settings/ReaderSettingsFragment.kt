@@ -138,17 +138,6 @@ private fun ReaderScreen(
 	var webtoonPullGesture by rememberBooleanPref(AppSettings.KEY_WEBTOON_PULL_GESTURE, false)
 	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, false)
 	var readerOptimize by rememberBooleanPref(AppSettings.KEY_READER_OPTIMIZE, false)
-	var readerUpscale by rememberBooleanPref(AppSettings.KEY_READER_UPSCALE, false)
-	var readerUpsampling by rememberStringPref(
-		AppSettings.KEY_READER_UPSAMPLING,
-		org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.BILINEAR.name,
-	)
-	var readerDownsampling by rememberStringPref(
-		AppSettings.KEY_READER_DOWNSAMPLING,
-		org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.DEFAULT.name,
-	)
-	var readerLinearLight by rememberBooleanPref(AppSettings.KEY_READER_LINEAR_LIGHT, false)
-	var readerStretchSmall by rememberBooleanPref(AppSettings.KEY_READER_STRETCH_SMALL, false)
 	var readerCrop by rememberStringSetPref(AppSettings.KEY_READER_CROP, emptySet())
 	var readerRotateWide by rememberBooleanPref(AppSettings.KEY_READER_ROTATE_WIDE, true)
 	var readerRotateWideInvert by rememberBooleanPref(AppSettings.KEY_READER_ROTATE_WIDE_INVERT, false)
@@ -460,72 +449,6 @@ private fun ReaderScreen(
 						onCheckedChange = { enhancedColors = it },
 						icon = R.drawable.ic_images,
 						
-						shape = pos.shape,
-					)
-				}
-				if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-					item { pos ->
-						SwitchSettingsItem(
-							title = stringResource(R.string.reader_upscale),
-							subtitle = stringResource(R.string.reader_upscale_summary),
-							checked = readerUpscale,
-							onCheckedChange = { readerUpscale = it },
-							icon = R.drawable.ic_sparkles,
-
-							shape = pos.shape,
-						)
-					}
-				}
-				item { pos ->
-					ListSettingsItem(
-						title = "Upsampling mode",
-						entries = listOf("Bilinear (Default)", "Lanczos3", "Bicubic Mitchell", "Nearest neighbour"),
-						entryValues = listOf(
-							org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.BILINEAR.name,
-							org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.LANCZOS3.name,
-							org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.MITCHELL.name,
-							org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.NEAREST.name,
-						),
-						selectedValue = readerUpsampling,
-						onValueChange = { readerUpsampling = it },
-						icon = R.drawable.ic_sparkles,
-						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					ListSettingsItem(
-						title = "Downsampling kernel",
-						entries = listOf("Default (Android)", "Lanczos3", "Lanczos2", "Mitchell"),
-						entryValues = listOf(
-							org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.DEFAULT.name,
-							org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.LANCZOS3.name,
-							org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.LANCZOS2.name,
-							org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.MITCHELL.name,
-						),
-						selectedValue = readerDownsampling,
-						onValueChange = { readerDownsampling = it },
-						icon = R.drawable.ic_filter_funnel,
-						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					SwitchSettingsItem(
-						title = "Linear light downsampling",
-						subtitle = "Slower but more accurate for B&W screentones",
-						checked = readerLinearLight,
-						onCheckedChange = { readerLinearLight = it },
-						icon = R.drawable.ic_images,
-						shape = pos.shape,
-						enabled = readerDownsampling != org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.DEFAULT.name,
-					)
-				}
-				item { pos ->
-					SwitchSettingsItem(
-						title = "Stretch small images",
-						subtitle = "Upsample low-resolution pages to screen width using the selected upsampling mode",
-						checked = readerStretchSmall,
-						onCheckedChange = { readerStretchSmall = it },
-						icon = R.drawable.ic_expand,
 						shape = pos.shape,
 					)
 				}

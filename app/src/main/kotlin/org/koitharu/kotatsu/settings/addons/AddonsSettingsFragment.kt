@@ -40,6 +40,8 @@ import org.koitharu.kotatsu.novel.addon.NovelAddonManager
 import org.koitharu.kotatsu.novel.addon.NovelAddonStatus
 import org.koitharu.kotatsu.reader.translate.TranslateAddonManager
 import org.koitharu.kotatsu.reader.translate.TranslateAddonStatus
+import org.koitharu.kotatsu.reader.upscale.UpscaleAddonManager
+import org.koitharu.kotatsu.reader.upscale.UpscaleAddonStatus
 import org.koitharu.kotatsu.settings.compose.ActionSettingsItem
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
 import org.koitharu.kotatsu.settings.compose.CategoryPalette
@@ -59,6 +61,9 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 	@Inject
 	lateinit var translateAddonManager: TranslateAddonManager
 
+	@Inject
+	lateinit var upscaleAddonManager: UpscaleAddonManager
+
 	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
@@ -70,6 +75,7 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 				AddonsScreen(
 					addonManager = addonManager,
 					translateAddonManager = translateAddonManager,
+					upscaleAddonManager = upscaleAddonManager,
 				)
 			}
 		}
@@ -80,18 +86,21 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 private fun AddonsScreen(
 	addonManager: NovelAddonManager,
 	translateAddonManager: TranslateAddonManager,
+	upscaleAddonManager: UpscaleAddonManager,
 ) {
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 	val lifecycleOwner = LocalLifecycleOwner.current
 	val status by addonManager.status.collectAsState()
 	val translateStatus by translateAddonManager.status.collectAsState()
+	val upscaleStatus by upscaleAddonManager.status.collectAsState()
 	var confirmUninstall by remember { mutableStateOf(false) }
 
 	DisposableEffect(lifecycleOwner) {
 		val observer = LifecycleEventObserver { _, event ->
 			if (event == Lifecycle.Event.ON_RESUME) {
 				translateAddonManager.refreshState()
+				upscaleAddonManager.refreshState()
 			}
 		}
 		lifecycleOwner.lifecycle.addObserver(observer)
@@ -264,16 +273,14 @@ private fun AddonsScreen(
 		item { Spacer(Modifier.height(12.dp)) }
 
 		item {
-			val translatePalette = CategoryPalette.forKey("translate")
-			SettingsGroup(title = "Translate & Upscale") {
+			SettingsGroup(title = "Translate") {
 				when (val st = translateStatus) {
 					TranslateAddonStatus.NotInstalled -> {
 						item { pos ->
 							SettingsItem(
-								title = "Translate & OCR Add-on",
-								subtitle = "On-device JP/KR/ZH/EN OCR & offline ML Kit models",
+								title = "Translate Add-on",
+								subtitle = "On-device JP/KR/ZH/EN OCR & offline ML Kit translation",
 								icon = R.drawable.ic_language,
-								iconColors = translatePalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -298,9 +305,8 @@ private fun AddonsScreen(
 							val pct = (st.progress * 100).toInt().coerceIn(0, 100)
 							SettingsItem(
 								title = "Downloading Translate Add-on…",
-								subtitle = "Fetching companion package from GitHub Releases",
+								subtitle = "Fetching package from Kuroha-Addons",
 								icon = R.drawable.ic_download,
-								iconColors = translatePalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -330,7 +336,7 @@ private fun AddonsScreen(
 					is TranslateAddonStatus.Installed -> {
 						item { pos ->
 							SwitchSettingsItem(
-								title = "Translate & OCR Add-on",
+								title = "Translate Add-on",
 								subtitle = buildString {
 									append("Version ${st.version}")
 									if (!st.enabled) append(" • Disabled")
@@ -340,7 +346,6 @@ private fun AddonsScreen(
 								checked = st.enabled,
 								onCheckedChange = { translateAddonManager.setEnabled(it) },
 								icon = R.drawable.ic_language,
-								iconColors = translatePalette,
 								shape = pos.shape,
 							)
 						}
@@ -358,10 +363,9 @@ private fun AddonsScreen(
 					is TranslateAddonStatus.Error -> {
 						item { pos ->
 							SettingsItem(
-								title = "Translate & OCR Add-on",
+								title = "Translate Add-on",
 								subtitle = st.message,
 								icon = R.drawable.ic_language,
-								iconColors = translatePalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -377,6 +381,124 @@ private fun AddonsScreen(
 									}
 								},
 								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall(context) } },
+							)
+						}
+					}
+				}
+			}
+		}
+
+		item { Spacer(Modifier.height(12.dp)) }
+
+		item {
+			SettingsGroup(title = "Upscaling") {
+				when (val st = upscaleStatus) {
+					UpscaleAddonStatus.NotInstalled -> {
+						item { pos ->
+							SettingsItem(
+								title = "Upscaling Add-on",
+								subtitle = "Anime4K GPU shader, Lanczos/Mitchell upsampling & downsampling",
+								icon = R.drawable.ic_sparkles,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.primaryContainer,
+										contentColor = cs.onPrimaryContainer,
+									) {
+										Text(
+											text = "Install",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+										)
+									}
+								},
+								onClick = { scope.launch { upscaleAddonManager.downloadAndPromptInstall(context) } },
+							)
+						}
+					}
+
+					is UpscaleAddonStatus.Downloading -> {
+						item { pos ->
+							val pct = (st.progress * 100).toInt().coerceIn(0, 100)
+							SettingsItem(
+								title = "Downloading Upscaling Add-on…",
+								subtitle = "Fetching package from Kuroha-Addons",
+								icon = R.drawable.ic_download,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.secondaryContainer,
+										contentColor = cs.onSecondaryContainer,
+									) {
+										Text(
+											text = "$pct%",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+										)
+									}
+								},
+								below = {
+									LinearProgressIndicator(
+										progress = { st.progress },
+										modifier = Modifier
+											.fillMaxWidth()
+											.padding(start = 58.dp, top = 8.dp),
+									)
+								},
+							)
+						}
+					}
+
+					is UpscaleAddonStatus.Installed -> {
+						item { pos ->
+							SwitchSettingsItem(
+								title = "Upscaling Add-on",
+								subtitle = buildString {
+									append("Version ${st.version}")
+									if (!st.enabled) append(" • Disabled")
+									else if (st.loaded) append(" • Active")
+									else append(" • Failed to load")
+								},
+								checked = st.enabled,
+								onCheckedChange = { upscaleAddonManager.setEnabled(it) },
+								icon = R.drawable.ic_sparkles,
+								shape = pos.shape,
+							)
+						}
+						item { pos ->
+							ActionSettingsItem(
+								title = "Uninstall Upscaling Add-on",
+								subtitle = "Remove the companion upscaling & resampling package",
+								icon = R.drawable.ic_delete,
+								shape = pos.shape,
+								onClick = { upscaleAddonManager.promptUninstall(context) },
+							)
+						}
+					}
+
+					is UpscaleAddonStatus.Error -> {
+						item { pos ->
+							SettingsItem(
+								title = "Upscaling Add-on",
+								subtitle = st.message,
+								icon = R.drawable.ic_sparkles,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.errorContainer,
+										contentColor = cs.onErrorContainer,
+									) {
+										Text(
+											text = "Retry",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+										)
+									}
+								},
+								onClick = { scope.launch { upscaleAddonManager.downloadAndPromptInstall(context) } },
 							)
 						}
 					}

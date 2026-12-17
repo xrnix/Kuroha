@@ -69,6 +69,12 @@ class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
 	@Inject
 	lateinit var novelAddonManager: org.koitharu.kotatsu.novel.addon.NovelAddonManager
 
+	@Inject
+	lateinit var translateAddonManager: org.koitharu.kotatsu.reader.translate.TranslateAddonManager
+
+	@Inject
+	lateinit var upscaleAddonManager: org.koitharu.kotatsu.reader.upscale.UpscaleAddonManager
+
 	private val searchViewModel: SettingsSearchViewModel by activityViewModels()
 
 	override fun onCreateView(
@@ -81,18 +87,32 @@ class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
 			KurohaTheme {
 				val update by appUpdateRepository.observeAvailableUpdate().collectAsState()
 				val novelAddonStatus by novelAddonManager.status.collectAsState()
+				val translateStatus by translateAddonManager.status.collectAsState()
+				val upscaleStatus by upscaleAddonManager.status.collectAsState()
 				val showNovelSettings = novelAddonStatus is org.koitharu.kotatsu.novel.addon.NovelAddonStatus.Installed &&
 					(novelAddonStatus as org.koitharu.kotatsu.novel.addon.NovelAddonStatus.Installed).enabled
+				val showTranslate = translateStatus is org.koitharu.kotatsu.reader.translate.TranslateAddonStatus.Installed &&
+					(translateStatus as org.koitharu.kotatsu.reader.translate.TranslateAddonStatus.Installed).enabled
+				val showUpscale = upscaleStatus is org.koitharu.kotatsu.reader.upscale.UpscaleAddonStatus.Installed &&
+					(upscaleStatus as org.koitharu.kotatsu.reader.upscale.UpscaleAddonStatus.Installed).enabled
 				RootSettingsContent(
 					appVersion = BuildConfig.VERSION_NAME,
 					updateAvailable = update != null,
 					showNovelSettings = showNovelSettings,
+					showTranslate = showTranslate,
+					showUpscale = showUpscale,
 					onSectionClick = { section -> openSection(section) },
 					onUpdateClick = { router.openAppUpdate() },
 					onOpenGithub = ::openGithub,
 				)
 			}
 		}
+	}
+
+	override fun onResume() {
+		super.onResume()
+		translateAddonManager.refreshState()
+		upscaleAddonManager.refreshState()
 	}
 
 	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -193,6 +213,8 @@ private fun RootSettingsContent(
 	appVersion: String,
 	updateAvailable: Boolean,
 	showNovelSettings: Boolean,
+	showTranslate: Boolean,
+	showUpscale: Boolean,
 	onSectionClick: (SettingsSection) -> Unit,
 	onUpdateClick: () -> Unit,
 	onOpenGithub: () -> Unit,
@@ -208,18 +230,40 @@ private fun RootSettingsContent(
 		item {
 			SettingsGroup {
 				SettingsSection.entries
-					.filter { it.fragmentClass != null && (it != SettingsSection.NOVELS || showNovelSettings) }
+					.filter {
+						it.fragmentClass != null &&
+							(it != SettingsSection.NOVELS || showNovelSettings) &&
+							(it != SettingsSection.TRANSLATE_UPSCALE || showTranslate || showUpscale)
+					}
 					.forEach { section ->
 					item { pos ->
-						val subtitle = if (section == SettingsSection.ABOUT) {
-							appVersion
+						val title = if (section == SettingsSection.TRANSLATE_UPSCALE) {
+							when {
+								showTranslate && showUpscale -> stringResource(R.string.translate_and_upscale)
+								showTranslate -> "Translate"
+								else -> "Upscaling"
+							}
 						} else {
-							section.summaryRes.joinToString { ctx.getString(it) }
+							stringResource(section.titleRes)
+						}
+						val subtitle = when (section) {
+							SettingsSection.ABOUT -> appVersion
+							SettingsSection.TRANSLATE_UPSCALE -> when {
+								showTranslate && showUpscale -> "Translation APIs, Bubble typography, Anime4K & resampling"
+								showTranslate -> "Languages, Translation APIs, Bubble typography"
+								else -> "Anime4K GPU, Upsampling, Downsampling"
+							}
+							else -> section.summaryRes.joinToString { ctx.getString(it) }
+						}
+						val iconRes = if (section == SettingsSection.TRANSLATE_UPSCALE && !showTranslate && showUpscale) {
+							R.drawable.ic_sparkles
+						} else {
+							section.iconRes
 						}
 						SettingsItem(
-							title = stringResource(section.titleRes),
+							title = title,
 							subtitle = subtitle,
-							icon = section.iconRes,
+							icon = iconRes,
 							iconColors = CategoryPalette.forKey(section.paletteKey),
 							shape = pos.shape,
 							onClick = { onSectionClick(section) },

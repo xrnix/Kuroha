@@ -8,7 +8,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +59,12 @@ class TranslateAddonManager @Inject constructor(
 	@ApplicationContext private val context: Context,
 	@MangaHttpClient private val httpClient: OkHttpClient,
 ) {
+
+	@EntryPoint
+	@InstallIn(SingletonComponent::class)
+	interface Accessor {
+		fun translateAddonManager(): TranslateAddonManager
+	}
 
 	private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 	private val _status = MutableStateFlow<TranslateAddonStatus>(TranslateAddonStatus.NotInstalled)
@@ -121,11 +131,13 @@ class TranslateAddonManager @Inject constructor(
 				val recognize = cls.getMethod(
 					"recognizeLinesJson",
 					Context::class.java,
+					Context::class.java,
 					Bitmap::class.java,
 					String::class.java,
 				)
 				val translate = cls.getMethod(
 					"translateOfflineJson",
+					Context::class.java,
 					Context::class.java,
 					String::class.java,
 					String::class.java,
@@ -142,7 +154,7 @@ class TranslateAddonManager @Inject constructor(
 		withContext(Dispatchers.Default) {
 			val b = ensureBridge() ?: return@withContext null
 			val raw = runCatching {
-				b.recognizeMethod.invoke(null, b.addonContext, bitmap, script) as? String
+				b.recognizeMethod.invoke(null, context.applicationContext, b.addonContext, bitmap, script) as? String
 			}.onFailure { err ->
 				Log.w(TAG, "Addon OCR failed for script=$script", err)
 			}.getOrNull() ?: return@withContext null
@@ -175,7 +187,7 @@ class TranslateAddonManager @Inject constructor(
 		val input = JSONArray()
 		texts.forEach { input.put(it) }
 		val raw = runCatching {
-			b.translateMethod.invoke(null, b.addonContext, input.toString(), srcLangCode, dstLangCode) as? String
+			b.translateMethod.invoke(null, context.applicationContext, b.addonContext, input.toString(), srcLangCode, dstLangCode) as? String
 		}.onFailure { err ->
 			Log.w(TAG, "Addon offline translate failed ($srcLangCode->$dstLangCode)", err)
 		}.getOrNull() ?: return@withContext null
@@ -278,6 +290,13 @@ class TranslateAddonManager @Inject constructor(
 		const val ADDON_PACKAGE = "kuroha.xrnix.translate"
 		const val ENTRY_CLASS = "kuroha.xrnix.translate.TranslateAddonEntry"
 		const val ASSET_APK_NAME = "kuroha-translate-addon.apk"
-		const val GITHUB_RELEASES_API = "https://api.github.com/repos/xrnix/Kuroha/releases/latest"
+		const val GITHUB_RELEASES_API = "https://api.github.com/repos/xrnix/Kuroha-Addons/releases/latest"
+
+		fun from(context: Context): TranslateAddonManager {
+			return EntryPointAccessors.fromApplication(
+				context.applicationContext,
+				Accessor::class.java,
+			).translateAddonManager()
+		}
 	}
 }

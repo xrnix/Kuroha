@@ -907,6 +907,22 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		}
 		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_CLEANING_MODE, value.name) }
 
+	var readerTranslateStyle: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_STYLE, "NATURAL").orEmpty().ifBlank { "NATURAL" }
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_STYLE, value) }
+
+	var readerTranslateOverlayOpacity: Int
+		get() = prefs.getInt(KEY_READER_TRANSLATE_OVERLAY_OPACITY, 100).coerceIn(70, 100)
+		set(value) = prefs.edit { putInt(KEY_READER_TRANSLATE_OVERLAY_OPACITY, value.coerceIn(70, 100)) }
+
+	var isReaderTranslatePretranslateNext: Boolean
+		get() = prefs.getBoolean(KEY_READER_TRANSLATE_PRETRANSLATE, true)
+		set(value) = prefs.edit { putBoolean(KEY_READER_TRANSLATE_PRETRANSLATE, value) }
+
+	var readerUpscaleStrength: String
+		get() = prefs.getString(KEY_READER_UPSCALE_STRENGTH, "BALANCED").orEmpty().ifBlank { "BALANCED" }
+		set(value) = prefs.edit { putString(KEY_READER_UPSCALE_STRENGTH, value) }
+
 	val isDiscordRpcEnabled: Boolean
 		get() = prefs.getBoolean(KEY_DISCORD_RPC, false)
 
@@ -1332,6 +1348,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_TRANSLATE_ALL_CAPS = "reader_translate_all_caps"
 		const val KEY_READER_TRANSLATE_FONT_SCALE = "reader_translate_font_scale"
 		const val KEY_READER_TRANSLATE_CLEANING_MODE = "reader_translate_cleaning_mode"
+		const val KEY_READER_TRANSLATE_STYLE = "reader_translate_style"
+		const val KEY_READER_TRANSLATE_OVERLAY_OPACITY = "reader_translate_overlay_opacity"
+		const val KEY_READER_TRANSLATE_PRETRANSLATE = "reader_translate_pretranslate"
+		const val KEY_READER_UPSCALE_STRENGTH = "reader_upscale_strength"
 		const val KEY_READER_ROTATE_WIDE = "reader_rotate_wide"
 		const val KEY_READER_ROTATE_WIDE_INVERT = "reader_rotate_wide_invert"
 		const val KEY_READER_WIDE_SPLIT = "reader_wide_split"

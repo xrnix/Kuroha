@@ -316,6 +316,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		overlay.setAllCaps(currentSettings.isTranslateAllCaps)
 		overlay.setFontScale(currentSettings.translateFontScale)
 		overlay.setCleaningMode(currentSettings.translateCleaningMode)
+		overlay.alpha = currentSettings.translateOverlayOpacity / 100f
 
 		val manager = PageTranslationManager.from(context)
 		val cached = manager.getCached(

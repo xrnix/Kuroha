@@ -1,6 +1,8 @@
 package kuroha.xrnix.translate
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.model.DownloadConditions
@@ -17,7 +19,47 @@ import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+
+/**
+ * Wraps the companion APK's createPackageContext() so ML Kit sees:
+ * - Non-null getApplicationContext() (createPackageContext returns null otherwise)
+ * - Add-on APK's assets, resources, classLoader, and nativeLibraryDir (for bundled OCR models & .so)
+ * - Host app's writable filesDir/cacheDir/SharedPreferences (for offline model downloads & caches)
+ */
+private class AddonAppContext(
+	addonContext: Context,
+	private val hostContext: Context,
+) : ContextWrapper(addonContext) {
+
+	override fun getApplicationContext(): Context = this
+
+	override fun getFilesDir(): File = hostContext.filesDir
+
+	override fun getCacheDir(): File = hostContext.cacheDir
+
+	override fun getNoBackupFilesDir(): File = hostContext.noBackupFilesDir
+
+	override fun getCodeCacheDir(): File = hostContext.codeCacheDir
+
+	override fun getDir(name: String?, mode: Int): File = hostContext.getDir(name, mode)
+
+	override fun getDatabasePath(name: String?): File = hostContext.getDatabasePath(name)
+
+	override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+		hostContext.getSharedPreferences(name, mode)
+
+	override fun openFileOutput(name: String?, mode: Int): FileOutputStream =
+		hostContext.openFileOutput(name, mode)
+
+	override fun openFileInput(name: String?): FileInputStream =
+		hostContext.openFileInput(name)
+
+	override fun deleteFile(name: String?): Boolean = hostContext.deleteFile(name)
+}
 
 /**
  * Reflection entry point loaded by Kuroha via createPackageContext().
@@ -25,7 +67,7 @@ import java.util.concurrent.TimeUnit
  */
 object TranslateAddonEntry {
 
-	const val API_VERSION = 1
+	const val API_VERSION = 2
 
 	@Volatile
 	private var initialized = false
@@ -35,19 +77,18 @@ object TranslateAddonEntry {
 	private var zhRecognizer: TextRecognizer? = null
 	private var enRecognizer: TextRecognizer? = null
 
-	private fun ensureInit(addonContext: Context) {
+	private fun ensureInit(hostContext: Context, addonContext: Context) {
 		if (initialized) return
 		synchronized(this) {
 			if (initialized) return
-			runCatching {
-				MlKitContext.initializeIfNeeded(addonContext)
-			}
+			val wrapped = AddonAppContext(addonContext, hostContext.applicationContext ?: hostContext)
+			MlKitContext.initializeIfNeeded(wrapped)
 			initialized = true
 		}
 	}
 
-	private fun getRecognizer(addonContext: Context, script: String): TextRecognizer {
-		ensureInit(addonContext)
+	private fun getRecognizer(hostContext: Context, addonContext: Context, script: String): TextRecognizer {
+		ensureInit(hostContext, addonContext)
 		return synchronized(this) {
 			when (script) {
 				"ja" -> jaRecognizer ?: TextRecognition.getClient(
@@ -77,8 +118,13 @@ object TranslateAddonEntry {
 	 * JSON array of line-level detections: [{"l":int,"t":int,"r":int,"b":int,"text":string}].
 	 */
 	@JvmStatic
-	fun recognizeLinesJson(addonContext: Context, bitmap: Bitmap, script: String): String {
-		val recognizer = getRecognizer(addonContext, script)
+	fun recognizeLinesJson(
+		hostContext: Context,
+		addonContext: Context,
+		bitmap: Bitmap,
+		script: String,
+	): String {
+		val recognizer = getRecognizer(hostContext, addonContext, script)
 		val image = InputImage.fromBitmap(bitmap, 0)
 		val visionText = Tasks.await(recognizer.process(image), 25, TimeUnit.SECONDS)
 		val out = JSONArray()
@@ -124,12 +170,13 @@ object TranslateAddonEntry {
 	 */
 	@JvmStatic
 	fun translateOfflineJson(
+		hostContext: Context,
 		addonContext: Context,
 		textsJson: String,
 		srcLangCode: String,
 		dstLangCode: String,
 	): String {
-		ensureInit(addonContext)
+		ensureInit(hostContext, addonContext)
 		val input = JSONArray(textsJson)
 		val src = TranslateLanguage.fromLanguageTag(srcLangCode) ?: TranslateLanguage.JAPANESE
 		val dst = TranslateLanguage.fromLanguageTag(dstLangCode) ?: TranslateLanguage.ENGLISH
@@ -151,7 +198,7 @@ object TranslateAddonEntry {
 						Tasks.await(client.translate(item), 15, TimeUnit.SECONDS).trim()
 					}.getOrDefault(item)
 				}
-				out.put(translated)
+				out.put(translated.ifBlank { item })
 			}
 			return out.toString()
 		} finally {

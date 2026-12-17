@@ -56,9 +56,11 @@ import org.koitharu.kotatsu.reader.domain.PageLoader
 import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
 import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
 import org.koitharu.kotatsu.reader.translate.PageTranslationManager
+import org.koitharu.kotatsu.reader.translate.TranslateAddonManager
 import org.koitharu.kotatsu.reader.translate.TranslationEngine
 import org.koitharu.kotatsu.reader.translate.TranslationSourceLang
 import org.koitharu.kotatsu.reader.translate.TranslationTargetLang
+import org.koitharu.kotatsu.reader.upscale.UpscaleAddonManager
 import org.koitharu.kotatsu.reader.ui.ReaderViewModel
 import org.koitharu.kotatsu.reader.ui.ScreenOrientationHelper
 import org.koitharu.kotatsu.settings.compose.EditTextSettingsItem
@@ -220,6 +222,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 		var translateAllCaps by remember { mutableStateOf(settings.isReaderTranslateAllCaps) }
 		val mangaId = viewModel.getMangaOrNull()?.id ?: 0L
 		val translationManager = remember(context) { PageTranslationManager.from(context) }
+		val translateAddonEnabled = remember(context) { TranslateAddonManager.from(context).isEnabled }
+		val upscaleAddonEnabled = remember(context) { UpscaleAddonManager.from(context).isEnabled }
 		var seriesGlossary by remember(mangaId) {
 			mutableStateOf(translationManager.glossaryStore.getRawGlossary(mangaId))
 		}
@@ -307,17 +311,19 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						}
 					},
 				)
-				add(
-					SheetAction(
-						icon = R.drawable.ic_language,
-						label = "Translate",
-						checked = translateEnabled,
-					) {
-						val next = !translateEnabled
-						translateEnabled = next
-						settings.isReaderTranslateEnabled = next
-					},
-				)
+				if (translateAddonEnabled) {
+					add(
+						SheetAction(
+							icon = R.drawable.ic_language,
+							label = "Translate",
+							checked = translateEnabled,
+						) {
+							val next = !translateEnabled
+							translateEnabled = next
+							settings.isReaderTranslateEnabled = next
+						},
+					)
+				}
 				if (isImageServerAvailable) {
 					add(
 						SheetAction(
@@ -414,7 +420,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 				Spacer(Modifier.height(12.dp))
 			}
 
-			SettingsGroup(title = "Translation") {
+			if (translateAddonEnabled) {
+				SettingsGroup(title = "Translation") {
 				item { pos ->
 					SwitchSettingsItem(
 						title = "In-bubble translation",
@@ -542,10 +549,11 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						}
 					}
 				}
+				Spacer(Modifier.height(12.dp))
 			}
-			Spacer(Modifier.height(12.dp))
 
-			SettingsGroup(title = "Scaling") {
+			if (upscaleAddonEnabled) {
+				SettingsGroup(title = "Scaling") {
 				item { pos ->
 					ListSettingsItem(
 						title = "Upsampling mode",
@@ -630,8 +638,9 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						)
 					}
 				}
+				}
+				Spacer(Modifier.height(12.dp))
 			}
-			Spacer(Modifier.height(12.dp))
 
 			NavigationSettingsItem(
 				title = stringResource(R.string.settings),
