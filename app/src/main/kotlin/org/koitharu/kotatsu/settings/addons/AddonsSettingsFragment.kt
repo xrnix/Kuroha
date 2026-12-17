@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -80,6 +81,7 @@ private fun AddonsScreen(
 	addonManager: NovelAddonManager,
 	translateAddonManager: TranslateAddonManager,
 ) {
+	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 	val lifecycleOwner = LocalLifecycleOwner.current
 	val status by addonManager.status.collectAsState()
@@ -89,7 +91,7 @@ private fun AddonsScreen(
 	DisposableEffect(lifecycleOwner) {
 		val observer = LifecycleEventObserver { _, event ->
 			if (event == Lifecycle.Event.ON_RESUME) {
-				translateAddonManager.refreshStatus()
+				translateAddonManager.refreshState()
 			}
 		}
 		lifecycleOwner.lifecycle.addObserver(observer)
@@ -286,7 +288,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall() } },
+								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall(context) } },
 							)
 						}
 					}
@@ -327,25 +329,19 @@ private fun AddonsScreen(
 
 					is TranslateAddonStatus.Installed -> {
 						item { pos ->
-							SettingsItem(
+							SwitchSettingsItem(
 								title = "Translate & OCR Add-on",
-								subtitle = "Version ${st.versionName} • Active",
+								subtitle = buildString {
+									append("Version ${st.version}")
+									if (!st.enabled) append(" • Disabled")
+									else if (st.loaded) append(" • Active")
+									else append(" • Failed to load")
+								},
+								checked = st.enabled,
+								onCheckedChange = { translateAddonManager.setEnabled(it) },
 								icon = R.drawable.ic_language,
 								iconColors = translatePalette,
 								shape = pos.shape,
-								trailing = {
-									Surface(
-										shape = CircleShape,
-										color = cs.secondaryContainer,
-										contentColor = cs.onSecondaryContainer,
-									) {
-										Text(
-											text = "Installed",
-											style = MaterialTheme.typography.labelLarge,
-											modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-										)
-									}
-								},
 							)
 						}
 						item { pos ->
@@ -354,7 +350,7 @@ private fun AddonsScreen(
 								subtitle = "Remove the companion OCR & offline translation package",
 								icon = R.drawable.ic_delete,
 								shape = pos.shape,
-								onClick = { translateAddonManager.promptUninstall() },
+								onClick = { translateAddonManager.promptUninstall(context) },
 							)
 						}
 					}
@@ -380,7 +376,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall() } },
+								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall(context) } },
 							)
 						}
 					}

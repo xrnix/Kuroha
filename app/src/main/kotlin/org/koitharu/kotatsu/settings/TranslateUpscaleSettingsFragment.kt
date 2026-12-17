@@ -102,7 +102,7 @@ private fun TranslateUpscaleScreen(
 	DisposableEffect(lifecycleOwner) {
 		val observer = LifecycleEventObserver { _, event ->
 			if (event == Lifecycle.Event.ON_RESUME) {
-				addonManager.refreshStatus()
+				addonManager.refreshState()
 			}
 		}
 		lifecycleOwner.lifecycle.addObserver(observer)
@@ -168,7 +168,7 @@ private fun TranslateUpscaleScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { addonManager.downloadAndPromptInstall() } },
+								onClick = { scope.launch { addonManager.downloadAndPromptInstall(context) } },
 							)
 						}
 					}
@@ -209,25 +209,19 @@ private fun TranslateUpscaleScreen(
 
 					is TranslateAddonStatus.Installed -> {
 						item { pos ->
-							SettingsItem(
+							SwitchSettingsItem(
 								title = "Translate & OCR Add-on",
-								subtitle = "Version ${st.versionName} • Active (On-device OCR & Offline ML Kit ready)",
+								subtitle = buildString {
+									append("Version ${st.version}")
+									if (!st.enabled) append(" • Disabled")
+									else if (st.loaded) append(" • Active (On-device OCR & Offline ML Kit)")
+									else append(" • Failed to load")
+								},
+								checked = st.enabled,
+								onCheckedChange = { addonManager.setEnabled(it) },
 								icon = R.drawable.ic_language,
 								iconColors = translatePalette,
 								shape = pos.shape,
-								trailing = {
-									Surface(
-										shape = CircleShape,
-										color = cs.secondaryContainer,
-										contentColor = cs.onSecondaryContainer,
-									) {
-										Text(
-											text = "Installed",
-											style = MaterialTheme.typography.labelLarge,
-											modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-										)
-									}
-								},
 							)
 						}
 						item { pos ->
@@ -236,7 +230,7 @@ private fun TranslateUpscaleScreen(
 								subtitle = "Remove the companion OCR & offline translation package",
 								icon = R.drawable.ic_delete,
 								shape = pos.shape,
-								onClick = { addonManager.promptUninstall() },
+								onClick = { addonManager.promptUninstall(context) },
 							)
 						}
 					}
@@ -262,7 +256,7 @@ private fun TranslateUpscaleScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { addonManager.downloadAndPromptInstall() } },
+								onClick = { scope.launch { addonManager.downloadAndPromptInstall(context) } },
 							)
 						}
 					}

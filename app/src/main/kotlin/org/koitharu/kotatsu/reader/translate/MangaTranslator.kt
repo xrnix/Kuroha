@@ -301,7 +301,7 @@ class MangaTranslator @Inject constructor(
 			"zh" -> "zh"
 			else -> "ja"
 		}
-		return addonManager.translateOffline(texts, srcCode, targetLang.mlKitCode)
+		return addonManager.translateOffline(texts, srcCode, targetLang.mlKitCode) ?: texts
 	}
 
 	private fun translateGemini(

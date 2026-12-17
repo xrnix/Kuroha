@@ -19,7 +19,7 @@ class MangaOcrEngine @Inject constructor(
 	private val addonManager: TranslateAddonManager,
 ) {
 
-	fun isAddonInstalled(): Boolean = addonManager.isInstalled()
+	fun isAddonInstalled(): Boolean = addonManager.isEnabled
 
 	suspend fun recognizeBubbles(
 		bitmap: Bitmap,
@@ -27,10 +27,10 @@ class MangaOcrEngine @Inject constructor(
 		sourceLocaleHint: String?,
 	): Pair<String, List<OcrBubble>> {
 		val (script, lines) = when (sourceLang) {
-			TranslationSourceLang.JAPANESE -> "ja" to addonManager.recognizeLines(bitmap, "ja")
-			TranslationSourceLang.KOREAN -> "ko" to addonManager.recognizeLines(bitmap, "ko")
-			TranslationSourceLang.CHINESE -> "zh" to addonManager.recognizeLines(bitmap, "zh")
-			TranslationSourceLang.ENGLISH -> "en" to addonManager.recognizeLines(bitmap, "en")
+			TranslationSourceLang.JAPANESE -> "ja" to (addonManager.recognizeLines(bitmap, "ja") ?: emptyList())
+			TranslationSourceLang.KOREAN -> "ko" to (addonManager.recognizeLines(bitmap, "ko") ?: emptyList())
+			TranslationSourceLang.CHINESE -> "zh" to (addonManager.recognizeLines(bitmap, "zh") ?: emptyList())
+			TranslationSourceLang.ENGLISH -> "en" to (addonManager.recognizeLines(bitmap, "en") ?: emptyList())
 			TranslationSourceLang.AUTO -> recognizeAuto(bitmap, sourceLocaleHint)
 		}
 		val bubbles = clusterLines(lines, bitmap.width, bitmap.height, script)
@@ -41,17 +41,17 @@ class MangaOcrEngine @Inject constructor(
 	private suspend fun recognizeAuto(
 		bitmap: Bitmap,
 		localeHint: String?,
-	): Pair<String, List<TranslateAddonManager.OcrLine>> {
+	): Pair<String, List<AddonOcrLine>> {
 		val normalizedHint = localeHint?.lowercase()?.take(2)
 		when (normalizedHint) {
-			"ja" -> return "ja" to addonManager.recognizeLines(bitmap, "ja")
-			"ko" -> return "ko" to addonManager.recognizeLines(bitmap, "ko")
-			"zh" -> return "zh" to addonManager.recognizeLines(bitmap, "zh")
+			"ja" -> return "ja" to (addonManager.recognizeLines(bitmap, "ja") ?: emptyList())
+			"ko" -> return "ko" to (addonManager.recognizeLines(bitmap, "ko") ?: emptyList())
+			"zh" -> return "zh" to (addonManager.recognizeLines(bitmap, "zh") ?: emptyList())
 		}
 
 		// Probe Korean first when Hangul is present, or Japanese when Kana is present;
 		// even a single Hangul or Kana character uniquely identifies the script on sparse Webtoon strips.
-		val jaLines = addonManager.recognizeLines(bitmap, "ja")
+		val jaLines = addonManager.recognizeLines(bitmap, "ja") ?: emptyList()
 		val jaText = jaLines.joinToString("") { it.text }
 		val kanaCount = jaText.count { isKana(it) }
 		val jaHanzi = jaText.count { isCjkIdeograph(it) }
@@ -59,7 +59,7 @@ class MangaOcrEngine @Inject constructor(
 			return "ja" to jaLines
 		}
 
-		val koLines = addonManager.recognizeLines(bitmap, "ko")
+		val koLines = addonManager.recognizeLines(bitmap, "ko") ?: emptyList()
 		val koText = koLines.joinToString("") { it.text }
 		val hangulCount = koText.count { isHangul(it) }
 		if (hangulCount >= 1) {
@@ -67,7 +67,7 @@ class MangaOcrEngine @Inject constructor(
 		}
 
 		if (jaHanzi >= 1 || jaText.length < 4) {
-			val zhLines = addonManager.recognizeLines(bitmap, "zh")
+			val zhLines = addonManager.recognizeLines(bitmap, "zh") ?: emptyList()
 			val zhHanzi = zhLines.joinToString("") { it.text }.count { isCjkIdeograph(it) }
 			if (zhHanzi >= 1 && zhHanzi >= jaHanzi) {
 				return "zh" to zhLines
@@ -77,7 +77,7 @@ class MangaOcrEngine @Inject constructor(
 		if (jaHanzi >= 1) {
 			return "ja" to jaLines
 		}
-		return "en" to addonManager.recognizeLines(bitmap, "en")
+		return "en" to (addonManager.recognizeLines(bitmap, "en") ?: emptyList())
 	}
 
 	private data class RawLine(
@@ -88,7 +88,7 @@ class MangaOcrEngine @Inject constructor(
 	)
 
 	private fun clusterLines(
-		lines: List<TranslateAddonManager.OcrLine>,
+		lines: List<AddonOcrLine>,
 		imgWidth: Int,
 		imgHeight: Int,
 		script: String,
