@@ -38,7 +38,35 @@ object ReaderUpscaleEffect {
 
 	private const val TAG = "KurohaScaling"
 
+	private val bitmapPaintField by lazy {
+		runCatching {
+			com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView::class.java
+				.getDeclaredField("bitmapPaint")
+				.apply { isAccessible = true }
+		}.getOrNull()
+	}
+
 	fun apply(view: View, upsamplingMode: ReaderUpsamplingMode, isGpuSharpenEnabled: Boolean) {
+		// Toggle hardware bilinear filtering on SSIV's tile Paint so Nearest Neighbour stays razor-blocky at any zoom
+		if (view is com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView) {
+			runCatching {
+				val field = bitmapPaintField ?: return@runCatching
+				val filter = upsamplingMode != ReaderUpsamplingMode.NEAREST
+				var paint = field.get(view) as? android.graphics.Paint
+				if (paint == null) {
+					paint = android.graphics.Paint().apply {
+						isAntiAlias = true
+						isFilterBitmap = filter
+						isDither = true
+					}
+					field.set(view, paint)
+					view.invalidate()
+				} else if (paint.isFilterBitmap != filter) {
+					paint.isFilterBitmap = filter
+					view.invalidate()
+				}
+			}
+		}
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
 			Log.d(TAG, "AGSL CAS skipped: SDK ${Build.VERSION.SDK_INT} < 33")
 			return

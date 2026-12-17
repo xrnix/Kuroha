@@ -58,3 +58,4 @@
 -keep class androidx.preference.** { *; }
 -keep class kotlin.** { public protected *; }
 -keep class kotlinx.coroutines.** { public protected *; }
+-keepclassmembers class com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView { android.graphics.Paint bitmapPaint; }

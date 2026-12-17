@@ -143,14 +143,21 @@ class RustResamplingRegionDecoder(
 			sw >= dw
 
 		if (shouldUpsampleSmall || shouldUpsampleMode) {
-			val factor = when {
+			val desiredFactor = when {
 				shouldUpsampleSmall -> (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
 				upsamplingMode == ReaderUpsamplingMode.NEAREST -> 2.0f
 				else -> 1.5f
 			}
+			val srcPixels = sRect.width().toLong() * sRect.height().toLong()
+			val maxFactor = if (srcPixels > 0L) {
+				kotlin.math.sqrt(MAX_UPSAMPLE_PIXELS.toDouble() / srcPixels.toDouble()).toFloat()
+			} else {
+				1.0f
+			}
+			val factor = desiredFactor.coerceAtMost(maxFactor)
 			val dstW = (sRect.width() * factor).toInt().coerceAtLeast(1)
 			val dstH = (sRect.height() * factor).toInt().coerceAtLeast(1)
-			if (dstW.toLong() * dstH.toLong() <= MAX_UPSAMPLE_PIXELS) {
+			if (factor >= 1.1f && dstW > sRect.width() && dstH > sRect.height()) {
 				val upsampled = runCatching {
 					val raw = delegate.decodeRegion(sRect, 1)
 					try {
@@ -198,7 +205,7 @@ class RustResamplingRegionDecoder(
 
 	companion object {
 		internal const val MAX_SOURCE_PIXELS = 12_000_000L
-		internal const val MAX_UPSAMPLE_PIXELS = 6_000_000L
+		internal const val MAX_UPSAMPLE_PIXELS = 12_000_000L
 
 		fun resampleBitmap(
 			src: Bitmap,
