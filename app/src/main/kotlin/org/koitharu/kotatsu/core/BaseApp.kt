@@ -76,6 +76,9 @@ open class BaseApp : Application(), Configuration.Provider {
 	lateinit var localMangaIndexProvider: Provider<LocalMangaIndex>
 
 	@Inject
+	lateinit var extensionStoreManagerProvider: Provider<org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreManager>
+
+	@Inject
 	@LocalStorageChanges
 	lateinit var localStorageChanges: MutableSharedFlow<LocalManga?>
 
@@ -113,6 +116,9 @@ open class BaseApp : Application(), Configuration.Provider {
 		}
 		workScheduleManager.init()
 		dismissalConsent.start()
+		processLifecycleScope.launch(Dispatchers.IO) {
+			runCatching { extensionStoreManagerProvider.get().initialize() }
+		}
 		androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
 			object : androidx.lifecycle.DefaultLifecycleObserver {
 				override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {

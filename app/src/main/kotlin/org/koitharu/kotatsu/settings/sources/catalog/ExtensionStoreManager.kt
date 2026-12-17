@@ -3,6 +3,10 @@ package org.koitharu.kotatsu.settings.sources.catalog
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,10 +120,11 @@ class ExtensionStoreManager @Inject constructor(
 	suspend fun initialize(forceRefresh: Boolean = false) = mutex.withLock {
 		withContext(Dispatchers.IO) {
 			val migrationPerformed = ensureMigrated()
-			// Drive sync can add or remove stores behind our back.
+			// Drive sync can add or remove stores behind our back, and a cold-start failure should retry.
 			val isStale = registry.state.stores.map { it.id } != mutableStates.value.map { it.store.id }
-			if (!initialized || forceRefresh || isStale) {
-				refreshLocked(shouldForceStoreRefresh(forceRefresh, migrationPerformed))
+			val hasUnavailable = mutableStates.value.any { it.health == StoreHealth.UNAVAILABLE }
+			if (!initialized || forceRefresh || isStale || hasUnavailable) {
+				refreshLocked(shouldForceStoreRefresh(forceRefresh || hasUnavailable, migrationPerformed))
 				initialized = true
 			}
 		}
@@ -201,19 +206,37 @@ class ExtensionStoreManager @Inject constructor(
 
 	private suspend fun refreshLocked(forceRefresh: Boolean) {
 		val previousById = mutableStates.value.associateBy { it.store.id }
-		mutableStates.value = registry.state.stores.map { store ->
+		val currentStores = registry.state.stores
+		mutableStates.value = currentStores.map { store ->
 			previousById[store.id]?.copy(store = store, health = StoreHealth.CHECKING, error = null)
 				?: ExtensionStoreState(store, StoreHealth.CHECKING)
 		}
-		mutableStates.value = registry.state.stores.map { store ->
-			val previous = previousById[store.id]
-			val fresh = runCatching { repository.validateStore(store.indexUrl, forceRefresh) }
-			val fallbackPrevious = if (fresh.isFailure) {
-				val cached = runCatching { repository.getCachedExtensions(store.indexUrl) }.getOrNull()
-				if (cached != null) ExtensionStoreState(store, StoreHealth.AVAILABLE, cached) else previous
-			} else {
-				previous
-			}
+		val refreshed = coroutineScope {
+			currentStores.map { store ->
+				async {
+					val previous = previousById[store.id]
+					var fresh = runCatching { repository.validateStore(store.indexUrl, forceRefresh) }
+					if (fresh.isFailure && !forceRefresh) {
+						// Bypass any stale or unusable OkHttp disk cache entry before giving up.
+						fresh = runCatching { repository.validateStore(store.indexUrl, forceRefresh = true) }
+					}
+					if (fresh.isFailure) {
+						// Cold-start DNS/TLS warmup can transiently fail on first request; retry once.
+						delay(500L)
+						fresh = runCatching { repository.validateStore(store.indexUrl, forceRefresh = true) }
+					}
+					val fallbackPrevious = if (fresh.isFailure) {
+						val cached = runCatching { repository.getCachedExtensions(store.indexUrl) }.getOrNull()
+						if (cached != null) ExtensionStoreState(store, StoreHealth.AVAILABLE, cached) else previous
+					} else {
+						previous
+					}
+					store to Pair(fresh, fallbackPrevious)
+				}
+			}.awaitAll()
+		}
+		mutableStates.value = refreshed.map { (store, pair) ->
+			val (fresh, fallbackPrevious) = pair
 			fresh.fold(
 				onSuccess = { validated ->
 					val refreshedStore = validated.store.copy(id = store.id)

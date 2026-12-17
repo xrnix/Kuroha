@@ -10,4 +10,6 @@ data class ExploreSourcesHeader(
 	override fun areItemsTheSame(other: ListModel): Boolean {
 		return other is ExploreSourcesHeader
 	}
+
+	override fun getChangePayload(previousState: ListModel): Any = Unit
 }
