@@ -134,20 +134,19 @@ class RustResamplingRegionDecoder(
 			}
 		}
 
-		// 2. High-quality Rust SIMD upsampling for small/low-res pages or Nearest Neighbour zoom
+		// 2. High-quality Rust SIMD upsampling for small/low-res pages and non-default upsampling modes
 		val shouldUpsampleSmall = sampleSize == 1 &&
 			sw in 64 until dw &&
 			(upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)
-		val shouldUpsampleNearestZoom = sampleSize == 1 &&
-			upsamplingMode == ReaderUpsamplingMode.NEAREST &&
-			sw >= dw &&
-			sRect.width() < (sw * 0.85f).toInt()
+		val shouldUpsampleMode = sampleSize == 1 &&
+			upsamplingMode != ReaderUpsamplingMode.BILINEAR &&
+			sw >= dw
 
-		if (shouldUpsampleSmall || shouldUpsampleNearestZoom) {
-			val factor = if (shouldUpsampleSmall) {
-				(dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
-			} else {
-				2.0f
+		if (shouldUpsampleSmall || shouldUpsampleMode) {
+			val factor = when {
+				shouldUpsampleSmall -> (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+				upsamplingMode == ReaderUpsamplingMode.NEAREST -> 2.0f
+				else -> 1.5f
 			}
 			val dstW = (sRect.width() * factor).toInt().coerceAtLeast(1)
 			val dstH = (sRect.height() * factor).toInt().coerceAtLeast(1)
@@ -311,9 +310,15 @@ class RustResamplingImageDecoder(
 			}
 		}
 
-		// Upsample small full-image bitmap
-		if (sw in 64 until dw && (upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)) {
-			val factor = (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+		// Upsample small full-image bitmap or non-default upsampling mode
+		val shouldUpsampleSmall = sw in 64 until dw && (upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)
+		val shouldUpsampleMode = upsamplingMode != ReaderUpsamplingMode.BILINEAR && sw >= dw
+		if (shouldUpsampleSmall || shouldUpsampleMode) {
+			val factor = when {
+				shouldUpsampleSmall -> (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+				upsamplingMode == ReaderUpsamplingMode.NEAREST -> 2.0f
+				else -> 1.5f
+			}
 			val dstW = (sw * factor).toInt().coerceAtLeast(1)
 			val dstH = (sh * factor).toInt().coerceAtLeast(1)
 			if (dstW.toLong() * dstH.toLong() <= RustResamplingRegionDecoder.MAX_UPSAMPLE_PIXELS) {
