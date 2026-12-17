@@ -166,10 +166,13 @@ class TranslateAddonManager @Inject constructor(
 				// Android 14+ (API 34) requires dynamically loaded DEX/APK files to be read-only
 				addonApkFile.setReadOnly()
 
+				// Use BootClassLoader (context.classLoader.parent) so the add-on's R8-obfuscated
+				// GMS/ML Kit classes never collide with the host app's own GMS classes.
+				// Only Android framework / JDK types (Context, Bitmap, String) cross the boundary.
 				val classLoader = PathClassLoader(
 					addonApkFile.absolutePath,
 					nativeLibDir.absolutePath,
-					context.classLoader,
+					context.classLoader.parent,
 				)
 
 				val pm = context.packageManager

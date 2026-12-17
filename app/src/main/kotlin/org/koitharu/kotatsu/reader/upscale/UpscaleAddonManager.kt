@@ -114,7 +114,7 @@ class UpscaleAddonManager @Inject constructor(
 			addonApkFile.setReadOnly()
 			val cl = activeClassLoader ?: PathClassLoader(
 				addonApkFile.absolutePath,
-				context.classLoader,
+				context.classLoader.parent,
 			).also { activeClassLoader = it }
 			val cls = cl.loadClass(ENTRY_CLASS)
 			val method = cls.getMethod("getApiVersion")
