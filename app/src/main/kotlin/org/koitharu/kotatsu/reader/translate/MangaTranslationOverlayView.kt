@@ -76,7 +76,7 @@ class MangaTranslationOverlayView(
 		val imageView = ssiv
 		if (imageView != null && visibility == VISIBLE && imageView.isReady) {
 			val s = imageView.scale
-			val c = imageView.center
+			val c = imageView.getCenter()
 			val cx = c?.x ?: Float.NaN
 			val cy = c?.y ?: Float.NaN
 			if (s != lastScale || cx != lastCenterX || cy != lastCenterY) {
