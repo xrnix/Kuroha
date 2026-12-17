@@ -268,13 +268,15 @@ class RustResamplingImageDecoder(
 	private val stretchSmallImages: Boolean,
 ) : ImageDecoder {
 
-	override fun decode(context: Context, source: ImageSource): Bitmap {
-		val raw = delegate.decode(context, source)
+	override fun decode(context: Context, source: ImageSource, sampleSize: Int): Bitmap {
+		val effectiveSample = if (downsamplingKernel != ReaderDownsamplingKernel.DEFAULT && KurohaRustBridge.isLoaded) 1 else sampleSize
+		val raw = delegate.decode(context, source, effectiveSample)
 		return processBitmap(context, raw)
 	}
 
-	override fun decode(context: Context, uri: Uri): Bitmap {
-		val raw = delegate.decode(context, uri)
+	override fun decode(context: Context, uri: Uri, sampleSize: Int): Bitmap {
+		val effectiveSample = if (downsamplingKernel != ReaderDownsamplingKernel.DEFAULT && KurohaRustBridge.isLoaded) 1 else sampleSize
+		val raw = delegate.decode(context, uri, effectiveSample)
 		return processBitmap(context, raw)
 	}
 
