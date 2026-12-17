@@ -53,10 +53,13 @@ import org.koitharu.kotatsu.core.ui.sheet.SheetRows
 import org.koitharu.kotatsu.core.util.ext.findParentCallback
 import org.koitharu.kotatsu.databinding.SheetReaderConfigBinding
 import org.koitharu.kotatsu.reader.domain.PageLoader
+import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
+import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
 import org.koitharu.kotatsu.reader.ui.ReaderViewModel
 import org.koitharu.kotatsu.reader.ui.ScreenOrientationHelper
 import org.koitharu.kotatsu.settings.compose.InlineSliderSettingsRow
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
+import org.koitharu.kotatsu.settings.compose.ListSettingsItem
 import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
 import org.koitharu.kotatsu.settings.compose.PreviewChoiceRow
 import org.koitharu.kotatsu.settings.compose.SettingsGroup
@@ -198,6 +201,12 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 		var doubleCoverPage by remember { mutableStateOf(settings.isReaderDoubleCoverPage) }
 		var doubleSensitivity by remember { mutableFloatStateOf(settings.readerDoublePagesSensitivity * 100f) }
 
+		var upsamplingMode by remember { mutableStateOf(settings.readerUpsamplingMode) }
+		var downsamplingKernel by remember { mutableStateOf(settings.readerDownsamplingKernel) }
+		var linearLight by remember { mutableStateOf(settings.isReaderLinearLightDownsampling) }
+		var stretchSmall by remember { mutableStateOf(settings.isReaderStretchSmallImages) }
+		var gpuUpscale by remember { mutableStateOf(settings.isReaderUpscaleEnabled) }
+
 		var isImageServerAvailable by remember { mutableStateOf(false) }
 		var imageServerName by remember { mutableStateOf<String?>(null) }
 
@@ -301,13 +310,12 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 
 			SheetActionGrid(
 				actions = actions,
-				attachedBelow = true,
+				attachedBelow = false,
 			)
-			Spacer(Modifier.height(2.dp))
+			Spacer(Modifier.height(12.dp))
 
 			val supportsDouble = currentMode == ReaderMode.STANDARD || currentMode == ReaderMode.REVERSED
 			if (supportsDouble) {
-				Spacer(Modifier.height(12.dp))
 				SettingsGroup {
 					item { pos ->
 						SwitchSettingsItem(
@@ -378,6 +386,94 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 				Spacer(Modifier.height(12.dp))
 			}
 
+			SettingsGroup(title = "Scaling") {
+				item { pos ->
+					ListSettingsItem(
+						title = "Upsampling mode",
+						entries = listOf("Bilinear (Default)", "Lanczos3", "Bicubic Mitchell", "Nearest neighbour"),
+						entryValues = listOf(
+							ReaderUpsamplingMode.BILINEAR.name,
+							ReaderUpsamplingMode.LANCZOS3.name,
+							ReaderUpsamplingMode.MITCHELL.name,
+							ReaderUpsamplingMode.NEAREST.name,
+						),
+						selectedValue = upsamplingMode.name,
+						onValueChange = { raw ->
+							val parsed = ReaderUpsamplingMode.entries.find { it.name == raw }
+								?: ReaderUpsamplingMode.BILINEAR
+							upsamplingMode = parsed
+							settings.readerUpsamplingMode = parsed
+						},
+						icon = R.drawable.ic_sparkles,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					ListSettingsItem(
+						title = "Downsampling kernel",
+						entries = listOf("Default (Android)", "Lanczos3", "Lanczos2", "Mitchell"),
+						entryValues = listOf(
+							ReaderDownsamplingKernel.DEFAULT.name,
+							ReaderDownsamplingKernel.LANCZOS3.name,
+							ReaderDownsamplingKernel.LANCZOS2.name,
+							ReaderDownsamplingKernel.MITCHELL.name,
+						),
+						selectedValue = downsamplingKernel.name,
+						onValueChange = { raw ->
+							val parsed = ReaderDownsamplingKernel.entries.find { it.name == raw }
+								?: ReaderDownsamplingKernel.DEFAULT
+							downsamplingKernel = parsed
+							settings.readerDownsamplingKernel = parsed
+						},
+						icon = R.drawable.ic_filter_funnel,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = "Linear light downsampling",
+						subtitle = "Slower but more accurate for screentones",
+						checked = linearLight,
+						onCheckedChange = { checked ->
+							linearLight = checked
+							settings.isReaderLinearLightDownsampling = checked
+						},
+						icon = R.drawable.ic_images,
+						shape = pos.shape,
+						enabled = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = "Stretch small images",
+						subtitle = "Upsample low-res pages to screen width",
+						checked = stretchSmall,
+						onCheckedChange = { checked ->
+							stretchSmall = checked
+							settings.isReaderStretchSmallImages = checked
+						},
+						icon = R.drawable.ic_expand,
+						shape = pos.shape,
+					)
+				}
+				if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+					item { pos ->
+						SwitchSettingsItem(
+							title = stringResource(R.string.reader_upscale),
+							subtitle = stringResource(R.string.reader_upscale_summary),
+							checked = gpuUpscale,
+							onCheckedChange = { checked ->
+								gpuUpscale = checked
+								settings.isReaderUpscaleEnabled = checked
+							},
+							icon = R.drawable.ic_sparkles,
+							shape = pos.shape,
+						)
+					}
+				}
+			}
+			Spacer(Modifier.height(12.dp))
+
 			NavigationSettingsItem(
 				title = stringResource(R.string.settings),
 				subtitle = stringResource(R.string.reader_settings_summary),
@@ -386,11 +482,7 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 					dismissAllowingStateLoss()
 				},
 				icon = R.drawable.ic_settings,
-				shape = if (supportsDouble) {
-					RoundedCornerShape(24.dp)
-				} else {
-					RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-				},
+				shape = RoundedCornerShape(24.dp),
 			)
 		}
 	}

@@ -815,28 +815,33 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val is32BitColorsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_32BIT_COLOR, false)
 
-	val isReaderUpscaleEnabled: Boolean
+	var isReaderUpscaleEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_UPSCALE, false)
+		set(value) = prefs.edit { putBoolean(KEY_READER_UPSCALE, value) }
 
-	val readerUpsamplingMode: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
+	var readerUpsamplingMode: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
 		get() {
 			val raw = prefs.getString(KEY_READER_UPSAMPLING, null)
 			return org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.entries.find { it.name == raw }
 				?: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.BILINEAR
 		}
+		set(value) = prefs.edit { putString(KEY_READER_UPSAMPLING, value.name) }
 
-	val readerDownsamplingKernel: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
+	var readerDownsamplingKernel: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
 		get() {
 			val raw = prefs.getString(KEY_READER_DOWNSAMPLING, null)
 			return org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.entries.find { it.name == raw }
 				?: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.DEFAULT
 		}
+		set(value) = prefs.edit { putString(KEY_READER_DOWNSAMPLING, value.name) }
 
-	val isReaderLinearLightDownsampling: Boolean
+	var isReaderLinearLightDownsampling: Boolean
 		get() = prefs.getBoolean(KEY_READER_LINEAR_LIGHT, false)
+		set(value) = prefs.edit { putBoolean(KEY_READER_LINEAR_LIGHT, value) }
 
-	val isReaderStretchSmallImages: Boolean
+	var isReaderStretchSmallImages: Boolean
 		get() = prefs.getBoolean(KEY_READER_STRETCH_SMALL, false)
+		set(value) = prefs.edit { putBoolean(KEY_READER_STRETCH_SMALL, value) }
 
 	val isDiscordRpcEnabled: Boolean
 		get() = prefs.getBoolean(KEY_DISCORD_RPC, false)
