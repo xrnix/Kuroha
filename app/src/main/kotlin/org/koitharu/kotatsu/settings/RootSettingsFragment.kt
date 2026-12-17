@@ -140,6 +140,11 @@ enum class SettingsSection(
 		intArrayOf(R.string.read_mode, R.string.scale_mode, R.string.switch_pages),
 		ReaderSettingsFragment::class.java,
 	),
+	TRANSLATE_UPSCALE(
+		R.string.translate_and_upscale, R.drawable.ic_language, "translate",
+		intArrayOf(R.string.translate_summary_ocr, R.string.translate_summary_engines, R.string.translate_summary_upscale),
+		TranslateUpscaleSettingsFragment::class.java,
+	),
 	NOVELS(
 		R.string.novel_settings, R.drawable.ic_book_page, "novels",
 		intArrayOf(R.string.novel_typography, R.string.novel_theme, R.string.local_epub_reader),

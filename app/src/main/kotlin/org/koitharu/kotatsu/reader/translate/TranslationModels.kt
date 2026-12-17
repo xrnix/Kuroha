@@ -5,8 +5,15 @@ import android.graphics.RectF
 enum class TranslationEngine(val label: String) {
 	GOOGLE_FREE("Google Translate (Free)"),
 	MLKIT_OFFLINE("On-Device (Offline)"),
+	GOOGLE_CLOUD("Google Cloud Translate API"),
 	GEMINI("Gemini API (BYOK)"),
 	OPENAI_COMPAT("OpenAI / Groq / Custom"),
+}
+
+enum class BubbleCleaningMode(val label: String) {
+	AUTO("Auto (match bubble)"),
+	SOLID("Solid bubble fill"),
+	SCRIM("Soft tinted scrim"),
 }
 
 enum class TranslationSourceLang(
@@ -58,6 +65,7 @@ data class TranslatedBubble(
 	val isSolid: Boolean,
 	val needsOutline: Boolean,
 	val isVertical: Boolean,
+	val isOval: Boolean = true,
 )
 
 data class PageTranslationResult(

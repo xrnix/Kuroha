@@ -1,13 +1,10 @@
 package org.koitharu.kotatsu.reader.translate
 
 import android.util.Log
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -19,19 +16,19 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * Pluggable multi-engine manga/manhwa translator supporting:
- * 1. Google Translate (Free gtx endpoint — zero API key, batched per page)
- * 2. On-Device ML Kit Translate (100% offline, auto-downloads ~30 MB language pack)
- * 3. BYOK Gemini API (whole-page contextual JSON + per-series glossary)
- * 4. BYOK OpenAI / Groq / Custom OpenAI-compatible API (whole-page JSON + glossary)
+ * 1. Google Translate (Free gtx endpoint — parallel chunked numbered framing + auto-retry)
+ * 2. On-Device ML Kit Translate via Kuroha Translate Add-on (100% offline)
+ * 3. Google Cloud Translation API v2 (official key-based batch translation)
+ * 4. BYOK Gemini API (whole-page contextual JSON + per-series glossary + configurable model)
+ * 5. BYOK OpenAI / Groq / Custom OpenAI-compatible API (whole-page JSON + glossary)
  */
 @Singleton
 class MangaTranslator @Inject constructor(
 	private val glossaryStore: TranslationGlossaryStore,
+	private val addonManager: TranslateAddonManager,
 ) {
 
 	private val httpClient = OkHttpClient.Builder()
@@ -47,6 +44,8 @@ class MangaTranslator @Inject constructor(
 		targetLang: TranslationTargetLang,
 		engine: TranslationEngine,
 		apiKey: String,
+		cloudApiKey: String,
+		geminiModel: String,
 		customEndpoint: String,
 		customModel: String,
 		mangaId: Long,
@@ -70,25 +69,46 @@ class MangaTranslator @Inject constructor(
 		}
 
 		val rawTranslated = when (engine) {
-			TranslationEngine.GOOGLE_FREE -> translateGoogleFree(texts, effectiveGoogleSl, targetLang.googleCode)
+			TranslationEngine.GOOGLE_FREE -> translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
 			TranslationEngine.MLKIT_OFFLINE -> translateMlKitOffline(texts, detectedScript, sourceLang, targetLang)
+			TranslationEngine.GOOGLE_CLOUD -> {
+				val key = cloudApiKey.trim().ifBlank { apiKey.trim() }
+				if (key.isBlank()) {
+					Log.w(TAG, "Google Cloud API key empty; falling back to Google Translate (Free)")
+					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+				} else {
+					runCatching {
+						translateGoogleCloudV2(texts, effectiveGoogleSl, targetLang.googleCode, key)
+					}.getOrElse { ex ->
+						Log.w(TAG, "Google Cloud failed, falling back to Google Translate", ex)
+						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+					}
+				}
+			}
 			TranslationEngine.GEMINI -> {
 				if (apiKey.isBlank()) {
 					Log.w(TAG, "Gemini API key empty; falling back to Google Translate (Free)")
-					translateGoogleFree(texts, effectiveGoogleSl, targetLang.googleCode)
+					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
 				} else {
 					runCatching {
-						translateGemini(texts, effectiveGoogleSl, targetLang, apiKey.trim(), glossary)
+						translateGemini(
+							texts = texts,
+							sourceCode = effectiveGoogleSl,
+							targetLang = targetLang,
+							apiKey = apiKey.trim(),
+							model = geminiModel.trim().ifBlank { DEFAULT_GEMINI_MODEL },
+							glossary = glossary,
+						)
 					}.getOrElse { ex ->
 						Log.w(TAG, "Gemini failed, falling back to Google Translate", ex)
-						translateGoogleFree(texts, effectiveGoogleSl, targetLang.googleCode)
+						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
 					}
 				}
 			}
 			TranslationEngine.OPENAI_COMPAT -> {
 				if (apiKey.isBlank()) {
 					Log.w(TAG, "OpenAI/Groq API key empty; falling back to Google Translate (Free)")
-					translateGoogleFree(texts, effectiveGoogleSl, targetLang.googleCode)
+					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
 				} else {
 					runCatching {
 						translateOpenAiCompat(
@@ -102,7 +122,7 @@ class MangaTranslator @Inject constructor(
 						)
 					}.getOrElse { ex ->
 						Log.w(TAG, "OpenAI-compat failed, falling back to Google Translate", ex)
-						translateGoogleFree(texts, effectiveGoogleSl, targetLang.googleCode)
+						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
 					}
 				}
 			}
@@ -114,27 +134,102 @@ class MangaTranslator @Inject constructor(
 		}
 	}
 
-	private fun translateGoogleFree(
+	private suspend fun translateGoogleFreeParallel(
 		texts: List<String>,
 		sl: String,
 		tl: String,
-	): List<String> {
-		// Batch all bubbles into one request separated by a rare token; fallback per-item if split mismatches
+	): List<String> = coroutineScope {
 		if (texts.size == 1) {
-			return listOf(callGoogleSingle(texts[0], sl, tl))
+			return@coroutineScope listOf(
+				translateSingleWithRetry(texts[0], sl, tl),
+			)
 		}
-		val joined = texts.joinToString("\n$BATCH_SEP\n")
-		val batchOut = runCatching { callGoogleSingle(joined, sl, tl) }.getOrNull()
+		// Split into compact chunks (<= 8 items) and execute concurrently
+		val chunks = texts.chunked(8)
+		val chunkResults = chunks.map { chunk ->
+			async(Dispatchers.IO) {
+				translateGoogleFreeChunk(chunk, sl, tl)
+			}
+		}.awaitAll()
+		chunkResults.flatten()
+	}
+
+	private suspend fun translateGoogleFreeChunk(
+		chunk: List<String>,
+		sl: String,
+		tl: String,
+	): List<String> = coroutineScope {
+		val numbered = chunk.mapIndexed { i, t ->
+			val clean = t.replace("\n", " ").trim()
+			"[[${i + 1}]] $clean"
+		}.joinToString("\n")
+
+		val batchOut = runCatching { callGoogleSingle(numbered, sl, tl) }.getOrNull()
 		if (batchOut != null) {
-			val parts = batchOut.split(Regex("\\s*===\\s*KSEP\\s*===\\s*")).map { it.trim() }
-			if (parts.size == texts.size && parts.all { it.isNotEmpty() }) {
-				return parts
+			val parsed = parseNumberedLines(batchOut, chunk.size)
+			if (parsed != null) {
+				// Retry any bubble that still came back untranslated in the source script
+				return@coroutineScope parsed.mapIndexed { idx, out ->
+					async(Dispatchers.IO) {
+						if (needsRetry(chunk[idx], out, tl)) {
+							translateSingleWithRetry(chunk[idx], sl, tl)
+						} else {
+							out
+						}
+					}
+				}.awaitAll()
 			}
 		}
-		return texts.map { item ->
-			runCatching { callGoogleSingle(item, sl, tl) }.getOrDefault(item)
+
+		// Fallback: translate each bubble in this chunk in parallel
+		chunk.map { item ->
+			async(Dispatchers.IO) {
+				translateSingleWithRetry(item, sl, tl)
+			}
+		}.awaitAll()
+	}
+
+	private fun translateSingleWithRetry(text: String, sl: String, tl: String): String {
+		val first = runCatching { callGoogleSingle(text, sl, tl) }.getOrDefault(text)
+		if (!needsRetry(text, first, tl)) return first
+		// Retry with sl=auto in case the script hint was mismatched (e.g. Korean manhwa with Japanese SFX)
+		return if (sl != "auto") {
+			runCatching { callGoogleSingle(text, "auto", tl) }.getOrDefault(first)
+		} else {
+			first
 		}
 	}
+
+	private fun parseNumberedLines(raw: String, expected: Int): List<String>? {
+		val regex = Regex("\\[\\[\\s*(\\d+)\\s*]]\\s*")
+		val matches = regex.findAll(raw).toList()
+		if (matches.size != expected) return null
+		val results = MutableList(expected) { "" }
+		for (i in matches.indices) {
+			val num = matches[i].groupValues[1].toIntOrNull() ?: return null
+			if (num !in 1..expected) return null
+			val start = matches[i].range.last + 1
+			val end = if (i + 1 < matches.size) matches[i + 1].range.first else raw.length
+			val piece = raw.substring(start, end).trim()
+			if (piece.isEmpty()) return null
+			results[num - 1] = piece
+		}
+		return if (results.all { it.isNotEmpty() }) results else null
+	}
+
+	private fun needsRetry(src: String, out: String, tl: String): Boolean {
+		if (out.isBlank()) return true
+		val targetIsCjk = tl.startsWith("ja") || tl.startsWith("ko") || tl.startsWith("zh")
+		if (!targetIsCjk) {
+			val srcHasCjk = src.any { isCjkOrHangul(it) }
+			val outHasCjk = out.any { isCjkOrHangul(it) }
+			if (srcHasCjk && outHasCjk) return true
+		}
+		return false
+	}
+
+	private fun isCjkOrHangul(c: Char): Boolean =
+		c in '\u3040'..'\u30FF' || c in '\u4E00'..'\u9FFF' || c in '\uAC00'..'\uD7AF'
 
 	private fun callGoogleSingle(text: String, sl: String, tl: String): String {
 		val encoded = URLEncoder.encode(text, "UTF-8")
@@ -161,6 +256,39 @@ class MangaTranslator @Inject constructor(
 		}
 	}
 
+	private fun translateGoogleCloudV2(
+		texts: List<String>,
+		sl: String,
+		tl: String,
+		apiKey: String,
+	): List<String> {
+		val payload = JSONObject().apply {
+			put("q", JSONArray(texts))
+			if (sl != "auto") {
+				put("source", sl)
+			}
+			put("target", tl)
+			put("format", "text")
+		}
+		val url = "https://translation.googleapis.com/language/translate/v2?key=$apiKey"
+		val request = Request.Builder()
+			.url(url)
+			.post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+			.build()
+		httpClient.newCall(request).execute().use { response ->
+			if (!response.isSuccessful) {
+				throw IllegalStateException("Google Cloud Translate HTTP ${response.code}")
+			}
+			val root = JSONObject(response.body.string())
+			val translations = root.optJSONObject("data")?.optJSONArray("translations")
+				?: throw IllegalStateException("Empty Google Cloud Translate response")
+			return List(texts.size) { i ->
+				translations.optJSONObject(i)?.optString("translatedText", texts[i])
+					?.trim()?.ifEmpty { texts[i] } ?: texts[i]
+			}
+		}
+	}
+
 	private suspend fun translateMlKitOffline(
 		texts: List<String>,
 		detectedScript: String,
@@ -168,27 +296,12 @@ class MangaTranslator @Inject constructor(
 		targetLang: TranslationTargetLang,
 	): List<String> {
 		val srcCode = sourceLang.mlKitCode ?: when (detectedScript) {
-			"ja" -> TranslateLanguage.JAPANESE
-			"ko" -> TranslateLanguage.KOREAN
-			"zh" -> TranslateLanguage.CHINESE
-			else -> TranslateLanguage.JAPANESE
+			"ja" -> "ja"
+			"ko" -> "ko"
+			"zh" -> "zh"
+			else -> "ja"
 		}
-		val dstCode = TranslateLanguage.fromLanguageTag(targetLang.mlKitCode) ?: TranslateLanguage.ENGLISH
-		val options = TranslatorOptions.Builder()
-			.setSourceLanguage(srcCode)
-			.setTargetLanguage(dstCode)
-			.build()
-		val translator = Translation.getClient(options)
-		try {
-			val conditions = DownloadConditions.Builder().build()
-			translator.downloadModelIfNeeded(conditions).awaitResult()
-			return texts.map { item ->
-				runCatching { translator.translate(item).awaitResult().trim() }
-					.getOrDefault(item)
-			}
-		} finally {
-			translator.close()
-		}
+		return addonManager.translateOffline(texts, srcCode, targetLang.mlKitCode)
 	}
 
 	private fun translateGemini(
@@ -196,6 +309,7 @@ class MangaTranslator @Inject constructor(
 		sourceCode: String,
 		targetLang: TranslationTargetLang,
 		apiKey: String,
+		model: String,
 		glossary: Map<String, String>,
 	): List<String> {
 		val prompt = buildWholePagePrompt(texts, sourceCode, targetLang.label, glossary)
@@ -217,7 +331,7 @@ class MangaTranslator @Inject constructor(
 				},
 			)
 		}
-		val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+		val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
 		val request = Request.Builder()
 			.url(url)
 			.post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -320,21 +434,9 @@ class MangaTranslator @Inject constructor(
 		}
 	}
 
-	private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
-		addOnSuccessListener { result ->
-			if (cont.isActive) cont.resume(result)
-		}
-		addOnFailureListener { ex ->
-			if (cont.isActive) cont.resumeWithException(ex)
-		}
-		addOnCanceledListener {
-			cont.cancel()
-		}
-	}
-
 	private companion object {
 		const val TAG = "KurohaTranslate"
-		const val BATCH_SEP = "===KSEP==="
+		const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 		const val DEFAULT_GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 		const val DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 		val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

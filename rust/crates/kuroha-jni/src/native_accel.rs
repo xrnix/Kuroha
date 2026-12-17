@@ -717,7 +717,7 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
     };
 
     let bubble_count = rect_len / 4;
-    let mut out = Vec::with_capacity(bubble_count * 8);
+    let mut out = Vec::with_capacity(bubble_count * 9);
     let mut samples: Vec<(u8, u8, u8, f32)> = Vec::with_capacity(256);
 
     for i in 0..bubble_count {
@@ -763,6 +763,7 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
                 0xFF141416u32 as i32,
                 1,
                 0,
+                1,
             ]);
             continue;
         }
@@ -899,7 +900,45 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
                 }
                 exp_b = ny + 1;
             }
+
+            // Keep a 3 px safety inset from dark bubble outlines on expanded sides
+            if exp_l + 3 < x0 {
+                exp_l += 3;
+            }
+            if exp_r > x1 + 3 {
+                exp_r -= 3;
+            }
+            if exp_t + 3 < y0 {
+                exp_t += 3;
+            }
+            if exp_b > y1 + 3 {
+                exp_b -= 3;
+            }
         }
+
+        // Classify oval speech bubble vs. rectangular narration box via corner matching
+        let is_oval: i32 = if is_solid == 1 && exp_r > exp_l + 10 && exp_b > exp_t + 10 {
+            let ew = exp_r - exp_l;
+            let eh = exp_b - exp_t;
+            let cx_off = (ew / 16).max(1);
+            let cy_off = (eh / 16).max(1);
+            let corners = [
+                (exp_l + cx_off, exp_t + cy_off),
+                (exp_r.saturating_sub(1 + cx_off), exp_t + cy_off),
+                (exp_l + cx_off, exp_b.saturating_sub(1 + cy_off)),
+                (exp_r.saturating_sub(1 + cx_off), exp_b.saturating_sub(1 + cy_off)),
+            ];
+            let mut outside_corners = 0usize;
+            for (cx, cy) in corners {
+                let (r, g, b, _) = sample_px(cx.min(w - 1), cy.min(h - 1));
+                if color_diff(r, g, b, bg_r, bg_g, bg_b) > 36 {
+                    outside_corners += 1;
+                }
+            }
+            if outside_corners >= 2 { 1 } else { 0 }
+        } else {
+            0
+        };
 
         let bg_argb: u32 = 0xFF00_0000
             | ((bg_r as u32) << 16)
@@ -920,6 +959,7 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
             fg_argb as i32,
             is_solid,
             needs_outline,
+            is_oval,
         ]);
     }
 

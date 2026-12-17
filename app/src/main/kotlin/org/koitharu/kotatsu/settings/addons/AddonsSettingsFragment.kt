@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,11 +29,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.novel.addon.NovelAddonManager
 import org.koitharu.kotatsu.novel.addon.NovelAddonStatus
+import org.koitharu.kotatsu.reader.translate.TranslateAddonManager
+import org.koitharu.kotatsu.reader.translate.TranslateAddonStatus
 import org.koitharu.kotatsu.settings.compose.ActionSettingsItem
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
 import org.koitharu.kotatsu.settings.compose.CategoryPalette
@@ -49,6 +55,9 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 	@Inject
 	lateinit var addonManager: NovelAddonManager
 
+	@Inject
+	lateinit var translateAddonManager: TranslateAddonManager
+
 	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
@@ -57,7 +66,10 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		setContent {
 			KurohaTheme {
-				AddonsScreen(addonManager = addonManager)
+				AddonsScreen(
+					addonManager = addonManager,
+					translateAddonManager = translateAddonManager,
+				)
 			}
 		}
 	}
@@ -66,10 +78,23 @@ class AddonsSettingsFragment : BaseComposeSettingsFragment(R.string.addons) {
 @Composable
 private fun AddonsScreen(
 	addonManager: NovelAddonManager,
+	translateAddonManager: TranslateAddonManager,
 ) {
 	val scope = rememberCoroutineScope()
+	val lifecycleOwner = LocalLifecycleOwner.current
 	val status by addonManager.status.collectAsState()
+	val translateStatus by translateAddonManager.status.collectAsState()
 	var confirmUninstall by remember { mutableStateOf(false) }
+
+	DisposableEffect(lifecycleOwner) {
+		val observer = LifecycleEventObserver { _, event ->
+			if (event == Lifecycle.Event.ON_RESUME) {
+				translateAddonManager.refreshStatus()
+			}
+		}
+		lifecycleOwner.lifecycle.addObserver(observer)
+		onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+	}
 
 	LaunchedEffect(status) {
 		if (status is NovelAddonStatus.Installed && (status as NovelAddonStatus.Installed).loaded) {
@@ -227,6 +252,135 @@ private fun AddonsScreen(
 									}
 								},
 								onClick = { scope.launch { addonManager.downloadAndInstall() } },
+							)
+						}
+					}
+				}
+			}
+		}
+
+		item { Spacer(Modifier.height(12.dp)) }
+
+		item {
+			val translatePalette = CategoryPalette.forKey("translate")
+			SettingsGroup(title = "Translate & Upscale") {
+				when (val st = translateStatus) {
+					TranslateAddonStatus.NotInstalled -> {
+						item { pos ->
+							SettingsItem(
+								title = "Translate & OCR Add-on",
+								subtitle = "On-device JP/KR/ZH/EN OCR & offline ML Kit models",
+								icon = R.drawable.ic_language,
+								iconColors = translatePalette,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.primaryContainer,
+										contentColor = cs.onPrimaryContainer,
+									) {
+										Text(
+											text = "Install",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+										)
+									}
+								},
+								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall() } },
+							)
+						}
+					}
+
+					is TranslateAddonStatus.Downloading -> {
+						item { pos ->
+							val pct = (st.progress * 100).toInt().coerceIn(0, 100)
+							SettingsItem(
+								title = "Downloading Translate Add-on…",
+								subtitle = "Fetching companion package from GitHub Releases",
+								icon = R.drawable.ic_download,
+								iconColors = translatePalette,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.secondaryContainer,
+										contentColor = cs.onSecondaryContainer,
+									) {
+										Text(
+											text = "$pct%",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+										)
+									}
+								},
+								below = {
+									LinearProgressIndicator(
+										progress = { st.progress },
+										modifier = Modifier
+											.fillMaxWidth()
+											.padding(start = 58.dp, top = 8.dp),
+									)
+								},
+							)
+						}
+					}
+
+					is TranslateAddonStatus.Installed -> {
+						item { pos ->
+							SettingsItem(
+								title = "Translate & OCR Add-on",
+								subtitle = "Version ${st.versionName} • Active",
+								icon = R.drawable.ic_language,
+								iconColors = translatePalette,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.secondaryContainer,
+										contentColor = cs.onSecondaryContainer,
+									) {
+										Text(
+											text = "Installed",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+										)
+									}
+								},
+							)
+						}
+						item { pos ->
+							ActionSettingsItem(
+								title = "Uninstall Translate Add-on",
+								subtitle = "Remove the companion OCR & offline translation package",
+								icon = R.drawable.ic_delete,
+								shape = pos.shape,
+								onClick = { translateAddonManager.promptUninstall() },
+							)
+						}
+					}
+
+					is TranslateAddonStatus.Error -> {
+						item { pos ->
+							SettingsItem(
+								title = "Translate & OCR Add-on",
+								subtitle = st.message,
+								icon = R.drawable.ic_language,
+								iconColors = translatePalette,
+								shape = pos.shape,
+								trailing = {
+									Surface(
+										shape = CircleShape,
+										color = cs.errorContainer,
+										contentColor = cs.onErrorContainer,
+									) {
+										Text(
+											text = "Retry",
+											style = MaterialTheme.typography.labelLarge,
+											modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+										)
+									}
+								},
+								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall() } },
 							)
 						}
 					}

@@ -477,6 +477,22 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 							shape = pos.shape,
 						)
 					}
+					if (translateEngine == TranslationEngine.GOOGLE_CLOUD) {
+						item { pos ->
+							var cloudKey by remember { mutableStateOf(settings.readerTranslateCloudApiKey) }
+							EditTextSettingsItem(
+								title = "Google Cloud API key",
+								value = cloudKey,
+								hint = "AIzaSy...",
+								onValueChange = { key ->
+									cloudKey = key.trim()
+									settings.readerTranslateCloudApiKey = cloudKey
+								},
+								mask = { if (it.isBlank()) "Not set" else "••••••${it.takeLast(4)}" },
+								shape = pos.shape,
+							)
+						}
+					}
 					if (translateEngine == TranslationEngine.GEMINI || translateEngine == TranslationEngine.OPENAI_COMPAT) {
 						item { pos ->
 							EditTextSettingsItem(

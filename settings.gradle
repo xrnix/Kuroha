@@ -28,5 +28,5 @@ dependencyResolutionManagement {
 	}
 }
 
-include ':app'
+include ':app', ':translate-addon'
 rootProject.name = "Kuroha"

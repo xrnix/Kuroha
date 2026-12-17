@@ -114,6 +114,18 @@ class PageTranslationManager @Inject constructor(
 		targetLang: TranslationTargetLang,
 		engine: TranslationEngine,
 	): PageTranslationResult = withContext(Dispatchers.Default) {
+		if (!ocrEngine.isAddonInstalled()) {
+			return@withContext PageTranslationResult(
+				pageId = pageId,
+				imageWidth = 0,
+				imageHeight = 0,
+				bubbles = emptyList(),
+				sourceLang = sourceLang.googleCode,
+				targetLang = targetLang.googleCode,
+				engine = engine,
+				errorMessage = "Install Translate Add-on in Settings → Translate & Upscale",
+			)
+		}
 		val t0 = System.currentTimeMillis()
 		val decoded = decodeForOcr(imageUri, region)
 			?: return@withContext PageTranslationResult(
@@ -159,6 +171,8 @@ class PageTranslationManager @Inject constructor(
 				targetLang = targetLang,
 				engine = engine,
 				apiKey = settings.readerTranslateApiKey,
+				cloudApiKey = settings.readerTranslateCloudApiKey,
+				geminiModel = settings.readerTranslateGeminiModel,
 				customEndpoint = settings.readerTranslateCustomEndpoint,
 				customModel = settings.readerTranslateCustomModel,
 				mangaId = mangaId,
@@ -189,6 +203,7 @@ class PageTranslationManager @Inject constructor(
 					isSolid = meta.isSolid,
 					needsOutline = meta.needsOutline,
 					isVertical = ocr.isVertical,
+					isOval = meta.isOval,
 				)
 			}
 
@@ -286,6 +301,7 @@ class PageTranslationManager @Inject constructor(
 		val fgColor: Int,
 		val isSolid: Boolean,
 		val needsOutline: Boolean,
+		val isOval: Boolean,
 	)
 
 	private fun analyzeBubblesWithRust(bitmap: Bitmap, bubbles: List<OcrBubble>): List<BubbleMeta> {
@@ -306,9 +322,9 @@ class PageTranslationManager @Inject constructor(
 				rects[idx * 4 + 3] = b.rawRect.bottom.toInt()
 			}
 			val rustOut = KurohaRustBridge.analyzeBubbles(buf.array(), argbBitmap.width, argbBitmap.height, rects)
-			if (rustOut != null && rustOut.size == bubbles.size * 8) {
+			if (rustOut != null && rustOut.size == bubbles.size * 9) {
 				return List(bubbles.size) { i ->
-					val base = i * 8
+					val base = i * 9
 					BubbleMeta(
 						expLeft = rustOut[base].toFloat(),
 						expTop = rustOut[base + 1].toFloat(),
@@ -318,6 +334,7 @@ class PageTranslationManager @Inject constructor(
 						fgColor = rustOut[base + 5],
 						isSolid = rustOut[base + 6] != 0,
 						needsOutline = rustOut[base + 7] != 0,
+						isOval = rustOut[base + 8] != 0,
 					)
 				}
 			}
@@ -337,6 +354,7 @@ class PageTranslationManager @Inject constructor(
 				fgColor = 0xFF141416.toInt(),
 				isSolid = true,
 				needsOutline = false,
+				isOval = true,
 			)
 		}
 	}

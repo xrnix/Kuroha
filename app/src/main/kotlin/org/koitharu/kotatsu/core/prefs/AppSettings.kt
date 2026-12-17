@@ -875,6 +875,14 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getString(KEY_READER_TRANSLATE_API_KEY, "").orEmpty()
 		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_API_KEY, value.trim()) }
 
+	var readerTranslateCloudApiKey: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_CLOUD_API_KEY, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_CLOUD_API_KEY, value.trim()) }
+
+	var readerTranslateGeminiModel: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_GEMINI_MODEL, "gemini-2.5-flash").orEmpty()
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_GEMINI_MODEL, value.trim()) }
+
 	var readerTranslateCustomEndpoint: String
 		get() = prefs.getString(KEY_READER_TRANSLATE_ENDPOINT, "").orEmpty()
 		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_ENDPOINT, value.trim()) }
@@ -886,6 +894,18 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	var isReaderTranslateAllCaps: Boolean
 		get() = prefs.getBoolean(KEY_READER_TRANSLATE_ALL_CAPS, true)
 		set(value) = prefs.edit { putBoolean(KEY_READER_TRANSLATE_ALL_CAPS, value) }
+
+	var readerTranslateFontScale: Float
+		get() = prefs.getFloat(KEY_READER_TRANSLATE_FONT_SCALE, 1.0f).coerceIn(0.75f, 1.35f)
+		set(value) = prefs.edit { putFloat(KEY_READER_TRANSLATE_FONT_SCALE, value.coerceIn(0.75f, 1.35f)) }
+
+	var readerTranslateCleaningMode: org.koitharu.kotatsu.reader.translate.BubbleCleaningMode
+		get() {
+			val raw = prefs.getString(KEY_READER_TRANSLATE_CLEANING_MODE, null)
+			return org.koitharu.kotatsu.reader.translate.BubbleCleaningMode.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.translate.BubbleCleaningMode.AUTO
+		}
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_CLEANING_MODE, value.name) }
 
 	val isDiscordRpcEnabled: Boolean
 		get() = prefs.getBoolean(KEY_DISCORD_RPC, false)
@@ -1305,9 +1325,13 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_TRANSLATE_DST = "reader_translate_dst"
 		const val KEY_READER_TRANSLATE_ENGINE = "reader_translate_engine"
 		const val KEY_READER_TRANSLATE_API_KEY = "reader_translate_api_key"
+		const val KEY_READER_TRANSLATE_CLOUD_API_KEY = "reader_translate_cloud_api_key"
+		const val KEY_READER_TRANSLATE_GEMINI_MODEL = "reader_translate_gemini_model"
 		const val KEY_READER_TRANSLATE_ENDPOINT = "reader_translate_endpoint"
 		const val KEY_READER_TRANSLATE_MODEL = "reader_translate_model"
 		const val KEY_READER_TRANSLATE_ALL_CAPS = "reader_translate_all_caps"
+		const val KEY_READER_TRANSLATE_FONT_SCALE = "reader_translate_font_scale"
+		const val KEY_READER_TRANSLATE_CLEANING_MODE = "reader_translate_cleaning_mode"
 		const val KEY_READER_ROTATE_WIDE = "reader_rotate_wide"
 		const val KEY_READER_ROTATE_WIDE_INVERT = "reader_rotate_wide_invert"
 		const val KEY_READER_WIDE_SPLIT = "reader_wide_split"

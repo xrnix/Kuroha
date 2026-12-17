@@ -51,6 +51,8 @@ data class ReaderSettings(
 	val translateTargetLang: org.koitharu.kotatsu.reader.translate.TranslationTargetLang,
 	val translateEngine: org.koitharu.kotatsu.reader.translate.TranslationEngine,
 	val isTranslateAllCaps: Boolean,
+	val translateFontScale: Float,
+	val translateCleaningMode: org.koitharu.kotatsu.reader.translate.BubbleCleaningMode,
 	val mangaId: Long,
 ) {
 
@@ -77,6 +79,8 @@ data class ReaderSettings(
 		translateTargetLang = settings.readerTranslateTargetLang,
 		translateEngine = settings.readerTranslateEngine,
 		isTranslateAllCaps = settings.isReaderTranslateAllCaps,
+		translateFontScale = settings.readerTranslateFontScale,
+		translateCleaningMode = settings.readerTranslateCleaningMode,
 		mangaId = mangaId,
 	)
 
@@ -178,9 +182,13 @@ data class ReaderSettings(
 			AppSettings.KEY_READER_TRANSLATE_DST,
 			AppSettings.KEY_READER_TRANSLATE_ENGINE,
 			AppSettings.KEY_READER_TRANSLATE_API_KEY,
+			AppSettings.KEY_READER_TRANSLATE_CLOUD_API_KEY,
+			AppSettings.KEY_READER_TRANSLATE_GEMINI_MODEL,
 			AppSettings.KEY_READER_TRANSLATE_ENDPOINT,
 			AppSettings.KEY_READER_TRANSLATE_MODEL,
 			AppSettings.KEY_READER_TRANSLATE_ALL_CAPS,
+			AppSettings.KEY_READER_TRANSLATE_FONT_SCALE,
+			AppSettings.KEY_READER_TRANSLATE_CLEANING_MODE,
 		)
 		private var job: Job? = null
 

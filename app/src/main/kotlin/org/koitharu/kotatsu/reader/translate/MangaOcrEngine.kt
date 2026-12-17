@@ -3,141 +3,119 @@ package org.koitharu.kotatsu.reader.translate
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.Log
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
-import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Multi-script on-device OCR engine backed by ML Kit Text Recognition V2
- * (Japanese, Korean, Chinese, and Latin) with speech-bubble spatial clustering
- * and manga/manhwa reading-order sorting.
+ * Multi-script on-device OCR engine backed by Kuroha's companion Translate Add-on
+ * (line-level Japanese, Korean, Chinese, and Latin OCR) with glyph-scaled spatial
+ * bubble clustering and manga/manhwa reading-order sorting.
  */
 @Singleton
-class MangaOcrEngine @Inject constructor() {
+class MangaOcrEngine @Inject constructor(
+	private val addonManager: TranslateAddonManager,
+) {
 
-	private val japaneseRecognizer: TextRecognizer by lazy {
-		TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-	}
-	private val koreanRecognizer: TextRecognizer by lazy {
-		TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
-	}
-	private val chineseRecognizer: TextRecognizer by lazy {
-		TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-	}
-	private val latinRecognizer: TextRecognizer by lazy {
-		TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-	}
+	fun isAddonInstalled(): Boolean = addonManager.isInstalled()
 
 	suspend fun recognizeBubbles(
 		bitmap: Bitmap,
 		sourceLang: TranslationSourceLang,
 		sourceLocaleHint: String?,
 	): Pair<String, List<OcrBubble>> {
-		val image = InputImage.fromBitmap(bitmap, 0)
-		val (script, visionText) = when (sourceLang) {
-			TranslationSourceLang.JAPANESE -> "ja" to japaneseRecognizer.process(image).awaitResult()
-			TranslationSourceLang.KOREAN -> "ko" to koreanRecognizer.process(image).awaitResult()
-			TranslationSourceLang.CHINESE -> "zh" to chineseRecognizer.process(image).awaitResult()
-			TranslationSourceLang.ENGLISH -> "en" to latinRecognizer.process(image).awaitResult()
-			TranslationSourceLang.AUTO -> recognizeAuto(image, sourceLocaleHint)
+		val (script, lines) = when (sourceLang) {
+			TranslationSourceLang.JAPANESE -> "ja" to addonManager.recognizeLines(bitmap, "ja")
+			TranslationSourceLang.KOREAN -> "ko" to addonManager.recognizeLines(bitmap, "ko")
+			TranslationSourceLang.CHINESE -> "zh" to addonManager.recognizeLines(bitmap, "zh")
+			TranslationSourceLang.ENGLISH -> "en" to addonManager.recognizeLines(bitmap, "en")
+			TranslationSourceLang.AUTO -> recognizeAuto(bitmap, sourceLocaleHint)
 		}
-		val bubbles = clusterBlocks(visionText, bitmap.width, bitmap.height, script)
-		Log.i(TAG, "OCR ($script): ${visionText.textBlocks.size} raw blocks -> ${bubbles.size} bubbles")
+		val bubbles = clusterLines(lines, bitmap.width, bitmap.height, script)
+		Log.i(TAG, "OCR ($script): ${lines.size} raw lines -> ${bubbles.size} bubbles")
 		return script to bubbles
 	}
 
 	private suspend fun recognizeAuto(
-		image: InputImage,
+		bitmap: Bitmap,
 		localeHint: String?,
-	): Pair<String, Text> {
+	): Pair<String, List<TranslateAddonManager.OcrLine>> {
 		val normalizedHint = localeHint?.lowercase()?.take(2)
 		when (normalizedHint) {
-			"ja" -> return "ja" to japaneseRecognizer.process(image).awaitResult()
-			"ko" -> return "ko" to koreanRecognizer.process(image).awaitResult()
-			"zh" -> return "zh" to chineseRecognizer.process(image).awaitResult()
+			"ja" -> return "ja" to addonManager.recognizeLines(bitmap, "ja")
+			"ko" -> return "ko" to addonManager.recognizeLines(bitmap, "ko")
+			"zh" -> return "zh" to addonManager.recognizeLines(bitmap, "zh")
 		}
 
-		// Unknown or multi-language source: probe Japanese first (covers Kana + Kanji + Latin),
-		// then verify if Korean or Chinese yields stronger script coverage.
-		val jaRes = japaneseRecognizer.process(image).awaitResult()
-		val jaText = jaRes.text
+		// Probe Korean first when Hangul is present, or Japanese when Kana is present;
+		// even a single Hangul or Kana character uniquely identifies the script on sparse Webtoon strips.
+		val jaLines = addonManager.recognizeLines(bitmap, "ja")
+		val jaText = jaLines.joinToString("") { it.text }
 		val kanaCount = jaText.count { isKana(it) }
-		val hanziCount = jaText.count { isCjkIdeograph(it) }
-		if (kanaCount >= 3) {
-			return "ja" to jaRes
+		val jaHanzi = jaText.count { isCjkIdeograph(it) }
+		if (kanaCount >= 1) {
+			return "ja" to jaLines
 		}
 
-		val koRes = koreanRecognizer.process(image).awaitResult()
-		val hangulCount = koRes.text.count { isHangul(it) }
-		if (hangulCount >= 3 && hangulCount >= hanziCount) {
-			return "ko" to koRes
+		val koLines = addonManager.recognizeLines(bitmap, "ko")
+		val koText = koLines.joinToString("") { it.text }
+		val hangulCount = koText.count { isHangul(it) }
+		if (hangulCount >= 1) {
+			return "ko" to koLines
 		}
 
-		if (hanziCount >= 2 || jaText.length < 4) {
-			val zhRes = chineseRecognizer.process(image).awaitResult()
-			val zhHanzi = zhRes.text.count { isCjkIdeograph(it) }
-			if (zhHanzi > hanziCount || (zhHanzi >= 2 && kanaCount == 0)) {
-				return "zh" to zhRes
+		if (jaHanzi >= 1 || jaText.length < 4) {
+			val zhLines = addonManager.recognizeLines(bitmap, "zh")
+			val zhHanzi = zhLines.joinToString("") { it.text }.count { isCjkIdeograph(it) }
+			if (zhHanzi >= 1 && zhHanzi >= jaHanzi) {
+				return "zh" to zhLines
 			}
 		}
 
-		return if (hangulCount > 0) {
-			"ko" to koRes
-		} else if (hanziCount > 0) {
-			"ja" to jaRes
-		} else {
-			"en" to latinRecognizer.process(image).awaitResult()
+		if (jaHanzi >= 1) {
+			return "ja" to jaLines
 		}
+		return "en" to addonManager.recognizeLines(bitmap, "en")
 	}
 
-	private data class RawBlock(
+	private data class RawLine(
 		val rect: RectF,
 		val text: String,
 		val isVertical: Boolean,
+		val charSize: Float,
 	)
 
-	private fun clusterBlocks(
-		visionText: Text,
+	private fun clusterLines(
+		lines: List<TranslateAddonManager.OcrLine>,
 		imgWidth: Int,
 		imgHeight: Int,
 		script: String,
 	): List<OcrBubble> {
-		val rawBlocks = ArrayList<RawBlock>()
-		for (block in visionText.textBlocks) {
-			val box = block.boundingBox ?: continue
-			val text = block.text.trim()
+		val rawLines = ArrayList<RawLine>(lines.size)
+		for (line in lines) {
+			val text = line.text.trim()
 			if (text.isEmpty()) continue
-			if (box.width() < 10 || box.height() < 10) continue
-			// Skip isolated single-character punctuation or page numbers at extreme margins
-			if (isNoiseText(text, box, imgHeight)) continue
+			val w = line.right - line.left
+			val h = line.bottom - line.top
+			if (w < 8 || h < 8) continue
+			if (isNoiseText(text, line.top, line.bottom, imgHeight)) continue
 
 			val rect = RectF(
-				box.left.toFloat().coerceIn(0f, imgWidth.toFloat()),
-				box.top.toFloat().coerceIn(0f, imgHeight.toFloat()),
-				box.right.toFloat().coerceIn(0f, imgWidth.toFloat()),
-				box.bottom.toFloat().coerceIn(0f, imgHeight.toFloat()),
+				line.left.toFloat().coerceIn(0f, imgWidth.toFloat()),
+				line.top.toFloat().coerceIn(0f, imgHeight.toFloat()),
+				line.right.toFloat().coerceIn(0f, imgWidth.toFloat()),
+				line.bottom.toFloat().coerceIn(0f, imgHeight.toFloat()),
 			)
-			val isVertical = script == "ja" && rect.height() > rect.width() * 1.25f
-			rawBlocks.add(RawBlock(rect, text, isVertical))
+			val isVertical = script == "ja" && rect.height() > rect.width() * 1.30f
+			val charSize = if (isVertical) rect.width() else rect.height()
+			rawLines.add(RawLine(rect, text, isVertical, charSize.coerceIn(10f, 96f)))
 		}
-		if (rawBlocks.isEmpty()) return emptyList()
+		if (rawLines.isEmpty()) return emptyList()
 
 		// Union-Find spatial clustering for lines belonging to the same speech bubble
-		val n = rawBlocks.size
+		val n = rawLines.size
 		val parent = IntArray(n) { it }
 		fun find(x: Int): Int {
 			var cur = x
@@ -155,15 +133,15 @@ class MangaOcrEngine @Inject constructor() {
 
 		for (i in 0 until n) {
 			for (j in i + 1 until n) {
-				if (shouldMerge(rawBlocks[i], rawBlocks[j], imgWidth, imgHeight, script)) {
+				if (shouldMerge(rawLines[i], rawLines[j], imgWidth, imgHeight, script)) {
 					union(i, j)
 				}
 			}
 		}
 
-		val groups = LinkedHashMap<Int, MutableList<RawBlock>>()
+		val groups = LinkedHashMap<Int, MutableList<RawLine>>()
 		for (i in 0 until n) {
-			groups.getOrPut(find(i)) { ArrayList() }.add(rawBlocks[i])
+			groups.getOrPut(find(i)) { ArrayList() }.add(rawLines[i])
 		}
 
 		val merged = groups.values.map { list ->
@@ -172,29 +150,28 @@ class MangaOcrEngine @Inject constructor() {
 				unionRect.union(list[k].rect)
 			}
 			val isVerticalCluster = script == "ja" &&
-				(list.count { it.isVertical } > list.size / 2 || unionRect.height() > unionRect.width() * 1.15f)
+				(list.count { it.isVertical } > list.size / 2 || unionRect.height() > unionRect.width() * 1.20f)
 			val ordered = if (isVerticalCluster) {
-				list.sortedWith(compareByDescending<RawBlock> { it.rect.centerX() }.thenBy { it.rect.top })
+				list.sortedWith(compareByDescending<RawLine> { it.rect.centerX() }.thenBy { it.rect.top })
 			} else {
-				list.sortedWith(compareBy<RawBlock> { it.rect.top }.thenBy { it.rect.left })
+				list.sortedWith(compareBy<RawLine> { it.rect.top }.thenBy { it.rect.left })
 			}
-			val joinedText = ordered.joinToString(if (script == "ja" || script == "zh") "" else " ") {
-				it.text.replace("\n", if (script == "ja" || script == "zh") "" else " ").trim()
+			val joiner = if (script == "ja" || script == "zh") "" else " "
+			val joinedText = ordered.joinToString(joiner) {
+				it.text.replace("\n", joiner).trim()
 			}.replace(Regex("\\s{2,}"), " ").trim()
 			Triple(unionRect, joinedText, isVerticalCluster)
 		}.filter { it.second.isNotBlank() }
 
 		// Sort in natural manga/manhwa reading order
 		val sorted = if (script == "ja") {
-			// Japanese manga: top bands first, right-to-left within each vertical band
 			merged.sortedWith(
-				compareBy<Triple<RectF, String, Boolean>> { (it.first.top / (imgHeight * 0.18f).coerceAtLeast(1f)).toInt() }
+				compareBy<Triple<RectF, String, Boolean>> { (it.first.top / (imgHeight * 0.16f).coerceAtLeast(1f)).toInt() }
 					.thenByDescending { it.first.centerX() },
 			)
 		} else {
-			// Korean / Chinese / English: top-to-bottom, left-to-right
 			merged.sortedWith(
-				compareBy<Triple<RectF, String, Boolean>> { (it.first.top / (imgHeight * 0.12f).coerceAtLeast(1f)).toInt() }
+				compareBy<Triple<RectF, String, Boolean>> { (it.first.top / (imgHeight * 0.10f).coerceAtLeast(1f)).toInt() }
 					.thenBy { it.first.left },
 			)
 		}
@@ -211,8 +188,8 @@ class MangaOcrEngine @Inject constructor() {
 	}
 
 	private fun shouldMerge(
-		a: RawBlock,
-		b: RawBlock,
+		a: RawLine,
+		b: RawLine,
 		imgWidth: Int,
 		imgHeight: Int,
 		script: String,
@@ -220,15 +197,18 @@ class MangaOcrEngine @Inject constructor() {
 		val dx = max(0f, max(a.rect.left - b.rect.right, b.rect.left - a.rect.right))
 		val dy = max(0f, max(a.rect.top - b.rect.bottom, b.rect.top - a.rect.bottom))
 
-		val refSize = min(
-			max(a.rect.width(), a.rect.height()),
-			max(b.rect.width(), b.rect.height()),
-		).coerceIn(16f, 120f)
+		// Use actual glyph size (line height for horizontal, column width for vertical)
+		// so wide Korean/English lines never accidentally bridge across separate bubbles.
+		val glyphSize = min(a.charSize, b.charSize).coerceIn(12f, 80f)
 
-		// Prevent merging two separate bubbles into one giant box covering half the page
+		// Do not merge lines with wildly different font sizes (e.g. SFX + dialogue)
+		val sizeRatio = max(a.charSize, b.charSize) / glyphSize
+		if (sizeRatio > 2.2f) return false
+
+		// Guard against merging separate bubbles into one giant box
 		val combinedW = max(a.rect.right, b.rect.right) - min(a.rect.left, b.rect.left)
 		val combinedH = max(a.rect.bottom, b.rect.bottom) - min(a.rect.top, b.rect.top)
-		if (combinedW > imgWidth * 0.62f || combinedH > imgHeight * 0.42f) {
+		if (combinedW > imgWidth * 0.58f || combinedH > imgHeight * 0.36f) {
 			return false
 		}
 
@@ -236,23 +216,31 @@ class MangaOcrEngine @Inject constructor() {
 			// Adjacent vertical columns in the same Japanese speech bubble
 			val vOverlap = min(a.rect.bottom, b.rect.bottom) - max(a.rect.top, b.rect.top)
 			val minH = min(a.rect.height(), b.rect.height())
-			(dx <= refSize * 0.42f && vOverlap >= -refSize * 0.15f && vOverlap >= minH * 0.25f) ||
-				(dy <= refSize * 0.30f && abs(a.rect.centerX() - b.rect.centerX()) <= refSize * 0.45f)
+			(dx <= glyphSize * 1.15f && vOverlap >= -glyphSize * 0.35f && vOverlap >= minH * 0.20f) ||
+				(dy <= glyphSize * 0.85f && abs(a.rect.centerX() - b.rect.centerX()) <= glyphSize * 0.85f)
 		} else {
 			// Adjacent horizontal lines in Korean / Chinese / English bubbles
 			val hOverlap = min(a.rect.right, b.rect.right) - max(a.rect.left, b.rect.left)
 			val minW = min(a.rect.width(), b.rect.width())
-			(dy <= refSize * 0.42f && hOverlap >= minW * 0.25f) ||
-				(dx <= refSize * 0.30f && abs(a.rect.centerY() - b.rect.centerY()) <= refSize * 0.45f)
+			val centeredX = abs(a.rect.centerX() - b.rect.centerX()) <= max(a.rect.width(), b.rect.width()) * 0.48f
+			(dy <= glyphSize * 1.10f && (hOverlap >= minW * 0.20f || centeredX)) ||
+				(dx <= glyphSize * 0.90f && abs(a.rect.centerY() - b.rect.centerY()) <= glyphSize * 0.55f)
 		}
 	}
 
-	private fun isNoiseText(text: String, box: android.graphics.Rect, imgHeight: Int): Boolean {
+	private fun isNoiseText(text: String, top: Int, bottom: Int, imgHeight: Int): Boolean {
 		val cleaned = text.replace(Regex("[\\s\\p{Punct}]+"), "")
 		if (cleaned.isEmpty()) return true
-		// Pure short page number near very top/bottom edge
+		// Keep single-character CJK/Hangul exclamations (e.g., "뭐", "え", "啊"), drop lone ASCII noise
+		if (cleaned.length == 1) {
+			val c = cleaned[0]
+			if (!isKana(c) && !isHangul(c) && !isCjkIdeograph(c)) {
+				return true
+			}
+		}
+		// Pure short page number near extreme top/bottom margin
 		if (cleaned.all { it.isDigit() } && cleaned.length <= 3 &&
-			(box.top < imgHeight * 0.04f || box.bottom > imgHeight * 0.96f)
+			(top < imgHeight * 0.04f || bottom > imgHeight * 0.96f)
 		) {
 			return true
 		}
@@ -262,18 +250,6 @@ class MangaOcrEngine @Inject constructor() {
 	private fun isKana(c: Char): Boolean = c in '\u3040'..'\u309F' || c in '\u30A0'..'\u30FF'
 	private fun isHangul(c: Char): Boolean = c in '\uAC00'..'\uD7AF' || c in '\u1100'..'\u11FF' || c in '\u3130'..'\u318F'
 	private fun isCjkIdeograph(c: Char): Boolean = c in '\u4E00'..'\u9FFF'
-
-	private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
-		addOnSuccessListener { result ->
-			if (cont.isActive) cont.resume(result)
-		}
-		addOnFailureListener { ex ->
-			if (cont.isActive) cont.resumeWithException(ex)
-		}
-		addOnCanceledListener {
-			cont.cancel()
-		}
-	}
 
 	private companion object {
 		const val TAG = "KurohaTranslate"

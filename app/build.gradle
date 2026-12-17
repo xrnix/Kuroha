@@ -303,11 +303,6 @@ dependencies {
 	implementation libs.disk.lru.cache
 	implementation libs.markwon
 	implementation libs.kizzyrpc
-	implementation libs.mlkit.text.latin
-	implementation libs.mlkit.text.japanese
-	implementation libs.mlkit.text.korean
-	implementation libs.mlkit.text.chinese
-	implementation libs.mlkit.translate
 
 	implementation libs.acra.dialog
 

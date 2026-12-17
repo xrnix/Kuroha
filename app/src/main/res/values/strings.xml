@@ -2130,4 +2130,8 @@ Optional — skip it and you appear as anon.</string>
 	<string name="novel_extensions">Novel extensions</string>
 	<string name="no_novel_sources">No novel sources</string>
 	<string name="no_novel_sources_text">Install novel extensions to browse and read light novels</string>
+	<string name="translate_and_upscale">Translate &amp; Upscale</string>
+	<string name="translate_summary_ocr">OCR add-on</string>
+	<string name="translate_summary_engines">Translation APIs</string>
+	<string name="translate_summary_upscale">Anime4K &amp; resampling</string>
 </resources>

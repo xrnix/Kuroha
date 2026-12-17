@@ -290,6 +290,11 @@ abstract class BasePageHolder<B : ViewBinding>(
 		updateTranslation()
 	}
 
+	override fun onReady() {
+		super.onReady()
+		updateTranslation()
+	}
+
 	override fun onImageLoaded() {
 		super.onImageLoaded()
 		updateTranslation()
@@ -309,6 +314,8 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 		val overlay = ensureTranslationOverlay()
 		overlay.setAllCaps(currentSettings.isTranslateAllCaps)
+		overlay.setFontScale(currentSettings.translateFontScale)
+		overlay.setCleaningMode(currentSettings.translateCleaningMode)
 
 		val manager = PageTranslationManager.from(context)
 		val cached = manager.getCached(
