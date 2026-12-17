@@ -37,6 +37,7 @@ class TypedListSpacingDecoration(
 				-> outRect.set(0)
 
 			ListItemType.HEADER,
+			ListItemType.EXPLORE_SOURCES_HEADER,
 			ListItemType.FEED,
 			ListItemType.EXPLORE_SOURCE_LIST,
 			ListItemType.SOURCE_REPLACEMENT,
