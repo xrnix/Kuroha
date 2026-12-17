@@ -57,7 +57,13 @@ data class ReaderSettings(
 	val mangaId: Long,
 ) {
 
-	private constructor(settings: AppSettings, colorFilterOverride: ReaderColorFilter?, mangaId: Long = 0L) : this(
+	private constructor(
+		settings: AppSettings,
+		colorFilterOverride: ReaderColorFilter?,
+		mangaId: Long = 0L,
+		translateAddonEnabled: Boolean = false,
+		upscaleAddonEnabled: Boolean = false,
+	) : this(
 		zoomMode = settings.zoomMode,
 		background = settings.readerBackground,
 		colorFilter = colorFilterOverride?.takeUnless { it.isEmpty } ?: settings.readerColorFilter,
@@ -70,12 +76,12 @@ data class ReaderSettings(
 		isPagesNumbersEnabled = settings.isPagesNumbersEnabled,
 		isPagesCropEnabledStandard = settings.isPagesCropEnabled(ReaderMode.STANDARD),
 		isPagesCropEnabledWebtoon = settings.isPagesCropEnabled(ReaderMode.WEBTOON),
-		upsamplingMode = settings.readerUpsamplingMode,
-		downsamplingKernel = settings.readerDownsamplingKernel,
-		isLinearLightDownsampling = settings.isReaderLinearLightDownsampling,
-		isStretchSmallImages = settings.isReaderStretchSmallImages,
-		isReaderUpscaleEnabled = settings.isReaderUpscaleEnabled,
-		isTranslateEnabled = settings.isReaderTranslateEnabled,
+		upsamplingMode = if (upscaleAddonEnabled) settings.readerUpsamplingMode else ReaderUpsamplingMode.BILINEAR,
+		downsamplingKernel = if (upscaleAddonEnabled) settings.readerDownsamplingKernel else ReaderDownsamplingKernel.DEFAULT,
+		isLinearLightDownsampling = upscaleAddonEnabled && settings.isReaderLinearLightDownsampling,
+		isStretchSmallImages = upscaleAddonEnabled && settings.isReaderStretchSmallImages,
+		isReaderUpscaleEnabled = upscaleAddonEnabled && settings.isReaderUpscaleEnabled,
+		isTranslateEnabled = translateAddonEnabled && settings.isReaderTranslateEnabled,
 		translateSourceLang = settings.readerTranslateSourceLang,
 		translateTargetLang = settings.readerTranslateTargetLang,
 		translateEngine = settings.readerTranslateEngine,
@@ -161,7 +167,16 @@ data class ReaderSettings(
 		@Assisted private val mangaId: Flow<Long>,
 		private val settings: AppSettings,
 		private val mangaDataRepository: MangaDataRepository,
-	) : MediatorStateFlow<ReaderSettings>(ReaderSettings(settings, null)) {
+		private val translateAddonManager: org.koitharu.kotatsu.reader.translate.TranslateAddonManager,
+		private val upscaleAddonManager: org.koitharu.kotatsu.reader.upscale.UpscaleAddonManager,
+	) : MediatorStateFlow<ReaderSettings>(
+		ReaderSettings(
+			settings = settings,
+			colorFilterOverride = null,
+			translateAddonEnabled = translateAddonManager.isEnabled,
+			upscaleAddonEnabled = upscaleAddonManager.isEnabled,
+		),
+	) {
 
 		private val settingsKeys = scatterSetOf(
 			AppSettings.KEY_ZOOM_MODE,
@@ -215,8 +230,16 @@ data class ReaderSettings(
 				mangaId,
 				mangaId.flatMapLatest { mangaDataRepository.observeColorFilter(it) },
 				settings.observeChanges().filter { x -> x == null || x in settingsKeys }.onStart { emit(null) },
-			) { id, mangaCf, _ ->
-				ReaderSettings(settings, mangaCf, id)
+				translateAddonManager.status,
+				upscaleAddonManager.status,
+			) { id, mangaCf, _, _, _ ->
+				ReaderSettings(
+					settings = settings,
+					colorFilterOverride = mangaCf,
+					mangaId = id,
+					translateAddonEnabled = translateAddonManager.isEnabled,
+					upscaleAddonEnabled = upscaleAddonManager.isEnabled,
+				)
 			}.collect {
 				publishValue(it)
 			}

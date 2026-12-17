@@ -41,8 +41,6 @@
 
 	<queries>
 		<package android:name="moe.shizuku.privileged.api" />
-		<package android:name="kuroha.xrnix.translate" />
-		<package android:name="kuroha.xrnix.upscale" />
 		<intent>
 			<action android:name="android.intent.action.PROCESS_TEXT" />
 			<data android:mimeType="text/plain" />
@@ -2803,6 +2801,26 @@
 			</intent-filter>
 
 		</activity-alias>
+
+		<!-- Registrar metadata for the dynamically loaded in-app Translate add-on (0 KB host overhead) -->
+		<service
+			android:name="com.google.mlkit.common.internal.MlKitComponentDiscoveryService"
+			android:directBootAware="true"
+			android:exported="false"
+			tools:ignore="MissingClass">
+			<meta-data
+				android:name="com.google.firebase.components:com.google.mlkit.common.internal.CommonComponentRegistrar"
+				android:value="com.google.firebase.components.ComponentRegistrar" />
+			<meta-data
+				android:name="com.google.firebase.components:com.google.mlkit.vision.common.internal.VisionCommonRegistrar"
+				android:value="com.google.firebase.components.ComponentRegistrar" />
+			<meta-data
+				android:name="com.google.firebase.components:com.google.mlkit.vision.text.internal.TextRegistrar"
+				android:value="com.google.firebase.components.ComponentRegistrar" />
+			<meta-data
+				android:name="com.google.firebase.components:com.google.mlkit.nl.translate.NaturalLanguageTranslateRegistrar"
+				android:value="com.google.firebase.components.ComponentRegistrar" />
+		</service>
 
 	</application>
 

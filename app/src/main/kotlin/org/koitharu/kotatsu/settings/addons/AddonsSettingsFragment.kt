@@ -95,6 +95,8 @@ private fun AddonsScreen(
 	val translateStatus by translateAddonManager.status.collectAsState()
 	val upscaleStatus by upscaleAddonManager.status.collectAsState()
 	var confirmUninstall by remember { mutableStateOf(false) }
+	var confirmUninstallTranslate by remember { mutableStateOf(false) }
+	var confirmUninstallUpscale by remember { mutableStateOf(false) }
 
 	DisposableEffect(lifecycleOwner) {
 		val observer = LifecycleEventObserver { _, event ->
@@ -134,8 +136,49 @@ private fun AddonsScreen(
 		)
 	}
 
+	if (confirmUninstallTranslate) {
+		AlertDialog(
+			onDismissRequest = { confirmUninstallTranslate = false },
+			title = { Text("Uninstall Translate Add-on?") },
+			text = {
+				Text("Removes the downloaded OCR & offline translation module from Kuroha.")
+			},
+			confirmButton = {
+				Button(
+					onClick = {
+						confirmUninstallTranslate = false
+						translateAddonManager.uninstall()
+					},
+				) { Text("Uninstall") }
+			},
+			dismissButton = {
+				TextButton(onClick = { confirmUninstallTranslate = false }) { Text("Cancel") }
+			},
+		)
+	}
+
+	if (confirmUninstallUpscale) {
+		AlertDialog(
+			onDismissRequest = { confirmUninstallUpscale = false },
+			title = { Text("Uninstall Upscaling Add-on?") },
+			text = {
+				Text("Removes the downloaded Upscaling & Resampling module from Kuroha.")
+			},
+			confirmButton = {
+				Button(
+					onClick = {
+						confirmUninstallUpscale = false
+						upscaleAddonManager.uninstall()
+					},
+				) { Text("Uninstall") }
+			},
+			dismissButton = {
+				TextButton(onClick = { confirmUninstallUpscale = false }) { Text("Cancel") }
+			},
+		)
+	}
+
 	val cs = MaterialTheme.colorScheme
-	val iconPalette = CategoryPalette.forKey("services")
 
 	SettingsScaffold {
 		item {
@@ -147,7 +190,6 @@ private fun AddonsScreen(
 								title = "Novel Reader Add-on",
 								subtitle = "LNReader JS plugins & local EPUB support",
 								icon = R.drawable.ic_auto_stories,
-								iconColors = iconPalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -174,7 +216,6 @@ private fun AddonsScreen(
 								title = "Downloading Novel Reader…",
 								subtitle = "Verifying package from GitHub Releases",
 								icon = R.drawable.ic_download,
-								iconColors = iconPalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -214,7 +255,6 @@ private fun AddonsScreen(
 								checked = st.enabled,
 								onCheckedChange = { addonManager.setEnabled(it) },
 								icon = R.drawable.ic_auto_stories,
-								iconColors = iconPalette,
 								shape = pos.shape,
 							)
 						}
@@ -224,7 +264,6 @@ private fun AddonsScreen(
 									title = "Update to ${st.updateAvailable}",
 									subtitle = "Download the latest Novel Reader add-on release",
 									icon = R.drawable.ic_download,
-									iconColors = CategoryPalette.forKey("downloads"),
 									shape = pos.shape,
 									onClick = { scope.launch { addonManager.downloadAndInstall() } },
 								)
@@ -247,7 +286,6 @@ private fun AddonsScreen(
 								title = "Novel Reader Add-on",
 								subtitle = st.message,
 								icon = R.drawable.ic_auto_stories,
-								iconColors = iconPalette,
 								shape = pos.shape,
 								trailing = {
 									Surface(
@@ -295,7 +333,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall(context) } },
+								onClick = { scope.launch { translateAddonManager.downloadAndInstall() } },
 							)
 						}
 					}
@@ -352,10 +390,10 @@ private fun AddonsScreen(
 						item { pos ->
 							ActionSettingsItem(
 								title = "Uninstall Translate Add-on",
-								subtitle = "Remove the companion OCR & offline translation package",
+								subtitle = "Remove the downloaded OCR & offline translation package",
 								icon = R.drawable.ic_delete,
 								shape = pos.shape,
-								onClick = { translateAddonManager.promptUninstall(context) },
+								onClick = { confirmUninstallTranslate = true },
 							)
 						}
 					}
@@ -380,7 +418,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { translateAddonManager.downloadAndPromptInstall(context) } },
+								onClick = { scope.launch { translateAddonManager.downloadAndInstall() } },
 							)
 						}
 					}
@@ -413,7 +451,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { upscaleAddonManager.downloadAndPromptInstall(context) } },
+								onClick = { scope.launch { upscaleAddonManager.downloadAndInstall() } },
 							)
 						}
 					}
@@ -470,10 +508,10 @@ private fun AddonsScreen(
 						item { pos ->
 							ActionSettingsItem(
 								title = "Uninstall Upscaling Add-on",
-								subtitle = "Remove the companion upscaling & resampling package",
+								subtitle = "Remove the downloaded upscaling & resampling package",
 								icon = R.drawable.ic_delete,
 								shape = pos.shape,
-								onClick = { upscaleAddonManager.promptUninstall(context) },
+								onClick = { confirmUninstallUpscale = true },
 							)
 						}
 					}
@@ -498,7 +536,7 @@ private fun AddonsScreen(
 										)
 									}
 								},
-								onClick = { scope.launch { upscaleAddonManager.downloadAndPromptInstall(context) } },
+								onClick = { scope.launch { upscaleAddonManager.downloadAndInstall() } },
 							)
 						}
 					}

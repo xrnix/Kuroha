@@ -1,16 +1,14 @@
 package org.koitharu.kotatsu.reader.upscale
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.util.Log
-import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dalvik.system.PathClassLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +17,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.core.network.MangaHttpClient
 import java.io.File
 import java.io.IOException
@@ -38,9 +35,8 @@ sealed interface UpscaleAddonStatus {
 }
 
 /**
- * Manages the optional Kuroha Upscaling & Resampling companion APK (`kuroha.xrnix.upscale`),
- * fetched from the unified Kuroha-Addons repository. Gates all AI Upscaling (Anime4K GPU),
- * Upsampling, Downsampling, Linear-light downsampling, and Stretch Small Images features.
+ * Manages the optional Kuroha Upscaling & Resampling add-on loaded dynamically in-process
+ * via PathClassLoader (no external APK installation). Fetched from xrnix/Kuroha-Addons.
  */
 @Singleton
 class UpscaleAddonManager @Inject constructor(
@@ -55,33 +51,35 @@ class UpscaleAddonManager @Inject constructor(
 	}
 
 	private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+	private val addonsDir = File(context.filesDir, "addons")
+	private val addonApkFile = File(addonsDir, ASSET_APK_NAME)
+
 	private val _status = MutableStateFlow<UpscaleAddonStatus>(UpscaleAddonStatus.NotInstalled)
 	val status: StateFlow<UpscaleAddonStatus> = _status.asStateFlow()
+
+	@Volatile
+	private var activeClassLoader: PathClassLoader? = null
 
 	init {
 		refreshState()
 	}
 
 	val isEnabled: Boolean
-		get() = prefs.getBoolean(KEY_ENABLED, true) && isPackageInstalled()
+		get() = prefs.getBoolean(KEY_ENABLED, false) && addonApkFile.exists()
 
-	fun isPackageInstalled(): Boolean = runCatching {
-		context.packageManager.getPackageInfo(ADDON_PACKAGE, 0)
-		true
-	}.getOrDefault(false)
+	fun isInstalled(): Boolean = addonApkFile.exists()
 
 	fun refreshState() {
-		val pkgInfo = runCatching {
-			context.packageManager.getPackageInfo(ADDON_PACKAGE, 0)
-		}.getOrNull()
-		if (pkgInfo == null) {
+		if (!addonApkFile.exists()) {
+			synchronized(this) { activeClassLoader = null }
 			_status.value = UpscaleAddonStatus.NotInstalled
 			return
 		}
 		val enabled = prefs.getBoolean(KEY_ENABLED, true)
+		val version = prefs.getString(KEY_VERSION, "1.0.0") ?: "1.0.0"
 		val loaded = if (enabled) verifyBridge() else false
 		_status.value = UpscaleAddonStatus.Installed(
-			version = pkgInfo.versionName ?: "1.0.0",
+			version = version,
 			enabled = enabled,
 			loaded = loaded,
 		)
@@ -89,31 +87,58 @@ class UpscaleAddonManager @Inject constructor(
 
 	fun setEnabled(enabled: Boolean) {
 		prefs.edit { putBoolean(KEY_ENABLED, enabled) }
+		if (!enabled) {
+			synchronized(this) { activeClassLoader = null }
+		}
 		refreshState()
 	}
 
-	private fun verifyBridge(): Boolean = runCatching {
-		val addonCtx = context.createPackageContext(
-			ADDON_PACKAGE,
-			Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY,
-		)
-		val cls = addonCtx.classLoader.loadClass(ENTRY_CLASS)
-		val method = cls.getMethod("getApiVersion")
-		val ver = method.invoke(null) as? Int ?: 0
-		ver >= 1
-	}.onFailure { err ->
-		Log.e(TAG, "Failed to verify Upscale Add-on bridge", err)
-	}.getOrDefault(false)
+	fun uninstall() {
+		synchronized(this) {
+			activeClassLoader = null
+			if (addonApkFile.exists()) {
+				addonApkFile.setWritable(true)
+				addonApkFile.delete()
+			}
+			prefs.edit {
+				putBoolean(KEY_ENABLED, false)
+				remove(KEY_VERSION)
+			}
+		}
+		refreshState()
+	}
 
-	suspend fun downloadAndPromptInstall(activityContext: Context): Result<Unit> = withContext(Dispatchers.IO) {
+	private fun verifyBridge(): Boolean = synchronized(this) {
+		if (!addonApkFile.exists()) return@synchronized false
+		runCatching {
+			addonApkFile.setReadOnly()
+			val cl = activeClassLoader ?: PathClassLoader(
+				addonApkFile.absolutePath,
+				context.classLoader,
+			).also { activeClassLoader = it }
+			val cls = cl.loadClass(ENTRY_CLASS)
+			val method = cls.getMethod("getApiVersion")
+			val ver = method.invoke(null) as? Int ?: 0
+			ver >= 1
+		}.onFailure { err ->
+			Log.e(TAG, "Failed to load in-app Upscale add-on", err)
+			activeClassLoader = null
+		}.getOrDefault(false)
+	}
+
+	/**
+	 * Downloads `kuroha-upscale-addon.apk` from xrnix/Kuroha-Addons directly into internal storage
+	 * and loads it in-process — no external APK install prompt required.
+	 */
+	suspend fun downloadAndInstall(): Result<String> = withContext(Dispatchers.IO) {
 		runCatching {
 			_status.value = UpscaleAddonStatus.Downloading(0.05f)
-			val apkUrl = fetchLatestAddonApkUrl()
-				?: throw IOException("No Upscaling Add-on APK found in Kuroha-Addons release")
+			val (tagName, apkUrl) = fetchLatestReleaseAsset()
+				?: throw IOException("No Upscaling add-on package found in Kuroha-Addons releases")
 
-			val outDir = File(context.cacheDir, "addon_downloads").apply { mkdirs() }
-			val apkFile = File(outDir, ASSET_APK_NAME)
-			if (apkFile.exists()) apkFile.delete()
+			addonsDir.mkdirs()
+			val tempFile = File(addonsDir, "$ASSET_APK_NAME.tmp")
+			if (tempFile.exists()) tempFile.delete()
 
 			val req = Request.Builder().url(apkUrl).build()
 			httpClient.newCall(req).execute().use { resp ->
@@ -122,7 +147,7 @@ class UpscaleAddonManager @Inject constructor(
 				val total = body.contentLength()
 				var read = 0L
 				body.byteStream().use { input ->
-					apkFile.outputStream().use { output ->
+					tempFile.outputStream().use { output ->
 						val buf = ByteArray(16 * 1024)
 						while (true) {
 							val n = input.read(buf)
@@ -130,41 +155,42 @@ class UpscaleAddonManager @Inject constructor(
 							output.write(buf, 0, n)
 							read += n
 							if (total > 0) {
-								_status.value = UpscaleAddonStatus.Downloading(0.1f + (read.toFloat() / total) * 0.85f)
+								_status.value = UpscaleAddonStatus.Downloading(0.1f + (read.toFloat() / total) * 0.78f)
 							}
 						}
 					}
 				}
 			}
 
-			val contentUri = FileProvider.getUriForFile(
-				context,
-				"${BuildConfig.APPLICATION_ID}.files",
-				apkFile,
-			)
-			val intent = Intent(Intent.ACTION_VIEW).apply {
-				setDataAndType(contentUri, "application/vnd.android.package-archive")
-				addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-			}
-			withContext(Dispatchers.Main) {
-				activityContext.startActivity(intent)
+			_status.value = UpscaleAddonStatus.Downloading(0.92f)
+			synchronized(this@UpscaleAddonManager) {
+				activeClassLoader = null
+				if (addonApkFile.exists()) {
+					addonApkFile.setWritable(true)
+					addonApkFile.delete()
+				}
+				if (!tempFile.renameTo(addonApkFile)) {
+					tempFile.copyTo(addonApkFile, overwrite = true)
+					tempFile.delete()
+				}
+				addonApkFile.setReadOnly()
+				prefs.edit {
+					putBoolean(KEY_ENABLED, true)
+					putString(KEY_VERSION, tagName)
+				}
+				if (!verifyBridge()) {
+					throw IllegalStateException("Failed to initialize Upscaling add-on")
+				}
 			}
 			refreshState()
+			tagName
 		}.onFailure { err ->
-			Log.e(TAG, "Upscale add-on download failed", err)
+			Log.e(TAG, "Upscale add-on install failed", err)
 			_status.value = UpscaleAddonStatus.Error(err.message ?: "Download failed")
 		}
 	}
 
-	fun promptUninstall(activityContext: Context) {
-		val intent = Intent(Intent.ACTION_DELETE).apply {
-			data = Uri.parse("package:$ADDON_PACKAGE")
-			addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-		}
-		runCatching { activityContext.startActivity(intent) }
-	}
-
-	private fun fetchLatestAddonApkUrl(): String? {
+	private fun fetchLatestReleaseAsset(): Pair<String, String>? {
 		val req = Request.Builder()
 			.url(GITHUB_RELEASES_API)
 			.header("Accept", "application/vnd.github+json")
@@ -172,6 +198,7 @@ class UpscaleAddonManager @Inject constructor(
 		httpClient.newCall(req).execute().use { resp ->
 			if (!resp.isSuccessful) return null
 			val json = JSONObject(resp.body?.string().orEmpty())
+			val tagName = json.optString("tag_name", "1.0.0").ifBlank { "1.0.0" }
 			val assets = json.optJSONArray("assets") ?: return null
 			for (i in 0 until assets.length()) {
 				val a = assets.getJSONObject(i)
@@ -179,7 +206,8 @@ class UpscaleAddonManager @Inject constructor(
 				if (name.equals(ASSET_APK_NAME, ignoreCase = true) ||
 					(name.contains("upscale-addon", ignoreCase = true) && name.endsWith(".apk"))
 				) {
-					return a.optString("browser_download_url").takeIf { it.isNotBlank() }
+					val url = a.optString("browser_download_url")
+					if (url.isNotBlank()) return tagName to url
 				}
 			}
 		}
@@ -190,7 +218,7 @@ class UpscaleAddonManager @Inject constructor(
 		private const val TAG = "UpscaleAddonManager"
 		private const val PREFS_NAME = "kuroha_upscale_addon"
 		private const val KEY_ENABLED = "enabled"
-		const val ADDON_PACKAGE = "kuroha.xrnix.upscale"
+		private const val KEY_VERSION = "version"
 		const val ENTRY_CLASS = "kuroha.xrnix.upscale.UpscaleAddonEntry"
 		const val ASSET_APK_NAME = "kuroha-upscale-addon.apk"
 		const val GITHUB_RELEASES_API = "https://api.github.com/repos/xrnix/Kuroha-Addons/releases/latest"
