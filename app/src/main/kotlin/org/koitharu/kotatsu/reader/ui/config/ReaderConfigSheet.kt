@@ -549,6 +549,7 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						}
 					}
 				}
+				}
 				Spacer(Modifier.height(12.dp))
 			}
 
