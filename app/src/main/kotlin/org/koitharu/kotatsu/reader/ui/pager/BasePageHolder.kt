@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.CallSuper
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -16,8 +17,12 @@ import androidx.viewbinding.ViewBinding
 import com.davemorrissey.labs.subscaleview.DefaultOnImageEventListener
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.koitharu.kotatsu.core.model.getLocale
+import org.koitharu.kotatsu.reader.translate.MangaTranslationOverlayView
+import org.koitharu.kotatsu.reader.translate.PageTranslationManager
 import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.exceptions.resolve.ExceptionResolver
@@ -75,6 +80,28 @@ abstract class BasePageHolder<B : ViewBinding>(
 		}
 	}
 
+	private var translationOverlay: MangaTranslationOverlayView? = null
+	private var translationJob: Job? = null
+
+	private fun ensureTranslationOverlay(): MangaTranslationOverlayView {
+		translationOverlay?.let { return it }
+		val overlay = MangaTranslationOverlayView(context).apply {
+			visibility = View.GONE
+		}
+		val parent = ssiv.parent as? ViewGroup
+		if (parent != null) {
+			val ssivIndex = parent.indexOfChild(ssiv)
+			val lp = ViewGroup.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT,
+			)
+			parent.addView(overlay, (ssivIndex + 1).coerceAtMost(parent.childCount), lp)
+		}
+		overlay.attachTo(ssiv)
+		translationOverlay = overlay
+		return overlay
+	}
+
 	protected val settings: ReaderSettings
 		get() = viewModel.settingsProducer.value
 
@@ -114,6 +141,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 			onReady()
 		}
 		ssiv.applyDownSampling(isResumed())
+		updateTranslation()
 	}
 
 	fun reloadImage() {
@@ -127,6 +155,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 		pageLoader.onPageBound(data.id)
 		boundData = data
 		animationPlayer?.reset()
+		translationJob?.cancel()
+		translationJob = null
+		translationOverlay?.clear()
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)
 	}
@@ -171,6 +202,10 @@ abstract class BasePageHolder<B : ViewBinding>(
 	}
 
 	override fun onDestroy() {
+		translationJob?.cancel()
+		translationJob = null
+		translationOverlay?.detach()
+		translationOverlay = null
 		context.unregisterComponentCallbacks(this)
 		super.onDestroy()
 	}
@@ -186,6 +221,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 		boundData?.let { pageLoader.onPageUnbound(it.id) }
 		boundData = null
 		animationPlayer?.reset()
+		translationJob?.cancel()
+		translationJob = null
+		translationOverlay?.clear()
 		org.koitharu.kotatsu.reader.ui.config.ReaderUpscaleEffect.clear(ssiv)
 		ssiv.recycle()
 	}
@@ -249,6 +287,62 @@ abstract class BasePageHolder<B : ViewBinding>(
 			is PageState.Hidden -> ssiv.recycle()
 		}
 		updateAnimation()
+		updateTranslation()
+	}
+
+	override fun onImageLoaded() {
+		super.onImageLoaded()
+		updateTranslation()
+	}
+
+	private fun updateTranslation() {
+		val currentSettings = settings
+		if (!currentSettings.isTranslateEnabled) {
+			translationJob?.cancel()
+			translationJob = null
+			translationOverlay?.clear()
+			return
+		}
+		val page = boundData ?: return
+		val uri = viewModel.shownImage ?: return
+		if (!ssiv.isReady) return
+
+		val overlay = ensureTranslationOverlay()
+		overlay.setAllCaps(currentSettings.isTranslateAllCaps)
+
+		val manager = PageTranslationManager.from(context)
+		val cached = manager.getCached(
+			pageId = page.id,
+			sourceLang = currentSettings.translateSourceLang,
+			targetLang = currentSettings.translateTargetLang,
+			engine = currentSettings.translateEngine,
+		)
+		if (cached != null) {
+			translationJob?.cancel()
+			translationJob = null
+			overlay.setTranslationResult(cached)
+			return
+		}
+
+		translationJob?.cancel()
+		overlay.setTranslating(true)
+		val region = viewModel.shownRegion
+		val sourceLocaleHint = page.source.getLocale()?.language
+		translationJob = lifecycleScope.launch(Dispatchers.Main) {
+			val result = manager.translatePage(
+				pageId = page.id,
+				imageUri = uri,
+				region = region,
+				sourceLocaleHint = sourceLocaleHint,
+				mangaId = currentSettings.mangaId,
+				sourceLang = currentSettings.translateSourceLang,
+				targetLang = currentSettings.translateTargetLang,
+				engine = currentSettings.translateEngine,
+			)
+			if (boundData?.id == page.id && settings.isTranslateEnabled) {
+				overlay.setTranslationResult(result)
+			}
+		}
 	}
 
 	/**

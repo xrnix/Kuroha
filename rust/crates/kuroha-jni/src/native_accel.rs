@@ -3,7 +3,7 @@ use fast_image_resize::{
     create_srgb_mapper, Filter, FilterType, PixelComponentMapper, PixelType, ResizeAlg,
     ResizeOptions, Resizer,
 };
-use jni::objects::{JByteArray, JClass, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jintArray, jstring};
 use jni::JNIEnv;
 use scraper::{ElementRef, Html, Node, Selector};
@@ -651,6 +651,286 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
             Ok(s) => s.into_raw(),
             Err(_) => std::ptr::null_mut(),
         },
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[inline]
+fn rgb_luma(r: u8, g: u8, b: u8) -> f32 {
+    0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32)
+}
+
+#[inline]
+fn color_diff(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> u8 {
+    let dr = r1.abs_diff(r2);
+    let dg = g1.abs_diff(g2);
+    let db = b1.abs_diff(b2);
+    dr.max(dg).max(db)
+}
+
+/// Fast native speech-bubble background analyzer & smart flood-expander for in-bubble translation.
+/// For each input rect [x0, y0, x1, y1], returns 8 ints:
+/// [expLeft, expTop, expRight, expBottom, bgArgb, fgArgb, isSolid, needsOutline].
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeAnalyzeBubbles(
+    env: JNIEnv,
+    _class: JClass,
+    rgba: JByteArray,
+    width: jint,
+    height: jint,
+    rects: JIntArray,
+) -> jintArray {
+    if width <= 2 || height <= 2 {
+        return std::ptr::null_mut();
+    }
+    let w = width as usize;
+    let h = height as usize;
+
+    let bytes = match env.convert_byte_array(&rgba) {
+        Ok(b) => b,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let expected = match w.checked_mul(h).and_then(|n| n.checked_mul(4)) {
+        Some(n) => n,
+        None => return std::ptr::null_mut(),
+    };
+    if bytes.len() != expected {
+        return std::ptr::null_mut();
+    }
+
+    let rect_len = match env.get_array_length(&rects) {
+        Ok(n) if n > 0 && n % 4 == 0 => n as usize,
+        _ => return std::ptr::null_mut(),
+    };
+    let mut rect_buf = vec![0i32; rect_len];
+    if env.get_int_array_region(&rects, 0, &mut rect_buf).is_err() {
+        return std::ptr::null_mut();
+    }
+
+    let stride = w * 4;
+    let sample_px = |x: usize, y: usize| -> (u8, u8, u8, f32) {
+        let idx = y * stride + x * 4;
+        let r = bytes[idx];
+        let g = bytes[idx + 1];
+        let b = bytes[idx + 2];
+        (r, g, b, rgb_luma(r, g, b))
+    };
+
+    let bubble_count = rect_len / 4;
+    let mut out = Vec::with_capacity(bubble_count * 8);
+    let mut samples: Vec<(u8, u8, u8, f32)> = Vec::with_capacity(256);
+
+    for i in 0..bubble_count {
+        let x0 = (rect_buf[i * 4].clamp(0, width - 1)) as usize;
+        let y0 = (rect_buf[i * 4 + 1].clamp(0, height - 1)) as usize;
+        let x1 = (rect_buf[i * 4 + 2].clamp((x0 + 1) as i32, width)) as usize;
+        let y1 = (rect_buf[i * 4 + 3].clamp((y0 + 1) as i32, height)) as usize;
+
+        samples.clear();
+        let rw = x1.saturating_sub(x0).max(1);
+        let rh = y1.saturating_sub(y0).max(1);
+        let step_x = (rw / 20).max(1);
+        let step_y = (rh / 20).max(1);
+
+        // Sample border ring outside the tight OCR box (pads 2 and 4 px)
+        for &pad in &[2usize, 4usize] {
+            let bx0 = x0.saturating_sub(pad);
+            let by0 = y0.saturating_sub(pad);
+            let bx1 = (x1 + pad).min(w - 1);
+            let by1 = (y1 + pad).min(h - 1);
+
+            let mut x = bx0;
+            while x <= bx1 {
+                samples.push(sample_px(x, by0));
+                samples.push(sample_px(x, by1));
+                x += step_x;
+            }
+            let mut y = by0;
+            while y <= by1 {
+                samples.push(sample_px(bx0, y));
+                samples.push(sample_px(bx1, y));
+                y += step_y;
+            }
+        }
+
+        if samples.is_empty() {
+            out.extend_from_slice(&[
+                x0 as i32,
+                y0 as i32,
+                x1 as i32,
+                y1 as i32,
+                0xFFFFFFFFu32 as i32,
+                0xFF141416u32 as i32,
+                1,
+                0,
+            ]);
+            continue;
+        }
+
+        samples.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
+        let median_luma = samples[samples.len() / 2].3;
+
+        // Isolate the background cluster (rejecting dark ink in light bubbles or light ink in dark bubbles)
+        let cluster = if median_luma >= 128.0 {
+            let start = (samples.len() * 4) / 10;
+            &samples[start..]
+        } else {
+            let end = ((samples.len() * 6) / 10).max(1);
+            &samples[..end]
+        };
+
+        let mid = cluster[cluster.len() / 2];
+        let bg_r = mid.0;
+        let bg_g = mid.1;
+        let bg_b = mid.2;
+        let bg_luma = mid.3;
+
+        let mean_luma = cluster.iter().map(|s| s.3).sum::<f32>() / (cluster.len() as f32);
+        let var = cluster
+            .iter()
+            .map(|s| {
+                let d = s.3 - mean_luma;
+                d * d
+            })
+            .sum::<f32>()
+            / (cluster.len() as f32);
+        let std_dev = var.sqrt();
+        let is_solid = if std_dev < 24.0 { 1i32 } else { 0i32 };
+        let needs_outline = if is_solid == 0 { 1i32 } else { 0i32 };
+
+        let mut exp_l = x0;
+        let mut exp_r = x1;
+        let mut exp_t = y0;
+        let mut exp_b = y1;
+
+        if is_solid == 1 {
+            let max_ex = ((rw as f32 * 0.28).clamp(4.0, 48.0)) as usize;
+            let max_ey = ((rh as f32 * 0.22).clamp(4.0, 36.0)) as usize;
+            let tol = 32u8;
+
+            // Expand left
+            for _ in 0..max_ex {
+                if exp_l == 0 {
+                    break;
+                }
+                let nx = exp_l - 1;
+                let mut total = 0usize;
+                let mut diff_cnt = 0usize;
+                let mut y = y0;
+                while y < y1 {
+                    let (r, g, b, _) = sample_px(nx, y);
+                    total += 1;
+                    if color_diff(r, g, b, bg_r, bg_g, bg_b) > tol {
+                        diff_cnt += 1;
+                    }
+                    y += step_y;
+                }
+                if total > 0 && diff_cnt * 5 > total {
+                    break;
+                }
+                exp_l = nx;
+            }
+
+            // Expand right
+            for _ in 0..max_ex {
+                if exp_r >= w - 1 {
+                    break;
+                }
+                let nx = exp_r;
+                let mut total = 0usize;
+                let mut diff_cnt = 0usize;
+                let mut y = y0;
+                while y < y1 {
+                    let (r, g, b, _) = sample_px(nx, y);
+                    total += 1;
+                    if color_diff(r, g, b, bg_r, bg_g, bg_b) > tol {
+                        diff_cnt += 1;
+                    }
+                    y += step_y;
+                }
+                if total > 0 && diff_cnt * 5 > total {
+                    break;
+                }
+                exp_r = nx + 1;
+            }
+
+            // Expand top
+            for _ in 0..max_ey {
+                if exp_t == 0 {
+                    break;
+                }
+                let ny = exp_t - 1;
+                let mut total = 0usize;
+                let mut diff_cnt = 0usize;
+                let mut x = exp_l;
+                while x < exp_r {
+                    let (r, g, b, _) = sample_px(x, ny);
+                    total += 1;
+                    if color_diff(r, g, b, bg_r, bg_g, bg_b) > tol {
+                        diff_cnt += 1;
+                    }
+                    x += step_x;
+                }
+                if total > 0 && diff_cnt * 5 > total {
+                    break;
+                }
+                exp_t = ny;
+            }
+
+            // Expand bottom
+            for _ in 0..max_ey {
+                if exp_b >= h - 1 {
+                    break;
+                }
+                let ny = exp_b;
+                let mut total = 0usize;
+                let mut diff_cnt = 0usize;
+                let mut x = exp_l;
+                while x < exp_r {
+                    let (r, g, b, _) = sample_px(x, ny);
+                    total += 1;
+                    if color_diff(r, g, b, bg_r, bg_g, bg_b) > tol {
+                        diff_cnt += 1;
+                    }
+                    x += step_x;
+                }
+                if total > 0 && diff_cnt * 5 > total {
+                    break;
+                }
+                exp_b = ny + 1;
+            }
+        }
+
+        let bg_argb: u32 = 0xFF00_0000
+            | ((bg_r as u32) << 16)
+            | ((bg_g as u32) << 8)
+            | (bg_b as u32);
+        let fg_argb: u32 = if bg_luma > 135.0 {
+            0xFF14_1416
+        } else {
+            0xFFF7_F7F7
+        };
+
+        out.extend_from_slice(&[
+            exp_l as i32,
+            exp_t as i32,
+            exp_r as i32,
+            exp_b as i32,
+            bg_argb as i32,
+            fg_argb as i32,
+            is_solid,
+            needs_outline,
+        ]);
+    }
+
+    match env.new_int_array(out.len() as i32) {
+        Ok(arr) => {
+            if env.set_int_array_region(&arr, 0, &out).is_ok() {
+                arr.into_raw()
+            } else {
+                std::ptr::null_mut()
+            }
+        }
         Err(_) => std::ptr::null_mut(),
     }
 }

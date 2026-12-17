@@ -55,8 +55,13 @@ import org.koitharu.kotatsu.databinding.SheetReaderConfigBinding
 import org.koitharu.kotatsu.reader.domain.PageLoader
 import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
 import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
+import org.koitharu.kotatsu.reader.translate.PageTranslationManager
+import org.koitharu.kotatsu.reader.translate.TranslationEngine
+import org.koitharu.kotatsu.reader.translate.TranslationSourceLang
+import org.koitharu.kotatsu.reader.translate.TranslationTargetLang
 import org.koitharu.kotatsu.reader.ui.ReaderViewModel
 import org.koitharu.kotatsu.reader.ui.ScreenOrientationHelper
+import org.koitharu.kotatsu.settings.compose.EditTextSettingsItem
 import org.koitharu.kotatsu.settings.compose.InlineSliderSettingsRow
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.settings.compose.ListSettingsItem
@@ -207,6 +212,18 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 		var stretchSmall by remember { mutableStateOf(settings.isReaderStretchSmallImages) }
 		var gpuUpscale by remember { mutableStateOf(settings.isReaderUpscaleEnabled) }
 
+		var translateEnabled by remember { mutableStateOf(settings.isReaderTranslateEnabled) }
+		var translateSrc by remember { mutableStateOf(settings.readerTranslateSourceLang) }
+		var translateDst by remember { mutableStateOf(settings.readerTranslateTargetLang) }
+		var translateEngine by remember { mutableStateOf(settings.readerTranslateEngine) }
+		var translateApiKey by remember { mutableStateOf(settings.readerTranslateApiKey) }
+		var translateAllCaps by remember { mutableStateOf(settings.isReaderTranslateAllCaps) }
+		val mangaId = viewModel.getMangaOrNull()?.id ?: 0L
+		val translationManager = remember(context) { PageTranslationManager.from(context) }
+		var seriesGlossary by remember(mangaId) {
+			mutableStateOf(translationManager.glossaryStore.getRawGlossary(mangaId))
+		}
+
 		var isImageServerAvailable by remember { mutableStateOf(false) }
 		var imageServerName by remember { mutableStateOf<String?>(null) }
 
@@ -288,6 +305,17 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						if (page != null && manga != null) {
 							router.openColorFilterConfig(manga, page)
 						}
+					},
+				)
+				add(
+					SheetAction(
+						icon = R.drawable.ic_language,
+						label = "Translate",
+						checked = translateEnabled,
+					) {
+						val next = !translateEnabled
+						translateEnabled = next
+						settings.isReaderTranslateEnabled = next
 					},
 				)
 				if (isImageServerAvailable) {
@@ -385,6 +413,121 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 				}
 				Spacer(Modifier.height(12.dp))
 			}
+
+			SettingsGroup(title = "Translation") {
+				item { pos ->
+					SwitchSettingsItem(
+						title = "In-bubble translation",
+						subtitle = "Auto-detect, clean & typeset speech bubbles",
+						checked = translateEnabled,
+						onCheckedChange = { checked ->
+							translateEnabled = checked
+							settings.isReaderTranslateEnabled = checked
+						},
+						icon = R.drawable.ic_language,
+						shape = pos.shape,
+					)
+				}
+				if (translateEnabled) {
+					item { pos ->
+						ListSettingsItem(
+							title = "Source language",
+							entries = TranslationSourceLang.entries.map { it.label },
+							entryValues = TranslationSourceLang.entries.map { it.name },
+							selectedValue = translateSrc.name,
+							onValueChange = { raw ->
+								val parsed = TranslationSourceLang.entries.find { it.name == raw }
+									?: TranslationSourceLang.AUTO
+								translateSrc = parsed
+								settings.readerTranslateSourceLang = parsed
+							},
+							icon = R.drawable.ic_tracker_language,
+							shape = pos.shape,
+						)
+					}
+					item { pos ->
+						ListSettingsItem(
+							title = "Target language",
+							entries = TranslationTargetLang.entries.map { it.label },
+							entryValues = TranslationTargetLang.entries.map { it.name },
+							selectedValue = translateDst.name,
+							onValueChange = { raw ->
+								val parsed = TranslationTargetLang.entries.find { it.name == raw }
+									?: TranslationTargetLang.ENGLISH
+								translateDst = parsed
+								settings.readerTranslateTargetLang = parsed
+							},
+							icon = R.drawable.ic_language,
+							shape = pos.shape,
+						)
+					}
+					item { pos ->
+						ListSettingsItem(
+							title = "Translation engine",
+							entries = TranslationEngine.entries.map { it.label },
+							entryValues = TranslationEngine.entries.map { it.name },
+							selectedValue = translateEngine.name,
+							onValueChange = { raw ->
+								val parsed = TranslationEngine.entries.find { it.name == raw }
+									?: TranslationEngine.GOOGLE_FREE
+								translateEngine = parsed
+								settings.readerTranslateEngine = parsed
+							},
+							icon = R.drawable.ic_sparkles,
+							shape = pos.shape,
+						)
+					}
+					if (translateEngine == TranslationEngine.GEMINI || translateEngine == TranslationEngine.OPENAI_COMPAT) {
+						item { pos ->
+							EditTextSettingsItem(
+								title = "API key",
+								value = translateApiKey,
+								hint = "Paste your API key",
+								onValueChange = { key ->
+									translateApiKey = key.trim()
+									settings.readerTranslateApiKey = key.trim()
+									translationManager.clearCache()
+								},
+								icon = R.drawable.ic_auth_key_large,
+								shape = pos.shape,
+								isPassword = true,
+								mask = { if (it.isBlank()) "" else "••••••••${it.takeLast(4)}" },
+							)
+						}
+					}
+					item { pos ->
+						SwitchSettingsItem(
+							title = "Comic uppercase lettering",
+							subtitle = "Use classic manga all-caps typesetting",
+							checked = translateAllCaps,
+							onCheckedChange = { checked ->
+								translateAllCaps = checked
+								settings.isReaderTranslateAllCaps = checked
+							},
+							icon = R.drawable.ic_edit,
+							shape = pos.shape,
+						)
+					}
+					if (mangaId != 0L) {
+						item { pos ->
+							EditTextSettingsItem(
+								title = "Series glossary",
+								value = seriesGlossary,
+								hint = "e.g. 呪術=Jujutsu (one per line)",
+								dialogMessage = "Define consistent character names or terms for this series (term=translation, one per line).",
+								onValueChange = { raw ->
+									seriesGlossary = raw
+									translationManager.glossaryStore.setRawGlossary(mangaId, raw)
+									translationManager.clearCache()
+								},
+								icon = R.drawable.ic_menu_book,
+								shape = pos.shape,
+							)
+						}
+					}
+				}
+			}
+			Spacer(Modifier.height(12.dp))
 
 			SettingsGroup(title = "Scaling") {
 				item { pos ->

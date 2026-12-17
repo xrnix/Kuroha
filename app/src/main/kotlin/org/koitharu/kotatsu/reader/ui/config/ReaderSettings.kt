@@ -46,9 +46,15 @@ data class ReaderSettings(
 	val isLinearLightDownsampling: Boolean,
 	val isStretchSmallImages: Boolean,
 	val isReaderUpscaleEnabled: Boolean,
+	val isTranslateEnabled: Boolean,
+	val translateSourceLang: org.koitharu.kotatsu.reader.translate.TranslationSourceLang,
+	val translateTargetLang: org.koitharu.kotatsu.reader.translate.TranslationTargetLang,
+	val translateEngine: org.koitharu.kotatsu.reader.translate.TranslationEngine,
+	val isTranslateAllCaps: Boolean,
+	val mangaId: Long,
 ) {
 
-	private constructor(settings: AppSettings, colorFilterOverride: ReaderColorFilter?) : this(
+	private constructor(settings: AppSettings, colorFilterOverride: ReaderColorFilter?, mangaId: Long = 0L) : this(
 		zoomMode = settings.zoomMode,
 		background = settings.readerBackground,
 		colorFilter = colorFilterOverride?.takeUnless { it.isEmpty } ?: settings.readerColorFilter,
@@ -66,6 +72,12 @@ data class ReaderSettings(
 		isLinearLightDownsampling = settings.isReaderLinearLightDownsampling,
 		isStretchSmallImages = settings.isReaderStretchSmallImages,
 		isReaderUpscaleEnabled = settings.isReaderUpscaleEnabled,
+		isTranslateEnabled = settings.isReaderTranslateEnabled,
+		translateSourceLang = settings.readerTranslateSourceLang,
+		translateTargetLang = settings.readerTranslateTargetLang,
+		translateEngine = settings.readerTranslateEngine,
+		isTranslateAllCaps = settings.isReaderTranslateAllCaps,
+		mangaId = mangaId,
 	)
 
 	fun applyBackground(view: View) {
@@ -161,6 +173,14 @@ data class ReaderSettings(
 			AppSettings.KEY_READER_DOWNSAMPLING,
 			AppSettings.KEY_READER_LINEAR_LIGHT,
 			AppSettings.KEY_READER_STRETCH_SMALL,
+			AppSettings.KEY_READER_TRANSLATE,
+			AppSettings.KEY_READER_TRANSLATE_SRC,
+			AppSettings.KEY_READER_TRANSLATE_DST,
+			AppSettings.KEY_READER_TRANSLATE_ENGINE,
+			AppSettings.KEY_READER_TRANSLATE_API_KEY,
+			AppSettings.KEY_READER_TRANSLATE_ENDPOINT,
+			AppSettings.KEY_READER_TRANSLATE_MODEL,
+			AppSettings.KEY_READER_TRANSLATE_ALL_CAPS,
 		)
 		private var job: Job? = null
 
@@ -179,10 +199,11 @@ data class ReaderSettings(
 
 		private suspend fun observeImpl() {
 			combine(
+				mangaId,
 				mangaId.flatMapLatest { mangaDataRepository.observeColorFilter(it) },
 				settings.observeChanges().filter { x -> x == null || x in settingsKeys }.onStart { emit(null) },
-			) { mangaCf, settingsKey ->
-				ReaderSettings(settings, mangaCf)
+			) { id, mangaCf, _ ->
+				ReaderSettings(settings, mangaCf, id)
 			}.collect {
 				publishValue(it)
 			}

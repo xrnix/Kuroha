@@ -127,6 +127,26 @@ object KurohaRustBridge {
 	@JvmStatic
 	private external fun nativeParseNovelHtml(html: String): String?
 
+	@JvmStatic
+	private external fun nativeAnalyzeBubbles(
+		rgba: ByteArray,
+		width: Int,
+		height: Int,
+		rects: IntArray,
+	): IntArray?
+
+	fun analyzeBubbles(
+		rgba: ByteArray,
+		width: Int,
+		height: Int,
+		rects: IntArray,
+	): IntArray? {
+		if (!isLoaded || rects.isEmpty()) return null
+		return runCatching {
+			nativeAnalyzeBubbles(rgba, width, height, rects)
+		}.getOrNull()
+	}
+
 	fun resizeRgba(
 		srcRgba: ByteArray,
 		srcWidth: Int,

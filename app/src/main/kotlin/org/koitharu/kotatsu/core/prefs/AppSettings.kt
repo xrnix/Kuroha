@@ -843,6 +843,50 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_READER_STRETCH_SMALL, false)
 		set(value) = prefs.edit { putBoolean(KEY_READER_STRETCH_SMALL, value) }
 
+	var isReaderTranslateEnabled: Boolean
+		get() = prefs.getBoolean(KEY_READER_TRANSLATE, false)
+		set(value) = prefs.edit { putBoolean(KEY_READER_TRANSLATE, value) }
+
+	var readerTranslateSourceLang: org.koitharu.kotatsu.reader.translate.TranslationSourceLang
+		get() {
+			val raw = prefs.getString(KEY_READER_TRANSLATE_SRC, null)
+			return org.koitharu.kotatsu.reader.translate.TranslationSourceLang.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.translate.TranslationSourceLang.AUTO
+		}
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_SRC, value.name) }
+
+	var readerTranslateTargetLang: org.koitharu.kotatsu.reader.translate.TranslationTargetLang
+		get() {
+			val raw = prefs.getString(KEY_READER_TRANSLATE_DST, null)
+			return org.koitharu.kotatsu.reader.translate.TranslationTargetLang.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.translate.TranslationTargetLang.ENGLISH
+		}
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_DST, value.name) }
+
+	var readerTranslateEngine: org.koitharu.kotatsu.reader.translate.TranslationEngine
+		get() {
+			val raw = prefs.getString(KEY_READER_TRANSLATE_ENGINE, null)
+			return org.koitharu.kotatsu.reader.translate.TranslationEngine.entries.find { it.name == raw }
+				?: org.koitharu.kotatsu.reader.translate.TranslationEngine.GOOGLE_FREE
+		}
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_ENGINE, value.name) }
+
+	var readerTranslateApiKey: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_API_KEY, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_API_KEY, value.trim()) }
+
+	var readerTranslateCustomEndpoint: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_ENDPOINT, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_ENDPOINT, value.trim()) }
+
+	var readerTranslateCustomModel: String
+		get() = prefs.getString(KEY_READER_TRANSLATE_MODEL, "").orEmpty()
+		set(value) = prefs.edit { putString(KEY_READER_TRANSLATE_MODEL, value.trim()) }
+
+	var isReaderTranslateAllCaps: Boolean
+		get() = prefs.getBoolean(KEY_READER_TRANSLATE_ALL_CAPS, true)
+		set(value) = prefs.edit { putBoolean(KEY_READER_TRANSLATE_ALL_CAPS, value) }
+
 	val isDiscordRpcEnabled: Boolean
 		get() = prefs.getBoolean(KEY_DISCORD_RPC, false)
 
@@ -1256,6 +1300,14 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_DOWNSAMPLING = "reader_downsampling"
 		const val KEY_READER_LINEAR_LIGHT = "reader_linear_light"
 		const val KEY_READER_STRETCH_SMALL = "reader_stretch_small"
+		const val KEY_READER_TRANSLATE = "reader_translate"
+		const val KEY_READER_TRANSLATE_SRC = "reader_translate_src"
+		const val KEY_READER_TRANSLATE_DST = "reader_translate_dst"
+		const val KEY_READER_TRANSLATE_ENGINE = "reader_translate_engine"
+		const val KEY_READER_TRANSLATE_API_KEY = "reader_translate_api_key"
+		const val KEY_READER_TRANSLATE_ENDPOINT = "reader_translate_endpoint"
+		const val KEY_READER_TRANSLATE_MODEL = "reader_translate_model"
+		const val KEY_READER_TRANSLATE_ALL_CAPS = "reader_translate_all_caps"
 		const val KEY_READER_ROTATE_WIDE = "reader_rotate_wide"
 		const val KEY_READER_ROTATE_WIDE_INVERT = "reader_rotate_wide_invert"
 		const val KEY_READER_WIDE_SPLIT = "reader_wide_split"
