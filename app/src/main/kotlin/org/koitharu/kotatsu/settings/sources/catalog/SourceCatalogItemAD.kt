@@ -39,6 +39,7 @@ fun sourceCatalogItemSourceAD(
 	},
 ) {
 
+	binding.imageViewIcon.allowHardware = false
 	binding.imageViewAdd.setOnClickListener { v ->
 		listener.onItemLongClick(item, v)
 	}
@@ -72,6 +73,7 @@ fun sourceCatalogItemExtensionAD(
 	},
 ) {
 
+	binding.imageViewIcon.allowHardware = false
 	binding.imageViewAdd.setOnClickListener {
 		listener.onExtensionActionClick(item)
 	}

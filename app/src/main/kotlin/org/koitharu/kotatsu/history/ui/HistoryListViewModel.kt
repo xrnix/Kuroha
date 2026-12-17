@@ -226,17 +226,9 @@ class HistoryListViewModel @Inject constructor(
 				listOfNotNull(headerModel, quickFilter.filterItem(filters), getEmptyState(hasFilters = true))
 			}
 		}
-		val result = ArrayList<ListModel>((if (grouped) (list.size * 1.4).toInt() else list.size) + 3)
+		val result = ArrayList<ListModel>((if (grouped) (list.size * 1.4).toInt() else list.size) + 2)
 		result += headerModel
 		quickFilter.filterItem(filters)?.let(result::add)
-		if (isIncognito) {
-			result += InfoModel(
-				key = AppSettings.KEY_INCOGNITO_MODE,
-				title = R.string.incognito_mode,
-				text = R.string.incognito_mode_hint,
-				icon = R.drawable.ic_incognito,
-			)
-		}
 		val order = sortOrder.value
 		var prevHeader: ListHeader? = null
 		var isEmpty = true

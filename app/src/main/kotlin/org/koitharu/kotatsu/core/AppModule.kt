@@ -132,10 +132,13 @@ interface AppModule {
 				okHttpClientProvider.get().newBuilder().cache(null).build()
 			}
 			return ImageLoader.Builder(context)
-				.fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8))
-				.decoderCoroutineContext(Dispatchers.IO.limitedParallelism(3))
+				.fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(12))
+				.decoderCoroutineContext(
+					Dispatchers.IO.limitedParallelism(
+						Runtime.getRuntime().availableProcessors().coerceIn(4, 6),
+					),
+				)
 				.diskCache(diskCacheFactory)
-				.allowHardware(false)
 				.allowRgb565(context.isLowRamDevice())
 				.eventListener(captchaHandler)
 				.components {

@@ -9,9 +9,8 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.os.BatteryManager
 import android.os.Build
 import android.util.AttributeSet
@@ -23,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.withScale
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.koitharu.kotatsu.R
@@ -63,19 +63,18 @@ class ReaderInfoBarView @JvmOverloads constructor(
 	private var colorBackground =
 		(context.getThemeColorStateList(materialR.attr.colorSurface)
 			?: ColorStateList.valueOf(Color.WHITE)).withAlpha(ALPHA_BG)
-	private val batteryPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-	private val batteryBodyRect = RectF()
-	private val batteryFillRect = RectF()
-	private val batteryNubRect = RectF()
-	private val batteryClipPath = Path()
-	private val boltPath = Path()
+	private val batteryIcon = ContextCompat.getDrawable(context, R.drawable.ic_battery_outline)
+	private val batteryChargingIcon = ContextCompat.getDrawable(context, R.drawable.ic_battery_charging)
+	private val batteryIcons = listOfNotNull(batteryIcon, batteryChargingIcon)
+
+	private val currentBatteryIcon: Drawable?
+		get() = if (isBatteryCharging) batteryChargingIcon ?: batteryIcon else batteryIcon
 
 	private var currentTextColor: Int = Color.TRANSPARENT
 	private var currentBackgroundColor: Int = Color.TRANSPARENT
 	private var currentOutlineColor: Int = Color.TRANSPARENT
 	private var timeText = timeFormat.format(LocalTime.now())
 	private var batteryText = ""
-	private var batteryLevel: Int = -1
 	private var isBatteryCharging = false
 	private var etaText: String = ""
 	private var text: String = ""
@@ -154,7 +153,7 @@ class ReaderInfoBarView @JvmOverloads constructor(
 			paint.getTextBounds(timeText, 0, timeText.length, textBounds)
 			endX -= textBounds.width()
 			endX -= h * 0.6f
-			if (batteryText.isNotEmpty() && batteryLevel >= 0) {
+			if (batteryText.isNotEmpty()) {
 				if (drawBackground) {
 					canvas.drawText(batteryText, endX, paddingTop + insetTop + ty, paint)
 				} else {
@@ -162,14 +161,21 @@ class ReaderInfoBarView @JvmOverloads constructor(
 				}
 				paint.getTextBounds(batteryText, 0, batteryText.length, textBounds)
 				endX -= textBounds.width()
-				endX -= h * 0.28f
-				val glyphWidth = drawHorizontalBattery(
-					canvas = canvas,
-					rightX = endX,
-					centerY = paddingTop + insetTop + h / 2f,
-					glyphHeight = (h * 0.80f).coerceAtLeast(10f),
-				)
-				endX -= glyphWidth
+				currentBatteryIcon?.let {
+					val iconCenter = paddingTop + insetTop + ty - textBounds.height() / 2f
+					it.setBounds(
+						(endX - h).toInt(),
+						(iconCenter - h / 2f).toInt(),
+						endX.toInt(),
+						(iconCenter + h / 2f).toInt(),
+					)
+					if (drawBackground) {
+						it.draw(canvas)
+					} else {
+						it.drawWithOutline(canvas)
+					}
+					endX -= h
+				}
 				endX -= h * 0.6f
 			}
 			if (etaText.isNotEmpty()) {
@@ -224,6 +230,11 @@ class ReaderInfoBarView @JvmOverloads constructor(
 		currentBackgroundColor = colorBackground.getColorForState(drawableState, colorBackground.defaultColor)
 		currentOutlineColor = ColorUtils.setAlphaComponent(currentBackgroundColor, Color.alpha(currentTextColor))
 		super.drawableStateChanged()
+		batteryIcons.forEach { icon ->
+			if (icon.isStateful && icon.setState(drawableState)) {
+				invalidateDrawable(icon)
+			}
+		}
 	}
 
 	fun applyColorScheme(isBlackOnWhite: Boolean) {
@@ -234,6 +245,7 @@ class ReaderInfoBarView @JvmOverloads constructor(
 		colorBackground = (context.getThemeColorStateList(
 			if (isBlackOnWhite != isDarkTheme) materialR.attr.colorSurface else materialR.attr.colorSurfaceInverse,
 		) ?: ColorStateList.valueOf(if (isBlackOnWhite) Color.WHITE else Color.BLACK)).withAlpha(ALPHA_BG)
+		batteryIcons.forEach { it.setTintList(colorText) }
 		drawableStateChanged()
 	}
 
@@ -242,7 +254,7 @@ class ReaderInfoBarView @JvmOverloads constructor(
 		if (state != null) {
 			val remainingPages = (state.totalPages - state.currentPage).coerceAtLeast(1)
 			val estMinutes = kotlin.math.ceil(remainingPages / 4.0).toInt().coerceAtLeast(1)
-			etaText = "${estMinutes}m"
+			etaText = "Est. ${estMinutes}m"
 			text = context.getString(
 				R.string.reader_info_pattern,
 				state.chapterNumber,
@@ -309,100 +321,21 @@ class ReaderInfoBarView @JvmOverloads constructor(
 		drawText(text, x, y, paint)
 	}
 
-	private fun drawHorizontalBattery(
-		canvas: Canvas,
-		rightX: Float,
-		centerY: Float,
-		glyphHeight: Float,
-	): Float {
-		val bodyWidth = glyphHeight * 1.82f
-		val nubGap = glyphHeight * 0.10f
-		val nubWidth = (glyphHeight * 0.14f).coerceAtLeast(2f)
-		val nubHeight = glyphHeight * 0.42f
-		val totalWidth = bodyWidth + nubGap + nubWidth
-		val cornerR = glyphHeight * 0.30f
-
-		val left = rightX - totalWidth
-		val top = centerY - glyphHeight / 2f
-		val bottom = centerY + glyphHeight / 2f
-		batteryBodyRect.set(left, top, left + bodyWidth, bottom)
-		batteryNubRect.set(
-			left + bodyWidth + nubGap,
-			centerY - nubHeight / 2f,
-			rightX,
-			centerY + nubHeight / 2f,
-		)
-
-		val fillFrac = batteryLevel.coerceIn(0, 100) / 100f
-		val baseAlpha = Color.alpha(currentTextColor)
-		val trackColor = ColorUtils.setAlphaComponent(currentTextColor, (baseAlpha * 0.34f).toInt().coerceIn(32, 255))
-		val fillColor = if (batteryLevel in 0..15 && !isBatteryCharging) {
-			ColorUtils.setAlphaComponent(0xFFEF5350.toInt(), baseAlpha)
-		} else {
-			currentTextColor
+	private fun Drawable.drawWithOutline(canvas: Canvas) {
+		if (bounds.isEmpty) {
+			return
 		}
-
-		if (!drawBackground) {
-			batteryPaint.color = currentOutlineColor
-			batteryPaint.style = Paint.Style.STROKE
-			batteryPaint.strokeWidth = paint.strokeWidth * 1.15f
-			canvas.drawRoundRect(batteryBodyRect, cornerR, cornerR, batteryPaint)
-			batteryPaint.style = Paint.Style.FILL
-			canvas.drawRoundRect(
-				batteryNubRect.left - paint.strokeWidth * 0.35f,
-				batteryNubRect.top - paint.strokeWidth * 0.35f,
-				batteryNubRect.right + paint.strokeWidth * 0.35f,
-				batteryNubRect.bottom + paint.strokeWidth * 0.35f,
-				nubWidth,
-				nubWidth,
-				batteryPaint,
-			)
+		var requiredScale = (bounds.width() + paint.strokeWidth * 2f) / bounds.width().toFloat()
+		setTint(currentOutlineColor)
+		canvas.withScale(requiredScale, requiredScale, bounds.exactCenterX(), bounds.exactCenterY()) {
+			draw(canvas)
 		}
-
-		// Material 3 Expressive translucent capsule track
-		batteryClipPath.reset()
-		batteryClipPath.addRoundRect(batteryBodyRect, cornerR, cornerR, Path.Direction.CW)
-		batteryPaint.style = Paint.Style.FILL
-		batteryPaint.color = trackColor
-		canvas.drawPath(batteryClipPath, batteryPaint)
-
-		// Clipped full-height interior fill hugging the capsule corners
-		if (fillFrac > 0f) {
-			val saveCount = canvas.save()
-			canvas.clipPath(batteryClipPath)
-			batteryFillRect.set(left, top, left + bodyWidth * fillFrac, bottom)
-			batteryPaint.color = fillColor
-			canvas.drawRect(batteryFillRect, batteryPaint)
-			canvas.restoreToCount(saveCount)
+		requiredScale = 1f / requiredScale
+		canvas.withScale(requiredScale, requiredScale, bounds.exactCenterX(), bounds.exactCenterY()) {
+			draw(canvas)
 		}
-
-		// Integrated right-side positive terminal nub
-		batteryPaint.color = if (batteryLevel >= 98) fillColor else trackColor
-		canvas.drawRoundRect(batteryNubRect, nubWidth * 0.5f, nubWidth * 0.5f, batteryPaint)
-
-		// Material charging bolt centered over capsule
-		if (isBatteryCharging) {
-			val cx = left + bodyWidth / 2f
-			val bh = glyphHeight * 0.72f
-			val bw = glyphHeight * 0.44f
-			boltPath.reset()
-			boltPath.moveTo(cx + bw * 0.12f, centerY - bh * 0.50f)
-			boltPath.lineTo(cx - bw * 0.46f, centerY + bh * 0.08f)
-			boltPath.lineTo(cx - bw * 0.04f, centerY + bh * 0.08f)
-			boltPath.lineTo(cx - bw * 0.14f, centerY + bh * 0.50f)
-			boltPath.lineTo(cx + bw * 0.46f, centerY - bh * 0.08f)
-			boltPath.lineTo(cx + bw * 0.04f, centerY - bh * 0.08f)
-			boltPath.close()
-			batteryPaint.color = currentOutlineColor
-			batteryPaint.style = Paint.Style.STROKE
-			batteryPaint.strokeWidth = (glyphHeight * 0.16f).coerceAtLeast(1.5f)
-			canvas.drawPath(boltPath, batteryPaint)
-			batteryPaint.color = if (fillFrac >= 0.5f) currentBackgroundColor else currentTextColor
-			batteryPaint.style = Paint.Style.FILL
-			canvas.drawPath(boltPath, batteryPaint)
-		}
-
-		return totalWidth
+		setTint(currentTextColor)
+		draw(canvas)
 	}
 
 	private inner class SystemStateReceiver : BroadcastReceiver() {
@@ -412,7 +345,6 @@ class ReaderInfoBarView @JvmOverloads constructor(
 			val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
 			if (level != -1 && scale > 0) {
 				val pct = (level * 100 / scale).coerceIn(0, 100)
-				batteryLevel = pct
 				batteryText = context.getString(R.string.percent_string_pattern, pct.toString())
 			}
 			val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)

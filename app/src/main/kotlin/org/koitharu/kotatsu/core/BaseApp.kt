@@ -117,6 +117,7 @@ open class BaseApp : Application(), Configuration.Provider {
 		workScheduleManager.init()
 		dismissalConsent.start()
 		processLifecycleScope.launch(Dispatchers.IO) {
+			kotlinx.coroutines.delay(3_000L)
 			runCatching { extensionStoreManagerProvider.get().initialize() }
 		}
 		androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(

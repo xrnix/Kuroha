@@ -121,67 +121,93 @@
 
 		</LinearLayout>
 
-		<!-- Incognito notice, in the same accent-line style History used to show it in-list. -->
-		<androidx.constraintlayout.widget.ConstraintLayout
+		<!-- Material 3 Expressive Incognito mode banner -->
+		<com.google.android.material.card.MaterialCardView
 			android:id="@+id/layout_incognito"
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
-			android:paddingStart="8dp"
-			android:paddingEnd="4dp"
-			android:paddingBottom="6dp"
+			android:layout_marginHorizontal="16dp"
+			android:layout_marginTop="4dp"
+			android:layout_marginBottom="8dp"
 			android:visibility="gone"
-			app:layout_scrollFlags="scroll|enterAlways|snap">
+			app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+			app:cardCornerRadius="20dp"
+			app:cardElevation="0dp"
+			app:layout_scrollFlags="scroll|enterAlways|snap"
+			app:strokeColor="?attr/colorOutlineVariant"
+			app:strokeWidth="1dp">
 
-			<View
-				android:id="@+id/view_incognito_line"
-				android:layout_width="4dp"
-				android:layout_height="0dp"
-				android:layout_marginVertical="2dp"
-				android:background="@drawable/bg_chip"
-				android:backgroundTint="?colorPrimary"
-				app:layout_constraintBottom_toBottomOf="@id/textView_incognito_body"
-				app:layout_constraintStart_toStartOf="parent"
-				app:layout_constraintTop_toTopOf="@id/textView_incognito_title" />
-
-			<TextView
-				android:id="@+id/textView_incognito_title"
-				android:layout_width="0dp"
+			<LinearLayout
+				android:layout_width="match_parent"
 				android:layout_height="wrap_content"
-				android:layout_marginStart="12dp"
-				android:drawablePadding="10dp"
-				android:drawableTint="?attr/colorOnSurface"
-				android:ellipsize="end"
 				android:gravity="center_vertical"
-				android:maxLines="1"
-				android:text="@string/incognito_mode"
-				android:textAppearance="?attr/textAppearanceTitleMedium"
-				app:drawableStartCompat="@drawable/ic_incognito"
-				app:layout_constraintEnd_toStartOf="@id/button_incognito_disable"
-				app:layout_constraintStart_toEndOf="@id/view_incognito_line"
-				app:layout_constraintTop_toTopOf="parent" />
+				android:orientation="horizontal"
+				android:paddingHorizontal="12dp"
+				android:paddingVertical="10dp">
 
-			<TextView
-				android:id="@+id/textView_incognito_body"
-				android:layout_width="0dp"
-				android:layout_height="wrap_content"
-				android:layout_marginTop="2dp"
-				android:text="@string/incognito_mode_hint"
-				android:textAppearance="?attr/textAppearanceBodyMedium"
-				app:layout_constraintEnd_toEndOf="@id/textView_incognito_title"
-				app:layout_constraintStart_toStartOf="@id/textView_incognito_title"
-				app:layout_constraintTop_toBottomOf="@id/textView_incognito_title" />
+				<com.google.android.material.card.MaterialCardView
+					android:layout_width="36dp"
+					android:layout_height="36dp"
+					app:cardBackgroundColor="?attr/colorSecondaryContainer"
+					app:cardCornerRadius="18dp"
+					app:cardElevation="0dp"
+					app:strokeWidth="0dp">
 
-			<com.google.android.material.button.MaterialButton
-				android:id="@+id/button_incognito_disable"
-				style="@style/Widget.Material3Expressive.Button.OutlinedButton"
-				android:layout_width="wrap_content"
-				android:layout_height="wrap_content"
-				android:text="@string/disable"
-				app:layout_constraintBottom_toBottomOf="parent"
-				app:layout_constraintEnd_toEndOf="parent"
-				app:layout_constraintTop_toTopOf="parent" />
+					<ImageView
+						android:layout_width="20dp"
+						android:layout_height="20dp"
+						android:layout_gravity="center"
+						android:contentDescription="@null"
+						android:src="@drawable/ic_incognito"
+						app:tint="?attr/colorOnSecondaryContainer" />
 
-		</androidx.constraintlayout.widget.ConstraintLayout>
+				</com.google.android.material.card.MaterialCardView>
+
+				<LinearLayout
+					android:layout_width="0dp"
+					android:layout_height="wrap_content"
+					android:layout_marginHorizontal="12dp"
+					android:layout_weight="1"
+					android:orientation="vertical">
+
+					<TextView
+						android:id="@+id/textView_incognito_title"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:ellipsize="end"
+						android:maxLines="1"
+						android:text="@string/incognito_mode"
+						android:textAppearance="?attr/textAppearanceTitleSmall"
+						android:textColor="?attr/colorOnSurface" />
+
+					<TextView
+						android:id="@+id/textView_incognito_body"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:layout_marginTop="1dp"
+						android:ellipsize="end"
+						android:maxLines="2"
+						android:text="@string/incognito_mode_hint"
+						android:textAppearance="?attr/textAppearanceBodySmall"
+						android:textColor="?attr/colorOnSurfaceVariant" />
+
+				</LinearLayout>
+
+				<com.google.android.material.button.MaterialButton
+					android:id="@+id/button_incognito_disable"
+					style="@style/Widget.Material3.Button.TonalButton"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:insetTop="0dp"
+					android:insetBottom="0dp"
+					android:minHeight="36dp"
+					android:paddingHorizontal="14dp"
+					android:text="@string/disable"
+					app:cornerRadius="18dp" />
+
+			</LinearLayout>
+
+		</com.google.android.material.card.MaterialCardView>
 
 	</com.google.android.material.appbar.AppBarLayout>
 

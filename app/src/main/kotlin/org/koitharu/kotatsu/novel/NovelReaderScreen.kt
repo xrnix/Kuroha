@@ -1386,77 +1386,27 @@ internal fun KurohaNovelReaderScreen(
 								horizontalArrangement = Arrangement.spacedBy(8.dp),
 							) {
 								Text(
-									text = "${minutesRemaining}m",
+									text = "Est. ${minutesRemaining}m",
 									style = infoTextStyle,
 									color = infoTint,
 								)
 								if (batteryPercent >= 0) {
 									Row(
 										verticalAlignment = Alignment.CenterVertically,
-										horizontalArrangement = Arrangement.spacedBy(4.dp),
+										horizontalArrangement = Arrangement.spacedBy(2.dp),
 									) {
-										Canvas(modifier = Modifier.size(width = 23.dp, height = 11.dp)) {
-											val h = size.height
-											val bodyW = h * 1.82f
-											val nubGap = h * 0.10f
-											val nubW = (size.width - bodyW - nubGap).coerceAtLeast(1.5f)
-											val nubH = h * 0.42f
-											val cornerR = CornerRadius(h * 0.30f, h * 0.30f)
-											val fillFrac = batteryPercent.coerceIn(0, 100) / 100f
-											val trackColor = infoTint.copy(alpha = infoTint.alpha * 0.34f)
-											val fillColor = when {
-												batteryPercent in 0..15 && !isBatteryCharging -> Color(0xFFEF5350)
-												else -> infoTint
-											}
-											val bodyPath = Path().apply {
-												addRoundRect(
-													RoundRect(
-														left = 0f,
-														top = 0f,
-														right = bodyW,
-														bottom = h,
-														cornerRadius = cornerR,
-													),
-												)
-											}
-											// Material 3 Expressive translucent capsule track
-											drawPath(bodyPath, color = trackColor)
-											// Clipped full-height interior fill hugging the capsule corners
-											if (fillFrac > 0f) {
-												clipPath(bodyPath) {
-													drawRect(
-														color = fillColor,
-														topLeft = Offset.Zero,
-														size = Size(bodyW * fillFrac, h),
-													)
-												}
-											}
-											// Integrated right-side positive terminal nub
-											drawRoundRect(
-												color = if (batteryPercent >= 98) fillColor else trackColor,
-												topLeft = Offset(bodyW + nubGap, (h - nubH) / 2f),
-												size = Size(nubW, nubH),
-												cornerRadius = CornerRadius(nubW * 0.5f, nubW * 0.5f),
-											)
-											// Material charging bolt centered over capsule
-											if (isBatteryCharging) {
-												val cx = bodyW / 2f
-												val cy = h / 2f
-												val bh = h * 0.72f
-												val bw = h * 0.44f
-												val bolt = Path().apply {
-													moveTo(cx + bw * 0.12f, cy - bh * 0.50f)
-													lineTo(cx - bw * 0.46f, cy + bh * 0.08f)
-													lineTo(cx - bw * 0.04f, cy + bh * 0.08f)
-													lineTo(cx - bw * 0.14f, cy + bh * 0.50f)
-													lineTo(cx + bw * 0.46f, cy - bh * 0.08f)
-													lineTo(cx + bw * 0.04f, cy - bh * 0.08f)
-													close()
-												}
-												drawPath(bolt, color = palette.bg, style = Stroke(width = h * 0.16f))
-												drawPath(bolt, color = if (fillFrac >= 0.5f) palette.bg else infoTint)
-											}
-										}
+										Icon(
+											painter = androidx.compose.ui.res.painterResource(
+												if (isBatteryCharging) {
+													org.koitharu.kotatsu.R.drawable.ic_battery_charging
+												} else {
+													org.koitharu.kotatsu.R.drawable.ic_battery_outline
+												},
+											),
+											contentDescription = null,
+											tint = infoTint,
+											modifier = Modifier.size(13.dp),
+										)
 										Text(
 											text = "$batteryPercent%",
 											style = infoTextStyle,
