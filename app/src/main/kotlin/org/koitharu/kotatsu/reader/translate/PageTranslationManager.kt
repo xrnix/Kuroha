@@ -123,7 +123,7 @@ class PageTranslationManager @Inject constructor(
 				sourceLang = sourceLang.googleCode,
 				targetLang = targetLang.googleCode,
 				engine = engine,
-				errorMessage = "Install Translate Add-on in Settings → Translate & Upscale",
+				errorMessage = "Install Translate Add-on in Settings → Services → Add-ons",
 			)
 		}
 		val t0 = System.currentTimeMillis()
@@ -243,53 +243,78 @@ class PageTranslationManager @Inject constructor(
 		sourceLang: TranslationSourceLang,
 		sourceLocaleHint: String?,
 	): Pair<String, List<OcrBubble>> {
-		val sliceHeight = 1800
-		val overlap = 120
-		val allBubbles = ArrayList<OcrBubble>()
+		val sliceHeight = 1600
+		val overlap = 320
+		val allLines = ArrayList<AddonOcrLine>()
 		var script = sourceLang.mlKitCode ?: "ja"
+		var scriptLocked = sourceLang != TranslationSourceLang.AUTO
 		var y = 0
-		var nextId = 1
 
 		while (y < fullBitmap.height) {
 			val h = min(sliceHeight, fullBitmap.height - y)
+			val isFirstSlice = y == 0
+			val isLastSlice = y + h >= fullBitmap.height
 			val slice = Bitmap.createBitmap(fullBitmap, 0, y, fullBitmap.width, h)
 			try {
-				val (s, sliceBubbles) = ocrEngine.recognizeBubbles(slice, sourceLang, sourceLocaleHint)
-				if (sliceBubbles.isNotEmpty()) {
-					script = s
+				val sliceLang = if (scriptLocked) {
+					when (script) {
+						"ja" -> TranslationSourceLang.JAPANESE
+						"ko" -> TranslationSourceLang.KOREAN
+						"zh" -> TranslationSourceLang.CHINESE
+						else -> TranslationSourceLang.ENGLISH
+					}
+				} else {
+					sourceLang
 				}
-				for (b in sliceBubbles) {
-					val shifted = RectF(
-						b.rawRect.left,
-						b.rawRect.top + y,
-						b.rawRect.right,
-						b.rawRect.bottom + y,
+				val (s, sliceLines) = ocrEngine.recognizeRawLines(slice, sliceLang, sourceLocaleHint)
+				if (sliceLines.isNotEmpty() && !scriptLocked && s != "en") {
+					script = s
+					scriptLocked = true
+				}
+				for (line in sliceLines) {
+					// Skip partial lines clipped against an internal slice seam; the adjacent
+					// overlapping slice (320px overlap) captures the same line completely intact.
+					if (!isFirstSlice && line.top <= 4) continue
+					if (!isLastSlice && line.bottom >= h - 4) continue
+
+					val shifted = AddonOcrLine(
+						left = line.left,
+						top = line.top + y,
+						right = line.right,
+						bottom = line.bottom + y,
+						text = line.text,
 					)
-					// Deduplicate bubbles caught in the 120px overlap band
-					val duplicate = allBubbles.any { prev ->
-						val interL = max(prev.rawRect.left, shifted.left)
-						val interT = max(prev.rawRect.top, shifted.top)
-						val interR = min(prev.rawRect.right, shifted.right)
-						val interB = min(prev.rawRect.bottom, shifted.bottom)
-						if (interR <= interL || interB <= interT) return@any false
-						val interArea = (interR - interL) * (interB - interT)
+					val dupIdx = allLines.indexOfFirst { prev ->
+						val interL = max(prev.left, shifted.left)
+						val interT = max(prev.top, shifted.top)
+						val interR = min(prev.right, shifted.right)
+						val interB = min(prev.bottom, shifted.bottom)
+						if (interR <= interL || interB <= interT) return@indexOfFirst false
+						val interArea = (interR - interL).toFloat() * (interB - interT).toFloat()
 						val minArea = min(
-							prev.rawRect.width() * prev.rawRect.height(),
-							shifted.width() * shifted.height(),
+							(prev.right - prev.left).toFloat() * (prev.bottom - prev.top).toFloat(),
+							(shifted.right - shifted.left).toFloat() * (shifted.bottom - shifted.top).toFloat(),
 						).coerceAtLeast(1f)
 						interArea / minArea > 0.45f
 					}
-					if (!duplicate) {
-						allBubbles.add(b.copy(id = nextId++, rawRect = shifted))
+					if (dupIdx < 0) {
+						allLines.add(shifted)
+					} else if (shifted.text.length > allLines[dupIdx].text.length) {
+						allLines[dupIdx] = shifted
 					}
 				}
 			} finally {
 				slice.recycle()
 			}
-			if (y + h >= fullBitmap.height) break
+			if (isLastSlice) break
 			y += (sliceHeight - overlap)
 		}
-		return script to allBubbles
+
+		// Cluster all collected lines ONCE across the full strip so bubbles straddling a
+		// slice boundary never split in half or drop middle lines.
+		val bubbles = ocrEngine.clusterLines(allLines, fullBitmap.width, fullBitmap.height, script)
+		Log.i(TAG, "TallStrip OCR ($script): ${allLines.size} raw lines -> ${bubbles.size} bubbles")
+		return script to bubbles
 	}
 
 	private data class BubbleMeta(
