@@ -341,18 +341,8 @@ abstract class BasePageHolder<B : ViewBinding>(
 			val upscaledFile = addonManager.upscalePageFile(page.id, uri) ?: return@launch
 			if (boundData?.id == page.id && settings.isReaderUpscaleEnabled && addonManager.isEnabled) {
 				upscaledPageId = page.id
-				val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-				android.graphics.BitmapFactory.decodeFile(upscaledFile.absolutePath, opts)
-				val mainSource = if (opts.outWidth > 0 && opts.outHeight > 0) {
-					ImageSource.uri(upscaledFile.toUri()).dimensions(opts.outWidth, opts.outHeight)
-				} else {
-					ImageSource.uri(upscaledFile.toUri())
-				}
-				val previewSource = if (opts.outWidth > 0 && opts.outHeight > 0) {
-					ImageSource.uri(uri)
-				} else {
-					null
-				}
+				val mainSource = ImageSource.uri(upscaledFile.toUri())
+				val previewSource = ImageSource.uri(uri)
 				val prevState = if (this@BasePageHolder is WebtoonHolder) null else ssiv.getState()
 				if (prevState != null) {
 					val adjustedState = com.davemorrissey.labs.subscaleview.ImageViewState(
@@ -361,9 +351,17 @@ abstract class BasePageHolder<B : ViewBinding>(
 						prevState.center.y * 2f,
 						prevState.orientation,
 					)
-					ssiv.setImage(mainSource, previewSource, adjustedState)
+					runCatching {
+						ssiv.setImage(mainSource, previewSource, adjustedState)
+					}.onFailure {
+						ssiv.setImage(mainSource, null, adjustedState)
+					}
 				} else {
-					ssiv.setImage(mainSource, previewSource)
+					runCatching {
+						ssiv.setImage(mainSource, previewSource)
+					}.onFailure {
+						ssiv.setImage(mainSource)
+					}
 				}
 			}
 		}
