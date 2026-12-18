@@ -110,6 +110,10 @@ class PageLoader @Inject constructor(
 	val loaderScope = lifecycle.lifecycleScope + InternalErrorHandler() + Dispatchers.Default
 
 	private var pretranslateJob: kotlinx.coroutines.Job? = null
+	@Volatile
+	private var lastPretranslateKey: String? = null
+	@Volatile
+	private var currentMangaId: Long = 0L
 
 	private val tasks = LongSparseArray<ProgressDeferred<Uri, Float>>()
 	private val slots = DownloadSlots()
@@ -222,6 +226,7 @@ class PageLoader @Inject constructor(
 	 */
 	@AnyThread
 	fun pretranslateUpcoming(pages: List<ReaderPage>, mangaId: Long) {
+		currentMangaId = mangaId
 		if (!settings.isReaderTranslateEnabled ||
 			!settings.isReaderTranslatePretranslateNext ||
 			!translateAddonManager.isEnabled ||
@@ -229,6 +234,7 @@ class PageLoader @Inject constructor(
 			context.isPowerSaveMode() ||
 			isLowRam()
 		) {
+			lastPretranslateKey = null
 			pretranslateJob?.cancel()
 			pretranslateJob = null
 			return
@@ -237,6 +243,11 @@ class PageLoader @Inject constructor(
 		val targetLang = settings.readerTranslateTargetLang
 		val engine = settings.readerTranslateEngine
 		val upcoming = pages.take(PRETRANSLATE_AHEAD_LIMIT)
+		val batchKey = "${mangaId}_${upcoming.joinToString(",") { it.id.toString() }}_${sourceLang.name}_${targetLang.name}_${engine.name}"
+		if (batchKey == lastPretranslateKey && pretranslateJob?.isActive == true) {
+			return
+		}
+		lastPretranslateKey = batchKey
 		pretranslateJob?.cancel()
 		pretranslateJob = loaderScope.launch {
 			for (page in upcoming) {
@@ -245,10 +256,21 @@ class PageLoader @Inject constructor(
 				if (pageTranslationManager.getCached(page.id, sourceLang, targetLang, engine) != null) {
 					continue
 				}
-				val uri = runCatchingCancellable {
-					loadPageAsync(page.toMangaPage(), force = false).await()
-				}.getOrNull() ?: continue
-				pageTranslationManager.pretranslatePage(
+				// Reuse already-completed/in-flight task or disk cache without disturbing PageViewModel
+				val existingTask = synchronized(tasks) { tasks[page.id]?.takeIf { it.isValid() && !it.isCancelled } }
+				val uri = if (existingTask != null) {
+					runCatchingCancellable { existingTask.await() }.getOrNull()
+				} else {
+					val mangaPage = page.toMangaPage()
+					val pageUrl = runCatchingCancellable { getPageUrl(mangaPage) }.getOrNull()
+					if (!pageUrl.isNullOrBlank()) {
+						cache.get(pageUrl)?.toUri()
+							?: pageUrl.toUri().takeIf { it.isFileUri() || it.isZipUri() }
+					} else {
+						null
+					}
+				} ?: continue
+				pageTranslationManager.schedulePretranslate(
 					pageId = page.id,
 					imageUri = uri,
 					region = null,
@@ -457,6 +479,23 @@ class PageLoader @Inject constructor(
 			// Not part of this task: the reader waits on this task when it reaches the page, and looking pages over
 			// ahead of time goes one at a time. A page already downloaded would sit blank behind all of the others.
 			loaderScope.launch { imageHider.checkAhead(page, uri) }
+			if (settings.isReaderTranslateEnabled &&
+				settings.isReaderTranslatePretranslateNext &&
+				translateAddonManager.isEnabled &&
+				!context.isPowerSaveMode() &&
+				!isLowRam()
+			) {
+				pageTranslationManager.schedulePretranslate(
+					pageId = page.id,
+					imageUri = uri,
+					region = null,
+					sourceLocaleHint = page.source.getLocale()?.language,
+					mangaId = currentMangaId,
+					sourceLang = settings.readerTranslateSourceLang,
+					targetLang = settings.readerTranslateTargetLang,
+					engine = settings.readerTranslateEngine,
+				)
+			}
 			return uri
 		}
 		return loadPageWithPermit(page, progress, isPrefetch = false, skipCache)

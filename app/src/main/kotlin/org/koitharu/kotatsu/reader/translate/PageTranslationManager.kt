@@ -22,6 +22,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -54,7 +55,7 @@ class PageTranslationManager @Inject constructor(
 	private val inFlight = ConcurrentHashMap<String, Deferred<PageTranslationResult>>()
 	private val detectedScriptByMangaId = ConcurrentHashMap<Long, String>()
 	private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-	private val pretranslateSemaphore = Semaphore(1)
+	private val pretranslateSemaphore = Semaphore(2)
 
 	fun getCached(
 		pageId: Long,
@@ -66,6 +67,37 @@ class PageTranslationManager @Inject constructor(
 	fun clearCache() {
 		cache.evictAll()
 		detectedScriptByMangaId.clear()
+	}
+
+	/**
+	 * Fire-and-forget low-priority background pre-translation on [managerScope].
+	 * Survives scroll-driven [pretranslateUpcoming] updates so an in-progress pre-translation
+	 * for page N+1 finishes and is immediately reused when the user reaches page N+1.
+	 */
+	fun schedulePretranslate(
+		pageId: Long,
+		imageUri: Uri,
+		region: Rect?,
+		sourceLocaleHint: String?,
+		mangaId: Long,
+		sourceLang: TranslationSourceLang,
+		targetLang: TranslationTargetLang,
+		engine: TranslationEngine,
+	) {
+		val key = cacheKey(pageId, sourceLang, targetLang, engine)
+		if (cache.get(key) != null || inFlight.containsKey(key)) return
+		managerScope.launch {
+			pretranslatePage(
+				pageId = pageId,
+				imageUri = imageUri,
+				region = region,
+				sourceLocaleHint = sourceLocaleHint,
+				mangaId = mangaId,
+				sourceLang = sourceLang,
+				targetLang = targetLang,
+				engine = engine,
+			)
+		}
 	}
 
 	/**

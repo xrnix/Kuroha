@@ -92,7 +92,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 	private fun ensureTranslationOverlay(): MangaTranslationOverlayView {
 		translationOverlay?.let { return it }
 		val overlay = MangaTranslationOverlayView(context).apply {
-			visibility = View.GONE
+			visibility = View.INVISIBLE
 		}
 		val parent = ssiv.parent as? ViewGroup
 		if (parent != null) {
@@ -200,6 +200,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		setPageOnScreen(boundData?.id)
 		ssiv.applyDownSampling(isForeground = true)
 		updateAnimation()
+		updateTranslation()
 		if (viewModel.state.value is PageState.Error && !viewModel.isLoading()) {
 			boundData?.let { viewModel.retry(it.toMangaPage(), isFromUser = false) }
 		}
