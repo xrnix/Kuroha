@@ -22,6 +22,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -48,10 +50,11 @@ class PageTranslationManager @Inject constructor(
 		fun pageTranslationManager(): PageTranslationManager
 	}
 
-	private val cache = LruCache<String, PageTranslationResult>(48)
+	private val cache = LruCache<String, PageTranslationResult>(96)
 	private val inFlight = ConcurrentHashMap<String, Deferred<PageTranslationResult>>()
 	private val detectedScriptByMangaId = ConcurrentHashMap<Long, String>()
 	private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+	private val pretranslateSemaphore = Semaphore(1)
 
 	fun getCached(
 		pageId: Long,
@@ -63,6 +66,40 @@ class PageTranslationManager @Inject constructor(
 	fun clearCache() {
 		cache.evictAll()
 		detectedScriptByMangaId.clear()
+	}
+
+	/**
+	 * Low-priority background pre-translation for upcoming pages. Shares [inFlight] and [cache]
+	 * with [translatePage] so foreground page turns never duplicate work and never wait behind
+	 * background pre-translation permits.
+	 */
+	suspend fun pretranslatePage(
+		pageId: Long,
+		imageUri: Uri,
+		region: Rect?,
+		sourceLocaleHint: String?,
+		mangaId: Long,
+		sourceLang: TranslationSourceLang,
+		targetLang: TranslationTargetLang,
+		engine: TranslationEngine,
+	) {
+		val key = cacheKey(pageId, sourceLang, targetLang, engine)
+		if (cache.get(key) != null || inFlight.containsKey(key)) return
+		pretranslateSemaphore.withPermit {
+			if (cache.get(key) != null || inFlight.containsKey(key)) return@withPermit
+			runCatching {
+				translatePage(
+					pageId = pageId,
+					imageUri = imageUri,
+					region = region,
+					sourceLocaleHint = sourceLocaleHint,
+					mangaId = mangaId,
+					sourceLang = sourceLang,
+					targetLang = targetLang,
+					engine = engine,
+				)
+			}
+		}
 	}
 
 	suspend fun translatePage(
@@ -195,6 +232,7 @@ class PageTranslationManager @Inject constructor(
 				customEndpoint = settings.readerTranslateCustomEndpoint,
 				customModel = settings.readerTranslateCustomModel,
 				mangaId = mangaId,
+				style = settings.readerTranslateStyle,
 			)
 
 			val bubbles = ocrBubbles.mapIndexed { idx, ocr ->

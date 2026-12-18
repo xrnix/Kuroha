@@ -477,6 +477,10 @@ class ReaderViewModel @Inject constructor(
                 pageLoader.prefetch(pages.trySublist(upperPos + 1, upperPos + PREFETCH_LIMIT))
                 pageLoader.prefetch(pages.trySublist(lowerPos - PREFETCH_LIMIT, lowerPos))
             }
+            pageLoader.pretranslateUpcoming(
+                pages = pages.trySublist(upperPos + 1, upperPos + 4),
+                mangaId = mangaDetails.value?.id ?: 0L,
+            )
         }
     }
 

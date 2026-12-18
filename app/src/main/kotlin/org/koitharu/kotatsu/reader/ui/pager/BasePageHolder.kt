@@ -341,6 +341,18 @@ abstract class BasePageHolder<B : ViewBinding>(
 			val upscaledFile = addonManager.upscalePageFile(page.id, uri) ?: return@launch
 			if (boundData?.id == page.id && settings.isReaderUpscaleEnabled && addonManager.isEnabled) {
 				upscaledPageId = page.id
+				val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+				android.graphics.BitmapFactory.decodeFile(upscaledFile.absolutePath, opts)
+				val mainSource = if (opts.outWidth > 0 && opts.outHeight > 0) {
+					ImageSource.uri(upscaledFile.toUri()).dimensions(opts.outWidth, opts.outHeight)
+				} else {
+					ImageSource.uri(upscaledFile.toUri())
+				}
+				val previewSource = if (opts.outWidth > 0 && opts.outHeight > 0) {
+					ImageSource.uri(uri)
+				} else {
+					null
+				}
 				val prevState = if (this@BasePageHolder is WebtoonHolder) null else ssiv.getState()
 				if (prevState != null) {
 					val adjustedState = com.davemorrissey.labs.subscaleview.ImageViewState(
@@ -349,9 +361,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 						prevState.center.y * 2f,
 						prevState.orientation,
 					)
-					ssiv.setImage(ImageSource.uri(upscaledFile.toUri()), null, adjustedState)
+					ssiv.setImage(mainSource, previewSource, adjustedState)
 				} else {
-					ssiv.setImage(ImageSource.uri(upscaledFile.toUri()))
+					ssiv.setImage(mainSource, previewSource)
 				}
 			}
 		}

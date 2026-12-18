@@ -3,8 +3,8 @@ package org.koitharu.kotatsu.reader.translate
 import android.graphics.RectF
 
 enum class TranslationEngine(val label: String) {
-	GOOGLE_FREE("Google Translate (Free)"),
-	MLKIT_OFFLINE("On-Device (Offline)"),
+	GOOGLE_FREE("Google Translate (Recommended)"),
+	MLKIT_OFFLINE("On-Device (Offline • Basic)"),
 	GOOGLE_CLOUD("Google Cloud Translate API"),
 	GEMINI("Gemini API (BYOK)"),
 	OPENAI_COMPAT("OpenAI / Groq / Custom"),

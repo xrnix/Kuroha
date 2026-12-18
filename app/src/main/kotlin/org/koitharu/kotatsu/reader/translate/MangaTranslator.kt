@@ -49,6 +49,7 @@ class MangaTranslator @Inject constructor(
 		customEndpoint: String,
 		customModel: String,
 		mangaId: Long,
+		style: String = "NATURAL",
 	): List<String> = withContext(Dispatchers.IO) {
 		if (texts.isEmpty()) return@withContext emptyList()
 		val glossary = glossaryStore.getEntries(mangaId)
@@ -63,75 +64,111 @@ class MangaTranslator @Inject constructor(
 			sourceLang.googleCode
 		}
 
+		// Clean OCR noise (broken CJK lines, stray symbols, fullwidth punctuation) before NMT/LLM
+		val normalizedInputs = texts.map { normalizeOcrInput(it, effectiveGoogleSl) }
+
 		// Skip translation if already in target language
 		if (effectiveGoogleSl.startsWith(targetLang.mlKitCode, ignoreCase = true)) {
-			return@withContext texts
+			return@withContext normalizedInputs.map { polishTranslatedDialogue(it) }
 		}
 
 		val rawTranslated = when (engine) {
-			TranslationEngine.GOOGLE_FREE -> translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
-			TranslationEngine.MLKIT_OFFLINE -> translateMlKitOffline(texts, detectedScript, sourceLang, targetLang)
+			TranslationEngine.GOOGLE_FREE -> translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
+			TranslationEngine.MLKIT_OFFLINE -> translateMlKitOffline(normalizedInputs, detectedScript, sourceLang, targetLang)
 			TranslationEngine.GOOGLE_CLOUD -> {
 				val key = cloudApiKey.trim().ifBlank { apiKey.trim() }
 				if (key.isBlank()) {
 					Log.w(TAG, "Google Cloud API key empty; falling back to Google Translate (Free)")
-					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+					translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 				} else {
 					runCatching {
-						translateGoogleCloudV2(texts, effectiveGoogleSl, targetLang.googleCode, key)
+						translateGoogleCloudV2(normalizedInputs, effectiveGoogleSl, targetLang.googleCode, key)
 					}.getOrElse { ex ->
 						Log.w(TAG, "Google Cloud failed, falling back to Google Translate", ex)
-						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+						translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 					}
 				}
 			}
 			TranslationEngine.GEMINI -> {
 				if (apiKey.isBlank()) {
 					Log.w(TAG, "Gemini API key empty; falling back to Google Translate (Free)")
-					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+					translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 				} else {
 					runCatching {
 						translateGemini(
-							texts = texts,
+							texts = normalizedInputs,
 							sourceCode = effectiveGoogleSl,
 							targetLang = targetLang,
 							apiKey = apiKey.trim(),
 							model = geminiModel.trim().ifBlank { DEFAULT_GEMINI_MODEL },
 							glossary = glossary,
+							style = style,
 						)
 					}.getOrElse { ex ->
 						Log.w(TAG, "Gemini failed, falling back to Google Translate", ex)
-						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+						translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 					}
 				}
 			}
 			TranslationEngine.OPENAI_COMPAT -> {
 				if (apiKey.isBlank()) {
 					Log.w(TAG, "OpenAI/Groq API key empty; falling back to Google Translate (Free)")
-					translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+					translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 				} else {
 					runCatching {
 						translateOpenAiCompat(
-							texts = texts,
+							texts = normalizedInputs,
 							sourceCode = effectiveGoogleSl,
 							targetLang = targetLang,
 							apiKey = apiKey.trim(),
 							endpoint = customEndpoint.trim().ifBlank { DEFAULT_GROQ_ENDPOINT },
 							model = customModel.trim().ifBlank { DEFAULT_GROQ_MODEL },
 							glossary = glossary,
+							style = style,
 						)
 					}.getOrElse { ex ->
 						Log.w(TAG, "OpenAI-compat failed, falling back to Google Translate", ex)
-						translateGoogleFreeParallel(texts, effectiveGoogleSl, targetLang.googleCode)
+						translateGoogleFreeParallel(normalizedInputs, effectiveGoogleSl, targetLang.googleCode)
 					}
 				}
 			}
 		}
 
 		rawTranslated.mapIndexed { idx, translated ->
-			val base = translated.ifBlank { texts[idx] }
-			glossaryStore.applyPostProcessing(base, glossary)
+			val base = translated.ifBlank { normalizedInputs[idx] }
+			polishTranslatedDialogue(glossaryStore.applyPostProcessing(base, glossary))
 		}
+	}
+
+	private fun normalizeOcrInput(raw: String, sourceCode: String): String {
+		val isNoSpaceScript = sourceCode.startsWith("ja") || sourceCode.startsWith("zh")
+		val joined = if (isNoSpaceScript) {
+			raw.replace(Regex("\\s*\\n+\\s*"), "")
+		} else {
+			raw.replace(Regex("\\s*\\n+\\s*"), " ")
+		}
+		return joined
+			.replace('！', '!')
+			.replace('？', '?')
+			.replace('～', '~')
+			.replace('…', '.')
+			.replace("。。。", "...")
+			.replace(Regex("[|¦•·_]{2,}"), " ")
+			.replace(Regex("\\s{2,}"), " ")
+			.trim()
+	}
+
+	private fun polishTranslatedDialogue(raw: String): String {
+		var s = raw.trim()
+		// Strip accidental batch-index prefixes if an engine echoed them
+		s = s.replace(Regex("^\\[\\[\\s*\\d+\\s*]]\\s*"), "")
+		// Fix awkward NMT spacing before punctuation
+		s = s.replace(Regex("\\s+([!?.,;:])"), "$1")
+		// Normalize repeated ellipsis dots
+		s = s.replace(Regex("\\.{4,}"), "...")
+		// Collapse stray spaces
+		s = s.replace(Regex("\\s{2,}"), " ")
+		return s.trim()
 	}
 
 	private suspend fun translateGoogleFreeParallel(
@@ -144,8 +181,8 @@ class MangaTranslator @Inject constructor(
 				translateSingleWithRetry(texts[0], sl, tl),
 			)
 		}
-		// Split into compact chunks (<= 8 items) and execute concurrently
-		val chunks = texts.chunked(8)
+		// Split into compact chunks (<= 6 items) so NMT retains sentence context without cross-bubble bleed
+		val chunks = texts.chunked(6)
 		val chunkResults = chunks.map { chunk ->
 			async(Dispatchers.IO) {
 				translateGoogleFreeChunk(chunk, sl, tl)
@@ -311,8 +348,9 @@ class MangaTranslator @Inject constructor(
 		apiKey: String,
 		model: String,
 		glossary: Map<String, String>,
+		style: String,
 	): List<String> {
-		val prompt = buildWholePagePrompt(texts, sourceCode, targetLang.label, glossary)
+		val prompt = buildWholePagePrompt(texts, sourceCode, targetLang.label, glossary, style)
 		val payload = JSONObject().apply {
 			put(
 				"contents",
@@ -360,8 +398,9 @@ class MangaTranslator @Inject constructor(
 		endpoint: String,
 		model: String,
 		glossary: Map<String, String>,
+		style: String,
 	): List<String> {
-		val prompt = buildWholePagePrompt(texts, sourceCode, targetLang.label, glossary)
+		val prompt = buildWholePagePrompt(texts, sourceCode, targetLang.label, glossary, style)
 		val payload = JSONObject().apply {
 			put("model", model)
 			put("temperature", 0.2)
@@ -371,7 +410,7 @@ class MangaTranslator @Inject constructor(
 					.put(
 						JSONObject()
 							.put("role", "system")
-							.put("content", "You are a professional manga and manhwa scanlation localizer. Return ONLY a valid JSON object mapping string index keys to concise natural dialogue."),
+							.put("content", "You are an expert manga and manhwa scanlation localizer. Return ONLY a valid JSON object mapping string index keys to idiomatic, natural comic dialogue."),
 					)
 					.put(
 						JSONObject()
@@ -404,9 +443,15 @@ class MangaTranslator @Inject constructor(
 		sourceCode: String,
 		targetLabel: String,
 		glossary: Map<String, String>,
+		style: String,
 	): String {
 		val inputMap = JSONObject()
 		texts.forEachIndexed { i, t -> inputMap.put((i + 1).toString(), t) }
+		val styleNote = when (style.uppercase()) {
+			"LITERAL" -> "Stay close to the original wording and preserve honorifics and literal nuances."
+			"CONCISE" -> "Keep every line extra short and punchy so it fits effortlessly inside small speech bubbles."
+			else -> "Localize into idiomatic, natural comic dialogue like a top scanlation group—never stiff or machine-literal."
+		}
 		val glossarySection = if (glossary.isNotEmpty()) {
 			"\nConsistent series glossary (use these exact names/terms):\n" +
 				glossary.entries.joinToString("\n") { "${it.key} -> ${it.value}" }
@@ -414,8 +459,10 @@ class MangaTranslator @Inject constructor(
 			""
 		}
 		return """
-			Translate the following manga/manhwa speech bubbles from $sourceCode into natural, punchy $targetLabel dialogue that fits inside comic speech bubbles.
-			Keep each translation concise and faithful to tone/character voice.$glossarySection
+			Translate the following manga/manhwa speech bubbles from $sourceCode into $targetLabel.
+			$styleNote
+			Use page context across all bubbles so speaker tone, pronouns, and continuity match seamlessly.
+			Do not add translator notes, brackets, or explanations.$glossarySection
 			Return ONLY a JSON object with the exact same numeric string keys ("1", "2", ...).
 			Input:
 			$inputMap

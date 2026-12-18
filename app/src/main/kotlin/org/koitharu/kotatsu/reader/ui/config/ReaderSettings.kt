@@ -54,6 +54,7 @@ data class ReaderSettings(
 	val translateFontScale: Float,
 	val translateCleaningMode: org.koitharu.kotatsu.reader.translate.BubbleCleaningMode,
 	val translateOverlayOpacity: Int,
+	val isTranslatePretranslateNext: Boolean,
 	val mangaId: Long,
 ) {
 
@@ -89,6 +90,7 @@ data class ReaderSettings(
 		translateFontScale = settings.readerTranslateFontScale,
 		translateCleaningMode = settings.readerTranslateCleaningMode,
 		translateOverlayOpacity = settings.readerTranslateOverlayOpacity,
+		isTranslatePretranslateNext = settings.isReaderTranslatePretranslateNext,
 		mangaId = mangaId,
 	)
 
@@ -208,6 +210,7 @@ data class ReaderSettings(
 			AppSettings.KEY_READER_TRANSLATE_CLEANING_MODE,
 			AppSettings.KEY_READER_TRANSLATE_OVERLAY_OPACITY,
 			AppSettings.KEY_READER_TRANSLATE_STYLE,
+			AppSettings.KEY_READER_TRANSLATE_PRETRANSLATE,
 			AppSettings.KEY_READER_UPSCALE_STRENGTH,
 		)
 		private var job: Job? = null

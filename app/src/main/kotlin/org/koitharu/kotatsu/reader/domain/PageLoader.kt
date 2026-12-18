@@ -73,6 +73,7 @@ import org.koitharu.kotatsu.core.util.progress.ProgressDeferred
 import org.koitharu.kotatsu.download.ui.worker.DownloadSlowdownDispatcher
 import org.koitharu.kotatsu.local.data.LocalStorageCache
 import org.koitharu.kotatsu.local.data.PageCache
+import org.koitharu.kotatsu.core.model.getLocale
 import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.util.requireBody
@@ -102,9 +103,13 @@ class PageLoader @Inject constructor(
 	val imageHider: ImageHider,
 	private val preloader: PagePreloader,
 	val animatedPages: AnimatedPages,
+	private val pageTranslationManager: org.koitharu.kotatsu.reader.translate.PageTranslationManager,
+	private val translateAddonManager: org.koitharu.kotatsu.reader.translate.TranslateAddonManager,
 ) {
 
 	val loaderScope = lifecycle.lifecycleScope + InternalErrorHandler() + Dispatchers.Default
+
+	private var pretranslateJob: kotlinx.coroutines.Job? = null
 
 	private val tasks = LongSparseArray<ProgressDeferred<Uri, Float>>()
 	private val slots = DownloadSlots()
@@ -208,6 +213,52 @@ class PageLoader @Inject constructor(
 		}
 		if (counter.get() == 0) {
 			onIdle()
+		}
+	}
+
+	/**
+	 * Background pre-translation for the next few upcoming pages while the user reads the current
+	 * page, mirroring page preloading so page turns show translated bubbles immediately.
+	 */
+	@AnyThread
+	fun pretranslateUpcoming(pages: List<ReaderPage>, mangaId: Long) {
+		if (!settings.isReaderTranslateEnabled ||
+			!settings.isReaderTranslatePretranslateNext ||
+			!translateAddonManager.isEnabled ||
+			pages.isEmpty() ||
+			context.isPowerSaveMode() ||
+			isLowRam()
+		) {
+			pretranslateJob?.cancel()
+			pretranslateJob = null
+			return
+		}
+		val sourceLang = settings.readerTranslateSourceLang
+		val targetLang = settings.readerTranslateTargetLang
+		val engine = settings.readerTranslateEngine
+		val upcoming = pages.take(PRETRANSLATE_AHEAD_LIMIT)
+		pretranslateJob?.cancel()
+		pretranslateJob = loaderScope.launch {
+			for (page in upcoming) {
+				currentCoroutineContext().ensureActive()
+				if (!settings.isReaderTranslateEnabled || !settings.isReaderTranslatePretranslateNext) break
+				if (pageTranslationManager.getCached(page.id, sourceLang, targetLang, engine) != null) {
+					continue
+				}
+				val uri = runCatchingCancellable {
+					loadPageAsync(page.toMangaPage(), force = false).await()
+				}.getOrNull() ?: continue
+				pageTranslationManager.pretranslatePage(
+					pageId = page.id,
+					imageUri = uri,
+					region = null,
+					sourceLocaleHint = page.source.getLocale()?.language,
+					mangaId = mangaId,
+					sourceLang = sourceLang,
+					targetLang = targetLang,
+					engine = engine,
+				)
+			}
 		}
 	}
 
@@ -518,6 +569,7 @@ class PageLoader @Inject constructor(
 		private const val PROGRESS_UNDEFINED = -1f
 		private const val PREFETCH_LIMIT_DEFAULT = 6
 		private const val ONISAGA_PREFETCH_LIMIT = 5
+		private const val PRETRANSLATE_AHEAD_LIMIT = 3
 		private const val PREFETCH_MIN_RAM_MB = 80L
 
 		/** No address starts like this, so the first frame of a page is never taken for the page. */

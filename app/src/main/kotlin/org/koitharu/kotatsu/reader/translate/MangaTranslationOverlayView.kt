@@ -21,12 +21,9 @@ import kotlin.math.min
  * SubsamplingScaleImageView.
  *
  * Uses two-pass source-space rendering:
- * - Pass 1 draws all soft-feathered bubble backgrounds in source coordinates using concentric
- *   hardware-accelerated alpha rings (avoiding LAYER_TYPE_SOFTWARE drawing-cache limits on tall
- *   webtoon strips).
- * - Pass 2 draws all cached, word-safe StaticLayouts on top so adjacent or joined bubbles never
- *   clip each other's lettering.
- * Layouts are computed once per translation result (zero per-frame relayout during 60fps zoom/pan).
+ * - Pass 1 draws clean anti-aliased bubble fills strictly within the detected bubble interior.
+ * - Pass 2 draws pre-fitted, balanced StaticLayouts on top using a page-consistent comic font
+ *   scale and elliptical inscribed safe bounds so text never crosses speech bubble outlines.
  */
 class MangaTranslationOverlayView(
 	context: Context,
@@ -69,17 +66,12 @@ class MangaTranslationOverlayView(
 
 	private data class CachedBubbleDraw(
 		val bgRectSource: RectF,
-		val outerHaloRect: RectF,
-		val midHaloRect: RectF,
+		val featherRect: RectF,
 		val drawOval: Boolean,
 		val cornerRadius: Float,
 		val bgColor: Int,
-		val outerHaloColor: Int,
-		val midHaloColor: Int,
-		val textColor: Int,
-		val shadowColor: Int,
+		val featherColor: Int,
 		val needsStroke: Boolean,
-		val textSize: Float,
 		val layout: StaticLayout?,
 		val strokeLayout: StaticLayout?,
 	)
@@ -165,7 +157,7 @@ class MangaTranslationOverlayView(
 	fun setTranslating(translating: Boolean) {
 		if (isTranslating != translating) {
 			isTranslating = translating
-			visibility = if (translating || hasVisibleContent()) VISIBLE else GONE
+			visibility = if (hasVisibleContent()) VISIBLE else GONE
 			invalidate()
 		}
 	}
@@ -196,12 +188,16 @@ class MangaTranslationOverlayView(
 		val res = result ?: return
 		if (res.bubbles.isEmpty()) return
 
+		// Page-level consistent scanlator base font size so bubbles share uniform typography
+		val pageRefW = if (res.imageWidth > 0) res.imageWidth.toFloat() else 1080f
+		val pageBaseSize = (pageRefW * 0.030f * fontScale).coerceIn(17f, 34f)
+
 		for (bubble in res.bubbles) {
 			val raw = bubble.rawRect
 			val exp = bubble.bubbleRect
 
-			// Union raw OCR box (with small glyph safety pad) and Rust-expanded bubble interior
-			val glyphPad = (min(raw.width(), raw.height()) * 0.08f).coerceIn(5f, 16f)
+			// Cover original OCR glyphs tightly while staying strictly inside the Rust-expanded bubble interior
+			val glyphPad = (min(raw.width(), raw.height()) * 0.04f).coerceIn(2f, 6f)
 			val baseRect = RectF(
 				min(exp.left, raw.left - glyphPad),
 				min(exp.top, raw.top - glyphPad),
@@ -216,19 +212,20 @@ class MangaTranslationOverlayView(
 				BubbleCleaningMode.SCRIM -> false
 			}
 			val drawOval = useSolidFill && bubble.isOval
-
 			val displayText = if (useAllCaps) bubble.translatedText.uppercase() else bubble.translatedText
 
-			// Proportional padding so short 1-line boxes aren't crushed by fixed pixel insets
-			val paddingX = (baseRect.width() * (if (drawOval) 0.085f else 0.045f)).coerceIn(4f, 18f)
-			val paddingY = (baseRect.height() * (if (drawOval) 0.075f else 0.045f)).coerceIn(3f, 16f)
-			val targetW = (baseRect.width() - paddingX * 2f).coerceAtLeast(MIN_TEXT_WIDTH)
-			val minBoxHeight = if (baseRect.width() > baseRect.height() * 2.5f) {
-				30f * fontScale
+			// True elliptical inscribed safe box (~0.76x) for oval speech bubbles so text corners
+			// never poke across black outlines; tighter 0.90x/0.88x for rectangular narration boxes
+			val safeW = if (drawOval) {
+				(baseRect.width() * 0.76f).coerceAtLeast(MIN_TEXT_WIDTH)
 			} else {
-				24f * fontScale
+				(baseRect.width() * 0.90f).coerceAtLeast(MIN_TEXT_WIDTH)
 			}
-			val targetH = (baseRect.height() - paddingY * 2f).coerceAtLeast(minBoxHeight)
+			val safeH = if (drawOval) {
+				(baseRect.height() * 0.76f).coerceAtLeast(18f)
+			} else {
+				(baseRect.height() * 0.88f).coerceAtLeast(18f)
+			}
 
 			val r = Color.red(bubble.bgColor)
 			val g = Color.green(bubble.bgColor)
@@ -236,67 +233,57 @@ class MangaTranslationOverlayView(
 			val bgBrightness = r * 0.299 + g * 0.587 + b * 0.114
 			val isDarkBg = bgBrightness < 128.0
 			val textColor = if (isDarkBg) Color.WHITE else Color.rgb(18, 18, 22)
-			val shadowColor = if (isDarkBg) Color.BLACK else Color.WHITE
+			val outlineColor = if (isDarkBg) Color.BLACK else Color.WHITE
 			val needsStroke = bubble.needsOutline || !useSolidFill
 
-			var fittedSize = 16f
 			var mainLayout: StaticLayout? = null
 			var outlineLayout: StaticLayout? = null
 
 			if (displayText.isNotBlank()) {
-				val (size, layout, stroke) = findBestFitLayout(
+				val (layout, stroke) = findBestFitLayout(
 					text = displayText,
-					targetWidth = targetW.toInt(),
-					targetHeight = targetH,
+					targetWidth = safeW.toInt(),
+					targetHeight = safeH,
+					pageBaseSize = pageBaseSize,
 					fgColor = textColor,
-					shadowColor = shadowColor,
+					outlineColor = outlineColor,
 					needsStroke = needsStroke,
+					allowExpandWidth = !useSolidFill,
 				)
-				fittedSize = size
 				mainLayout = layout
 				outlineLayout = stroke
 			}
 
-			// Expand background rect symmetrically if fitted text needs extra breathing room
+			// Never expand solid speech bubbles outward over their black ink outline;
+			// only expand non-solid scrims slightly if needed to frame floating/SFX text
 			val bgRect = RectF(baseRect)
-			if (mainLayout != null) {
-				val neededW = mainLayout.width.toFloat() + paddingX * 2f
+			if (!useSolidFill && mainLayout != null) {
+				val pad = 6f
+				val neededW = mainLayout.width.toFloat() + pad * 2f
 				if (neededW > bgRect.width()) {
-					val diff = neededW - bgRect.width()
-					bgRect.inset(-diff * 0.5f, 0f)
+					bgRect.inset(-(neededW - bgRect.width()) * 0.5f, 0f)
 				}
-				val neededH = mainLayout.height.toFloat() + paddingY * 2f
+				val neededH = mainLayout.height.toFloat() + pad * 2f
 				if (neededH > bgRect.height()) {
-					val diff = neededH - bgRect.height()
-					bgRect.inset(0f, -diff * 0.5f)
+					bgRect.inset(0f, -(neededH - bgRect.height()) * 0.5f)
 				}
 			}
-			// Slight bleed margin so original strokes are cleanly covered
-			bgRect.inset(-3f, -3f)
 
 			val baseAlpha = if (useSolidFill) 255 else 215
 			val effectiveBgColor = ColorUtils.setAlphaComponent(bubble.bgColor, baseAlpha)
-			val midHaloColor = ColorUtils.setAlphaComponent(bubble.bgColor, (baseAlpha * 0.68f).toInt())
-			val outerHaloColor = ColorUtils.setAlphaComponent(bubble.bgColor, (baseAlpha * 0.30f).toInt())
-
-			val midHaloRect = RectF(bgRect).apply { inset(-2.5f, -2.5f) }
-			val outerHaloRect = RectF(bgRect).apply { inset(-5.0f, -5.0f) }
-			val cornerRadius = (min(bgRect.width(), bgRect.height()) * 0.28f).coerceIn(8f, 36f)
+			val featherColor = ColorUtils.setAlphaComponent(bubble.bgColor, (baseAlpha * 0.42f).toInt())
+			val featherRect = RectF(bgRect).apply { inset(-1.5f, -1.5f) }
+			val cornerRadius = (min(bgRect.width(), bgRect.height()) * 0.24f).coerceIn(6f, 28f)
 
 			cachedDraws.add(
 				CachedBubbleDraw(
 					bgRectSource = bgRect,
-					outerHaloRect = outerHaloRect,
-					midHaloRect = midHaloRect,
+					featherRect = featherRect,
 					drawOval = drawOval,
 					cornerRadius = cornerRadius,
 					bgColor = effectiveBgColor,
-					outerHaloColor = outerHaloColor,
-					midHaloColor = midHaloColor,
-					textColor = textColor,
-					shadowColor = shadowColor,
+					featherColor = featherColor,
 					needsStroke = needsStroke,
-					textSize = fittedSize,
 					layout = mainLayout,
 					strokeLayout = outlineLayout,
 				),
@@ -323,14 +310,13 @@ class MangaTranslationOverlayView(
 				canvas.translate(anchor.x, anchor.y)
 				canvas.scale(scale, scale)
 
-				// Pass 1: Draw all feathered bubble backgrounds first (hardware-accelerated)
+				// Pass 1: Draw all bubble fills cleanly within bubble interiors
 				for (item in cachedDraws) {
-					drawBubbleShape(canvas, item.outerHaloRect, item.drawOval, item.cornerRadius + 4f, item.outerHaloColor)
-					drawBubbleShape(canvas, item.midHaloRect, item.drawOval, item.cornerRadius + 2f, item.midHaloColor)
+					drawBubbleShape(canvas, item.featherRect, item.drawOval, item.cornerRadius + 1.5f, item.featherColor)
 					drawBubbleShape(canvas, item.bgRectSource, item.drawOval, item.cornerRadius, item.bgColor)
 				}
 
-				// Pass 2: Draw all fitted text layers on top of all backgrounds
+				// Pass 2: Draw all fitted text layers centered inside their bubbles
 				for (item in cachedDraws) {
 					val layout = item.layout ?: continue
 					val dx = (item.bgRectSource.width() - layout.width) * 0.5f
@@ -349,11 +335,10 @@ class MangaTranslationOverlayView(
 			}
 		}
 
-		val res = result
-		if (isTranslating) {
-			drawStatusPill(canvas, "Translating…")
-		} else if (!res?.errorMessage.isNullOrBlank()) {
-			drawStatusPill(canvas, res.errorMessage)
+		// Only show status pill for genuine errors (never flash a dark pill while translating)
+		val errorMsg = result?.errorMessage
+		if (!errorMsg.isNullOrBlank()) {
+			drawStatusPill(canvas, errorMsg)
 		}
 	}
 
@@ -376,74 +361,98 @@ class MangaTranslationOverlayView(
 		text: String,
 		targetWidth: Int,
 		targetHeight: Float,
+		pageBaseSize: Float,
 		fgColor: Int,
-		shadowColor: Int,
+		outlineColor: Int,
 		needsStroke: Boolean,
-	): Triple<Float, StaticLayout, StaticLayout?> {
+		allowExpandWidth: Boolean,
+	): Pair<StaticLayout, StaticLayout?> {
 		val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-		val minSize = (MIN_TEXT_SIZE * fontScale).coerceAtLeast(11f)
-		// Start from a generous natural comic size bounded by targetHeight * 0.86 (never crush 1-line boxes!)
-		val maxSize = min(targetHeight * 0.86f, MAX_TEXT_SIZE * fontScale).coerceAtLeast(minSize)
+		val isShortEmphatic = words.size <= 2 && text.length <= 12
+
+		// Cap max font size to pageBaseSize so short bubbles don't blow up to giant 50px text
+		val maxCap = if (isShortEmphatic) pageBaseSize * 1.28f else pageBaseSize * 1.08f
+		val preferredMin = (pageBaseSize * 0.52f).coerceAtLeast(11.5f)
+		val maxSize = min(targetHeight * 0.84f, maxCap).coerceAtLeast(ABSOLUTE_MIN_TEXT_SIZE)
 
 		var adjustedWidth = targetWidth.coerceAtLeast(MIN_TEXT_WIDTH.toInt())
-		var bestSize = minSize
+		var bestSize = ABSOLUTE_MIN_TEXT_SIZE
 		var found = false
 
-		// Step down from largest natural size until BOTH longest word width AND total height fit cleanly
+		// Pass A: step down smoothly from maxSize to preferredMin
 		var size = maxSize
-		while (size >= minSize) {
+		while (size >= preferredMin) {
 			textPaint.textSize = size
 			val longestWord = words.maxOfOrNull { textPaint.measureText(it) } ?: 0f
 			if (longestWord <= adjustedWidth * WIDTH_FILL_TARGET_RATIO) {
 				val testLayout = buildStaticLayout(text, textPaint, adjustedWidth)
-				if (testLayout.height <= targetHeight * 1.05f) {
+				if (testLayout.height <= targetHeight) {
 					bestSize = size
 					found = true
 					break
 				}
 			}
-			size -= 1.5f
+			size -= 1.0f
 		}
 
-		// If even at minSize a long word overflows, widen the layout box slightly so words never break mid-word
+		// Pass B: if still overflowing a cramped bubble, shrink down to ABSOLUTE_MIN_TEXT_SIZE so text stays inside
 		if (!found) {
-			bestSize = minSize
-			textPaint.textSize = bestSize
-			val longestWord = words.maxOfOrNull { textPaint.measureText(it) } ?: 0f
-			val requiredWidth = (longestWord / WIDTH_FILL_TARGET_RATIO).toInt()
-			if (requiredWidth > adjustedWidth) {
-				adjustedWidth = requiredWidth
+			var shrinkSize = preferredMin - 1.0f
+			while (shrinkSize >= ABSOLUTE_MIN_TEXT_SIZE) {
+				textPaint.textSize = shrinkSize
+				val longestWord = words.maxOfOrNull { textPaint.measureText(it) } ?: 0f
+				if (longestWord <= adjustedWidth * WIDTH_FILL_TARGET_RATIO) {
+					val testLayout = buildStaticLayout(text, textPaint, adjustedWidth)
+					if (testLayout.height <= targetHeight) {
+						bestSize = shrinkSize
+						found = true
+						break
+					}
+				}
+				shrinkSize -= 0.75f
 			}
 		}
 
+		if (!found) {
+			bestSize = ABSOLUTE_MIN_TEXT_SIZE
+			if (allowExpandWidth) {
+				textPaint.textSize = bestSize
+				val longestWord = words.maxOfOrNull { textPaint.measureText(it) } ?: 0f
+				val requiredWidth = (longestWord / WIDTH_FILL_TARGET_RATIO).toInt()
+				if (requiredWidth > adjustedWidth) {
+					adjustedWidth = requiredWidth
+				}
+			}
+		}
+
+		// No setShadowLayer() — avoids Android HWUI gray-box/glitch artifacts on scaled hardware Canvas
 		val finalPaint = TextPaint(textPaint).apply {
 			textSize = bestSize
 			color = fgColor
-			if (!needsStroke) {
-				setShadowLayer(2.0f, 0f, 0f, shadowColor)
-			}
 		}
 		val mainLayout = buildStaticLayout(text, finalPaint, adjustedWidth)
 
 		val strokeLayout = if (needsStroke) {
 			val finalStroke = TextPaint(strokePaint).apply {
 				textSize = bestSize
-				strokeWidth = (bestSize * 0.14f).coerceIn(2.0f, 6.0f)
-				color = shadowColor
+				strokeWidth = (bestSize * 0.14f).coerceIn(2.0f, 5.5f)
+				color = outlineColor
 			}
 			buildStaticLayout(text, finalStroke, adjustedWidth)
 		} else {
 			null
 		}
 
-		return Triple(bestSize, mainLayout, strokeLayout)
+		return mainLayout to strokeLayout
 	}
 
 	private fun buildStaticLayout(text: String, paint: TextPaint, width: Int): StaticLayout {
 		return StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(1))
 			.setAlignment(Layout.Alignment.ALIGN_CENTER)
-			.setLineSpacing(0f, 1.06f)
+			.setLineSpacing(0f, 1.04f)
 			.setIncludePad(false)
+			.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+			.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
 			.build()
 	}
 
@@ -462,9 +471,8 @@ class MangaTranslationOverlayView(
 	}
 
 	private companion object {
-		const val MIN_TEXT_SIZE = 14f
-		const val MAX_TEXT_SIZE = 50f
-		const val MIN_TEXT_WIDTH = 96f
+		const val ABSOLUTE_MIN_TEXT_SIZE = 9.5f
+		const val MIN_TEXT_WIDTH = 44f
 		const val WIDTH_FILL_TARGET_RATIO = 0.96f
 	}
 }
