@@ -82,6 +82,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 	private var translationOverlay: MangaTranslationOverlayView? = null
 	private var translationJob: Job? = null
+	private var activeTranslationKey: String? = null
 
 	private fun ensureTranslationOverlay(): MangaTranslationOverlayView {
 		translationOverlay?.let { return it }
@@ -157,6 +158,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		animationPlayer?.reset()
 		translationJob?.cancel()
 		translationJob = null
+		activeTranslationKey = null
 		translationOverlay?.clear()
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)
@@ -223,6 +225,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		animationPlayer?.reset()
 		translationJob?.cancel()
 		translationJob = null
+		activeTranslationKey = null
 		translationOverlay?.clear()
 		org.koitharu.kotatsu.reader.ui.config.ReaderUpscaleEffect.clear(ssiv)
 		ssiv.recycle()
@@ -305,6 +308,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		if (!currentSettings.isTranslateEnabled) {
 			translationJob?.cancel()
 			translationJob = null
+			activeTranslationKey = null
 			translationOverlay?.clear()
 			return
 		}
@@ -318,6 +322,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		overlay.setCleaningMode(currentSettings.translateCleaningMode)
 		overlay.alpha = currentSettings.translateOverlayOpacity / 100f
 
+		val requestKey = "${page.id}_${currentSettings.translateSourceLang.name}_${currentSettings.translateTargetLang.name}_${currentSettings.translateEngine.name}"
 		val manager = PageTranslationManager.from(context)
 		val cached = manager.getCached(
 			pageId = page.id,
@@ -328,27 +333,40 @@ abstract class BasePageHolder<B : ViewBinding>(
 		if (cached != null) {
 			translationJob?.cancel()
 			translationJob = null
+			activeTranslationKey = null
 			overlay.setTranslationResult(cached)
 			return
 		}
 
+		// Do not cancel & restart an identical translation already in progress (e.g. onReady + onImageLoaded)
+		if (translationJob?.isActive == true && activeTranslationKey == requestKey) {
+			return
+		}
+
 		translationJob?.cancel()
+		activeTranslationKey = requestKey
 		overlay.setTranslating(true)
 		val region = viewModel.shownRegion
 		val sourceLocaleHint = page.source.getLocale()?.language
 		translationJob = lifecycleScope.launch(Dispatchers.Main) {
-			val result = manager.translatePage(
-				pageId = page.id,
-				imageUri = uri,
-				region = region,
-				sourceLocaleHint = sourceLocaleHint,
-				mangaId = currentSettings.mangaId,
-				sourceLang = currentSettings.translateSourceLang,
-				targetLang = currentSettings.translateTargetLang,
-				engine = currentSettings.translateEngine,
-			)
-			if (boundData?.id == page.id && settings.isTranslateEnabled) {
-				overlay.setTranslationResult(result)
+			try {
+				val result = manager.translatePage(
+					pageId = page.id,
+					imageUri = uri,
+					region = region,
+					sourceLocaleHint = sourceLocaleHint,
+					mangaId = currentSettings.mangaId,
+					sourceLang = currentSettings.translateSourceLang,
+					targetLang = currentSettings.translateTargetLang,
+					engine = currentSettings.translateEngine,
+				)
+				if (boundData?.id == page.id && settings.isTranslateEnabled) {
+					overlay.setTranslationResult(result)
+				}
+			} finally {
+				if (activeTranslationKey == requestKey) {
+					activeTranslationKey = null
+				}
 			}
 		}
 	}

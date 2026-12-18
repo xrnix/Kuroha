@@ -17,10 +17,11 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -49,6 +50,8 @@ class PageTranslationManager @Inject constructor(
 
 	private val cache = LruCache<String, PageTranslationResult>(48)
 	private val inFlight = ConcurrentHashMap<String, Deferred<PageTranslationResult>>()
+	private val detectedScriptByMangaId = ConcurrentHashMap<Long, String>()
+	private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 	fun getCached(
 		pageId: Long,
@@ -59,6 +62,7 @@ class PageTranslationManager @Inject constructor(
 
 	fun clearCache() {
 		cache.evictAll()
+		detectedScriptByMangaId.clear()
 	}
 
 	suspend fun translatePage(
@@ -74,34 +78,36 @@ class PageTranslationManager @Inject constructor(
 		val key = cacheKey(pageId, sourceLang, targetLang, engine)
 		cache.get(key)?.let { return it }
 
-		return coroutineScope {
-			val existing = inFlight[key]
-			if (existing != null && existing.isActive) {
-				return@coroutineScope existing.await()
-			}
-			val deferred = async(Dispatchers.Default) {
-				try {
-					val res = runPipeline(
-						pageId = pageId,
-						imageUri = imageUri,
-						region = region,
-						sourceLocaleHint = sourceLocaleHint,
-						mangaId = mangaId,
-						sourceLang = sourceLang,
-						targetLang = targetLang,
-						engine = engine,
-					)
-					if (res.errorMessage == null) {
-						cache.put(key, res)
-					}
-					res
-				} finally {
-					inFlight.remove(key)
-				}
-			}
-			inFlight[key] = deferred
-			deferred.await()
+		val existing = inFlight[key]
+		if (existing != null && existing.isActive) {
+			return existing.await()
 		}
+		val deferred = managerScope.async {
+			try {
+				val res = runPipeline(
+					pageId = pageId,
+					imageUri = imageUri,
+					region = region,
+					sourceLocaleHint = sourceLocaleHint,
+					mangaId = mangaId,
+					sourceLang = sourceLang,
+					targetLang = targetLang,
+					engine = engine,
+				)
+				if (res.errorMessage == null) {
+					cache.put(key, res)
+				}
+				res
+			} finally {
+				inFlight.remove(key)
+			}
+		}
+		val prev = inFlight.putIfAbsent(key, deferred)
+		if (prev != null && prev.isActive) {
+			deferred.cancel()
+			return prev.await()
+		}
+		return deferred.await()
 	}
 
 	private suspend fun runPipeline(
@@ -141,11 +147,24 @@ class PageTranslationManager @Inject constructor(
 
 		val (bitmap, sourceWidth, sourceHeight, scaleX, scaleY) = decoded
 		try {
+			// Reuse per-series detected script so pages 2..N skip AUTO multi-script probing
+			val effectiveLocaleHint = if (sourceLang == TranslationSourceLang.AUTO && mangaId != 0L) {
+				detectedScriptByMangaId[mangaId] ?: sourceLocaleHint
+			} else {
+				sourceLocaleHint
+			}
+
 			// Slice very tall webtoon strips so ML Kit preserves full resolution on every panel
 			val (detectedScript, ocrBubbles) = if (bitmap.height > STRIP_SLICE_THRESHOLD) {
-				recognizeTallStrip(bitmap, sourceLang, sourceLocaleHint)
+				recognizeTallStrip(bitmap, sourceLang, effectiveLocaleHint)
 			} else {
-				ocrEngine.recognizeBubbles(bitmap, sourceLang, sourceLocaleHint)
+				ocrEngine.recognizeBubbles(bitmap, sourceLang, effectiveLocaleHint)
+			}
+
+			if (sourceLang == TranslationSourceLang.AUTO && mangaId != 0L && ocrBubbles.isNotEmpty() &&
+				(detectedScript == "ko" || detectedScript == "ja" || detectedScript == "zh")
+			) {
+				detectedScriptByMangaId[mangaId] = detectedScript
 			}
 
 			if (ocrBubbles.isEmpty()) {
@@ -312,7 +331,7 @@ class PageTranslationManager @Inject constructor(
 
 		// Cluster all collected lines ONCE across the full strip so bubbles straddling a
 		// slice boundary never split in half or drop middle lines.
-		val bubbles = ocrEngine.clusterLines(allLines, fullBitmap.width, fullBitmap.height, script)
+		val bubbles = ocrEngine.clusterLines(allLines, fullBitmap.width, fullBitmap.height, script, fullBitmap)
 		Log.i(TAG, "TallStrip OCR ($script): ${allLines.size} raw lines -> ${bubbles.size} bubbles")
 		return script to bubbles
 	}
