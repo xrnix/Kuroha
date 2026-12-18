@@ -865,12 +865,14 @@ class MangaOcrEngine @Inject constructor(
 		val r = line.right.coerceIn(l + 1, w)
 		val b = line.bottom.coerceIn(t + 1, h)
 		val bgLum = sampleBorderLuminance(bitmap, line)
-		if (bgLum < 205) return false
+		if (bgLum < 195) return false
 
-		val stepX = ((r - l) / 18).coerceAtLeast(1)
-		val stepY = ((b - t) / 10).coerceAtLeast(1)
+		val stepX = ((r - l) / 20).coerceAtLeast(1)
+		val stepY = ((b - t) / 12).coerceAtLeast(1)
 		var darkestLum = 255
 		var darkInkPixels = 0
+		var midGrayPixels = 0
+		var midGrayLumSum = 0L
 		var total = 0
 		var y = t
 		while (y < b) {
@@ -879,15 +881,25 @@ class MangaOcrEngine @Inject constructor(
 				val px = bitmap.getPixel(x, y)
 				val lum = (Color.red(px) * 299 + Color.green(px) * 587 + Color.blue(px) * 114) / 1000
 				if (lum < darkestLum) darkestLum = lum
-				if (lum < 95) darkInkPixels++
+				if (lum < 85) {
+					darkInkPixels++
+				} else if (lum < 195) {
+					midGrayPixels++
+					midGrayLumSum += lum
+				}
 				total++
 				x += stepX
 			}
 			y += stepY
 		}
 		if (total == 0) return false
-		// Semi-transparent gray watermark on white: no true black ink pixels and darkest stroke is washed-out gray
-		return darkInkPixels == 0 && darkestLum > 118 && (bgLum - darkestLum) < 125
+		// Pure washed-out gray watermark (no true black ink pixels)
+		if (darkInkPixels == 0 && darkestLum > 110 && (bgLum - darkestLum) < 135) return true
+		// Watermark whose box barely grazes a black bubble outline (<4.5% dark ink pixels,
+		// while actual stroke pixels are overwhelmingly washed-out mid-gray)
+		val darkRatio = darkInkPixels.toFloat() / total
+		val avgMidGrayLum = if (midGrayPixels > 0) midGrayLumSum.toFloat() / midGrayPixels else 255f
+		return darkRatio < 0.045f && midGrayPixels >= darkInkPixels * 3 && avgMidGrayLum > 118f
 	}
 
 	/**
@@ -947,8 +959,8 @@ class MangaOcrEngine @Inject constructor(
 		const val MAX_OCR_PIXELS = 8_000_000.0
 		const val MAX_DARK_BOXES_PER_SLICE = 4
 		val WATERMARK_REGEX = Regex(
-			"뉴토끼|마나토끼|북토끼|구글검색|웹툰미리보기|가장빠른웹툰|무료웹툰|미리보기뉴토끼|" +
-				"툰코|블랙툰|펀비|마루마루|카피툰|호두코믹스|아지툰|늑대닷컴|주소야|링크통|" +
+			"뉴토끼|마나토끼|북토끼|구글검색|구글검|웹툰미리보기|웹툰미리|미리보기|가장빠른웹툰|가장빠른웹|빠른웹툰|무료웹툰|미리보기뉴토끼|" +
+				"툰코|블랙툰|펀비|마루마루|카피툰|호두코믹스|아지툰|늑대닷컴|주소야|링크통|최신웹툰|웹툰사이트|" +
 				"newtoki|manatoki|booktoki|toonkor|blacktoon|funbe|marumaru|copytoon|" +
 				"rawkuma|klmanga|weloma|colamanga|baozimh|copymanga|manhuagui|mangadex|" +
 				"https?://|www\\.|t\\.me/|discord\\.gg|\\.(com|net|org|xyz|me|cc|to|tv|kr|jp)\\b",

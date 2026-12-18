@@ -843,6 +843,113 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_READER_STRETCH_SMALL, false)
 		set(value) = prefs.edit { putBoolean(KEY_READER_STRETCH_SMALL, value) }
 
+	private fun bumpMangaSamplingOverrideRev() {
+		prefs.edit { putLong(KEY_READER_SAMPLING_OVERRIDE_REV, System.nanoTime()) }
+	}
+
+	fun getReaderUpsamplingModeOverride(mangaId: Long): org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode? {
+		if (mangaId == 0L) return null
+		val raw = prefs.getString("${KEY_READER_UPSAMPLING}_m_$mangaId", null) ?: return null
+		return org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode.entries.find { it.name == raw }
+	}
+
+	fun setReaderUpsamplingModeOverride(mangaId: Long, value: org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode?) {
+		if (mangaId == 0L) {
+			if (value != null) readerUpsamplingMode = value
+			return
+		}
+		prefs.edit {
+			if (value == null) remove("${KEY_READER_UPSAMPLING}_m_$mangaId")
+			else putString("${KEY_READER_UPSAMPLING}_m_$mangaId", value.name)
+		}
+		bumpMangaSamplingOverrideRev()
+	}
+
+	fun resolveReaderUpsamplingMode(mangaId: Long): org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode =
+		getReaderUpsamplingModeOverride(mangaId) ?: readerUpsamplingMode
+
+	fun getReaderDownsamplingKernelOverride(mangaId: Long): org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel? {
+		if (mangaId == 0L) return null
+		val raw = prefs.getString("${KEY_READER_DOWNSAMPLING}_m_$mangaId", null) ?: return null
+		return org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel.entries.find { it.name == raw }
+	}
+
+	fun setReaderDownsamplingKernelOverride(mangaId: Long, value: org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel?) {
+		if (mangaId == 0L) {
+			if (value != null) readerDownsamplingKernel = value
+			return
+		}
+		prefs.edit {
+			if (value == null) remove("${KEY_READER_DOWNSAMPLING}_m_$mangaId")
+			else putString("${KEY_READER_DOWNSAMPLING}_m_$mangaId", value.name)
+		}
+		bumpMangaSamplingOverrideRev()
+	}
+
+	fun resolveReaderDownsamplingKernel(mangaId: Long): org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel =
+		getReaderDownsamplingKernelOverride(mangaId) ?: readerDownsamplingKernel
+
+	fun getReaderLinearLightOverride(mangaId: Long): Boolean? {
+		if (mangaId == 0L) return null
+		val key = "${KEY_READER_LINEAR_LIGHT}_m_$mangaId"
+		return if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+	}
+
+	fun setReaderLinearLightOverride(mangaId: Long, value: Boolean?) {
+		if (mangaId == 0L) {
+			if (value != null) isReaderLinearLightDownsampling = value
+			return
+		}
+		prefs.edit {
+			if (value == null) remove("${KEY_READER_LINEAR_LIGHT}_m_$mangaId")
+			else putBoolean("${KEY_READER_LINEAR_LIGHT}_m_$mangaId", value)
+		}
+		bumpMangaSamplingOverrideRev()
+	}
+
+	fun resolveReaderLinearLightDownsampling(mangaId: Long): Boolean =
+		getReaderLinearLightOverride(mangaId) ?: isReaderLinearLightDownsampling
+
+	fun getReaderStretchSmallOverride(mangaId: Long): Boolean? {
+		if (mangaId == 0L) return null
+		val key = "${KEY_READER_STRETCH_SMALL}_m_$mangaId"
+		return if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+	}
+
+	fun setReaderStretchSmallOverride(mangaId: Long, value: Boolean?) {
+		if (mangaId == 0L) {
+			if (value != null) isReaderStretchSmallImages = value
+			return
+		}
+		prefs.edit {
+			if (value == null) remove("${KEY_READER_STRETCH_SMALL}_m_$mangaId")
+			else putBoolean("${KEY_READER_STRETCH_SMALL}_m_$mangaId", value)
+		}
+		bumpMangaSamplingOverrideRev()
+	}
+
+	fun resolveReaderStretchSmallImages(mangaId: Long): Boolean =
+		getReaderStretchSmallOverride(mangaId) ?: isReaderStretchSmallImages
+
+	fun hasMangaSamplingOverride(mangaId: Long): Boolean {
+		if (mangaId == 0L) return false
+		return prefs.contains("${KEY_READER_UPSAMPLING}_m_$mangaId") ||
+			prefs.contains("${KEY_READER_DOWNSAMPLING}_m_$mangaId") ||
+			prefs.contains("${KEY_READER_LINEAR_LIGHT}_m_$mangaId") ||
+			prefs.contains("${KEY_READER_STRETCH_SMALL}_m_$mangaId")
+	}
+
+	fun clearMangaSamplingOverrides(mangaId: Long) {
+		if (mangaId == 0L) return
+		prefs.edit {
+			remove("${KEY_READER_UPSAMPLING}_m_$mangaId")
+			remove("${KEY_READER_DOWNSAMPLING}_m_$mangaId")
+			remove("${KEY_READER_LINEAR_LIGHT}_m_$mangaId")
+			remove("${KEY_READER_STRETCH_SMALL}_m_$mangaId")
+		}
+		bumpMangaSamplingOverrideRev()
+	}
+
 	var isReaderTranslateEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_TRANSLATE, false)
 		set(value) = prefs.edit { putBoolean(KEY_READER_TRANSLATE, value) }
@@ -1336,6 +1443,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_DOWNSAMPLING = "reader_downsampling"
 		const val KEY_READER_LINEAR_LIGHT = "reader_linear_light"
 		const val KEY_READER_STRETCH_SMALL = "reader_stretch_small"
+		const val KEY_READER_SAMPLING_OVERRIDE_REV = "reader_sampling_override_rev"
 		const val KEY_READER_TRANSLATE = "reader_translate"
 		const val KEY_READER_TRANSLATE_SRC = "reader_translate_src"
 		const val KEY_READER_TRANSLATE_DST = "reader_translate_dst"

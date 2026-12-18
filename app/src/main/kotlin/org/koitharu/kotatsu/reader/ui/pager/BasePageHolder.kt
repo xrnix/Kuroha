@@ -436,7 +436,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 			translationJob?.cancel()
 			translationJob = null
 			activeTranslationKey = null
-			overlay.setTranslationResult(cached)
+			if (overlay.currentResult !== cached) {
+				overlay.setTranslationResult(cached)
+			}
 			return
 		}
 

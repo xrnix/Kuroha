@@ -162,6 +162,19 @@ class MangaTranslator @Inject constructor(
 		var s = raw.trim()
 		// Strip accidental batch-index prefixes if an engine echoed them
 		s = s.replace(Regex("^\\[\\[\\s*\\d+\\s*]]\\s*"), "")
+		// Safety net: strip any translated scanlator watermark fragments that slipped past OCR filtering
+		s = s.replace(
+			Regex(
+				"(?i)\\b(?:see\\s+what\\s+)?(?:the\\s+)?fastest\\s+web(?:toon)?(?:\\s+is)?(?:\\s+preview)?\\b.*$",
+			),
+			"",
+		)
+		s = s.replace(
+			Regex(
+				"(?i)\\b(?:preview\\s+of\\s+the\\s+(?:best|fastest)\\s+webt\\w*|google\\s+search\\s+(?:new\\s*toki|mana\\s*toki|book\\s*toki|rabbit))\\b.*$",
+			),
+			"",
+		)
 		// Fix awkward NMT spacing before punctuation
 		s = s.replace(Regex("\\s+([!?.,;:])"), "$1")
 		// Normalize repeated ellipsis dots
@@ -171,24 +184,25 @@ class MangaTranslator @Inject constructor(
 		return s.trim()
 	}
 
+	private val googleFreeSemaphore = kotlinx.coroutines.sync.Semaphore(6)
+
 	private suspend fun translateGoogleFreeParallel(
 		texts: List<String>,
 		sl: String,
 		tl: String,
 	): List<String> = coroutineScope {
-		if (texts.size == 1) {
-			return@coroutineScope listOf(
-				translateSingleWithRetry(texts[0], sl, tl),
-			)
-		}
-		// Split into compact chunks (<= 6 items) so NMT retains sentence context without cross-bubble bleed
-		val chunks = texts.chunked(6)
-		val chunkResults = chunks.map { chunk ->
+		// Translate each bubble individually in parallel (over OkHttp HTTP/2) so NMT never
+		// bleeds clauses across unrelated bubbles or mangles [[n]] batch delimiters.
+		texts.map { text ->
 			async(Dispatchers.IO) {
-				translateGoogleFreeChunk(chunk, sl, tl)
+				googleFreeSemaphore.acquire()
+				try {
+					translateSingleWithRetry(text, sl, tl)
+				} finally {
+					googleFreeSemaphore.release()
+				}
 			}
 		}.awaitAll()
-		chunkResults.flatten()
 	}
 
 	private suspend fun translateGoogleFreeChunk(

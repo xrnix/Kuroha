@@ -92,23 +92,50 @@ class MangaTranslationOverlayView(
 	private var lastViewW = -1
 	private var lastViewH = -1
 
+	// Last valid draw transform so brief SSIV state transitions (e.g. upscale swap / tile reload)
+	// never blank out or flicker the translated overlay.
+	private var lastValidScale = 0f
+	private var lastValidAnchorX = 0f
+	private var lastValidAnchorY = 0f
+
+	val currentResult: PageTranslationResult?
+		get() = result
+
 	private val preDrawListener = android.view.ViewTreeObserver.OnPreDrawListener {
 		val imageView = ssiv
 		if (imageView != null && visibility == VISIBLE) {
 			val ready = imageView.isReady
-			val s = if (ready) imageView.scale else Float.NaN
-			val c = if (ready) imageView.getCenter() else null
-			val cx = c?.x ?: Float.NaN
-			val cy = c?.y ?: Float.NaN
 			val w = imageView.width
 			val h = imageView.height
-			if (ready != lastReady || s != lastScale || cx != lastCenterX || cy != lastCenterY || w != lastViewW || h != lastViewH) {
-				lastReady = ready
-				lastScale = s
-				lastCenterX = cx
-				lastCenterY = cy
-				lastViewW = w
-				lastViewH = h
+			val changed = if (ready) {
+				val s = imageView.scale
+				val c = imageView.getCenter()
+				val cx = c?.x ?: Float.NaN
+				val cy = c?.y ?: Float.NaN
+				val diff = !lastReady ||
+					s.toBits() != lastScale.toBits() ||
+					cx.toBits() != lastCenterX.toBits() ||
+					cy.toBits() != lastCenterY.toBits() ||
+					w != lastViewW || h != lastViewH
+				if (diff) {
+					lastReady = true
+					lastScale = s
+					lastCenterX = cx
+					lastCenterY = cy
+					lastViewW = w
+					lastViewH = h
+				}
+				diff
+			} else {
+				val diff = lastReady || w != lastViewW || h != lastViewH
+				if (diff) {
+					lastReady = false
+					lastViewW = w
+					lastViewH = h
+				}
+				diff
+			}
+			if (changed) {
 				invalidate()
 			}
 		}
@@ -192,9 +219,8 @@ class MangaTranslationOverlayView(
 		if (result === newResult && !isTranslating) {
 			if (hasVisibleContent() && visibility != VISIBLE) {
 				visibility = VISIBLE
+				invalidate()
 			}
-			resetRenderTracking()
-			invalidate()
 			return
 		}
 		result = newResult
@@ -209,6 +235,9 @@ class MangaTranslationOverlayView(
 		result = null
 		isTranslating = false
 		cachedDraws.clear()
+		lastValidScale = 0f
+		lastValidAnchorX = 0f
+		lastValidAnchorY = 0f
 		resetRenderTracking()
 		visibility = INVISIBLE
 		invalidate()
@@ -359,21 +388,48 @@ class MangaTranslationOverlayView(
 	override fun onDraw(canvas: Canvas) {
 		super.onDraw(canvas)
 		val imageView = ssiv ?: return
-		if (!imageView.isReady) return
 
 		if (cachedDraws.isNotEmpty()) {
-			val res = result
-			val coordScale = if (res != null && res.imageWidth > 0 && imageView.sWidth > 0) {
-				imageView.sWidth.toFloat() / res.imageWidth.toFloat()
+			val drawScale: Float
+			val drawAnchorX: Float
+			val drawAnchorY: Float
+			if (imageView.isReady) {
+				val res = result
+				val coordScale = if (res != null && res.imageWidth > 0 && imageView.sWidth > 0) {
+					imageView.sWidth.toFloat() / res.imageWidth.toFloat()
+				} else {
+					1f
+				}
+				val scale = imageView.scale * coordScale
+				val anchor = imageView.sourceToViewCoord(0f, 0f, anchorPoint)
+				if (anchor != null && scale > 0f) {
+					drawScale = scale
+					drawAnchorX = anchor.x
+					drawAnchorY = anchor.y
+					lastValidScale = scale
+					lastValidAnchorX = anchor.x
+					lastValidAnchorY = anchor.y
+				} else {
+					drawScale = 0f
+					drawAnchorX = 0f
+					drawAnchorY = 0f
+				}
+			} else if (lastValidScale > 0f) {
+				// Retain the last valid transform during brief SSIV reloads (e.g. neural upscale swap)
+				// so translated text stays rock-solid instead of vanishing and flickering back.
+				drawScale = lastValidScale
+				drawAnchorX = lastValidAnchorX
+				drawAnchorY = lastValidAnchorY
 			} else {
-				1f
+				drawScale = 0f
+				drawAnchorX = 0f
+				drawAnchorY = 0f
 			}
-			val scale = imageView.scale * coordScale
-			val anchor = imageView.sourceToViewCoord(0f, 0f, anchorPoint)
-			if (anchor != null && scale > 0f) {
+
+			if (drawScale > 0f) {
 				canvas.save()
-				canvas.translate(anchor.x, anchor.y)
-				canvas.scale(scale, scale)
+				canvas.translate(drawAnchorX, drawAnchorY)
+				canvas.scale(drawScale, drawScale)
 
 				// Pass 1: Draw tight glyph erase patches strictly inside bubble interiors
 				for (item in cachedDraws) {

@@ -208,10 +208,12 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 		var doubleCoverPage by remember { mutableStateOf(settings.isReaderDoubleCoverPage) }
 		var doubleSensitivity by remember { mutableFloatStateOf(settings.readerDoublePagesSensitivity * 100f) }
 
-		var upsamplingMode by remember { mutableStateOf(settings.readerUpsamplingMode) }
-		var downsamplingKernel by remember { mutableStateOf(settings.readerDownsamplingKernel) }
-		var linearLight by remember { mutableStateOf(settings.isReaderLinearLightDownsampling) }
-		var stretchSmall by remember { mutableStateOf(settings.isReaderStretchSmallImages) }
+		val mangaId = viewModel.getMangaOrNull()?.id ?: 0L
+		var upsamplingMode by remember(mangaId) { mutableStateOf(settings.resolveReaderUpsamplingMode(mangaId)) }
+		var downsamplingKernel by remember(mangaId) { mutableStateOf(settings.resolveReaderDownsamplingKernel(mangaId)) }
+		var linearLight by remember(mangaId) { mutableStateOf(settings.resolveReaderLinearLightDownsampling(mangaId)) }
+		var stretchSmall by remember(mangaId) { mutableStateOf(settings.resolveReaderStretchSmallImages(mangaId)) }
+		var hasSamplingOverride by remember(mangaId) { mutableStateOf(settings.hasMangaSamplingOverride(mangaId)) }
 		var gpuUpscale by remember { mutableStateOf(settings.isReaderUpscaleEnabled) }
 
 		var translateEnabled by remember { mutableStateOf(settings.isReaderTranslateEnabled) }
@@ -220,7 +222,6 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 		var translateEngine by remember { mutableStateOf(settings.readerTranslateEngine) }
 		var translateApiKey by remember { mutableStateOf(settings.readerTranslateApiKey) }
 		var translateAllCaps by remember { mutableStateOf(settings.isReaderTranslateAllCaps) }
-		val mangaId = viewModel.getMangaOrNull()?.id ?: 0L
 		val translationManager = remember(context) { PageTranslationManager.from(context) }
 		val translateAddonEnabled = remember(context) { TranslateAddonManager.from(context).isEnabled }
 		val upscaleAddonEnabled = remember(context) { UpscaleAddonManager.from(context).isEnabled }
@@ -553,7 +554,9 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 				Spacer(Modifier.height(12.dp))
 			}
 
-			SettingsGroup(title = "Scaling") {
+			SettingsGroup(
+				title = if (mangaId != 0L) "Scaling (This manga)" else "Scaling",
+			) {
 				item { pos ->
 					ListSettingsItem(
 						title = "Upsampling mode",
@@ -569,7 +572,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 							val parsed = ReaderUpsamplingMode.entries.find { it.name == raw }
 								?: ReaderUpsamplingMode.BILINEAR
 							upsamplingMode = parsed
-							settings.readerUpsamplingMode = parsed
+							settings.setReaderUpsamplingModeOverride(mangaId, parsed)
+							hasSamplingOverride = settings.hasMangaSamplingOverride(mangaId)
 						},
 						icon = R.drawable.ic_sparkles,
 						shape = pos.shape,
@@ -590,7 +594,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 							val parsed = ReaderDownsamplingKernel.entries.find { it.name == raw }
 								?: ReaderDownsamplingKernel.DEFAULT
 							downsamplingKernel = parsed
-							settings.readerDownsamplingKernel = parsed
+							settings.setReaderDownsamplingKernelOverride(mangaId, parsed)
+							hasSamplingOverride = settings.hasMangaSamplingOverride(mangaId)
 						},
 						icon = R.drawable.ic_filter_funnel,
 						shape = pos.shape,
@@ -603,7 +608,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						checked = linearLight,
 						onCheckedChange = { checked ->
 							linearLight = checked
-							settings.isReaderLinearLightDownsampling = checked
+							settings.setReaderLinearLightOverride(mangaId, checked)
+							hasSamplingOverride = settings.hasMangaSamplingOverride(mangaId)
 						},
 						icon = R.drawable.ic_images,
 						shape = pos.shape,
@@ -617,11 +623,30 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						checked = stretchSmall,
 						onCheckedChange = { checked ->
 							stretchSmall = checked
-							settings.isReaderStretchSmallImages = checked
+							settings.setReaderStretchSmallOverride(mangaId, checked)
+							hasSamplingOverride = settings.hasMangaSamplingOverride(mangaId)
 						},
 						icon = R.drawable.ic_expand,
 						shape = pos.shape,
 					)
+				}
+				if (hasSamplingOverride) {
+					item { pos ->
+						org.koitharu.kotatsu.settings.compose.ActionSettingsItem(
+							title = "Reset to global defaults",
+							subtitle = "Use the scaling settings from Reader settings",
+							icon = R.drawable.ic_revert,
+							shape = pos.shape,
+							onClick = {
+								settings.clearMangaSamplingOverrides(mangaId)
+								upsamplingMode = settings.resolveReaderUpsamplingMode(mangaId)
+								downsamplingKernel = settings.resolveReaderDownsamplingKernel(mangaId)
+								linearLight = settings.resolveReaderLinearLightDownsampling(mangaId)
+								stretchSmall = settings.resolveReaderStretchSmallImages(mangaId)
+								hasSamplingOverride = false
+							},
+						)
+					}
 				}
 				if (upscaleAddonEnabled) {
 					item { pos ->
