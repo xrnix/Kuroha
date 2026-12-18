@@ -133,6 +133,8 @@ class MangaOcrEngine @Inject constructor(
 			val h = line.bottom - line.top
 			if (w < 8 || h < 8) continue
 			if (isNoiseText(text, line.top, line.bottom, imgHeight)) continue
+			if (isWatermarkText(text)) continue
+			if (bitmap != null && isLowContrastWatermarkLine(bitmap, line)) continue
 
 			val rect = RectF(
 				line.left.toFloat().coerceIn(0f, imgWidth.toFloat()),
@@ -148,7 +150,7 @@ class MangaOcrEngine @Inject constructor(
 
 		// Stage 1: Transitive-closure clustering of lines into initial bubbles
 		val stage1 = clusterWithPredicate(rawLines, script) { a, b ->
-			shouldMergeLines(a, b, imgWidth, imgHeight, script)
+			shouldMergeLines(a, b, imgWidth, imgHeight, script, bitmap)
 		}
 
 		// Stage 2: Merge closely adjacent fragments inside the same bubble/narration box
@@ -657,6 +659,7 @@ class MangaOcrEngine @Inject constructor(
 		imgWidth: Int,
 		imgHeight: Int,
 		script: String,
+		bitmap: Bitmap?,
 	): Boolean {
 		val dx = max(0f, max(a.rect.left - b.rect.right, b.rect.left - a.rect.right))
 		val dy = max(0f, max(a.rect.top - b.rect.bottom, b.rect.top - a.rect.bottom))
@@ -673,7 +676,7 @@ class MangaOcrEngine @Inject constructor(
 
 		if (RectF.intersects(a.rect, b.rect)) return true
 
-		return if (script == "ja" && (a.isVertical || b.isVertical)) {
+		val candidate = if (script == "ja" && (a.isVertical || b.isVertical)) {
 			val vOverlap = min(a.rect.bottom, b.rect.bottom) - max(a.rect.top, b.rect.top)
 			val minH = min(a.rect.height(), b.rect.height())
 			(dx <= max(24f, glyphSize * 1.25f) && vOverlap >= -glyphSize * 0.35f && vOverlap >= minH * 0.20f) ||
@@ -681,13 +684,23 @@ class MangaOcrEngine @Inject constructor(
 		} else {
 			val hOverlap = min(a.rect.right, b.rect.right) - max(a.rect.left, b.rect.left)
 			val minW = min(a.rect.width(), b.rect.width())
+			val maxW = max(a.rect.width(), b.rect.width())
 			val vOverlap = min(a.rect.bottom, b.rect.bottom) - max(a.rect.top, b.rect.top)
 			val minH = min(a.rect.height(), b.rect.height())
-			val centeredX = abs(a.rect.centerX() - b.rect.centerX()) <= max(a.rect.width(), b.rect.width()) * 0.55f
-			val verticalNeighbor = dy <= max(26f, glyphSize * 1.45f) && (hOverlap >= minW * 0.22f || centeredX)
-			val horizontalNeighbor = dx <= max(26f, glyphSize * 1.25f) && vOverlap >= minH * 0.30f
+			val centerShift = abs(a.rect.centerX() - b.rect.centerX())
+			// Tighter center-X alignment prevents merging two diagonal joined speech bubbles
+			val centeredX = centerShift <= maxW * 0.32f
+			val strongOverlap = hOverlap >= minW * 0.42f && centerShift <= maxW * 0.48f
+			val verticalNeighbor = dy <= max(24f, glyphSize * 1.35f) && (strongOverlap || centeredX)
+			val horizontalNeighbor = dx <= max(24f, glyphSize * 1.20f) && vOverlap >= minH * 0.35f
 			verticalNeighbor || horizontalNeighbor
 		}
+		if (!candidate) return false
+		// Never merge across a black bubble outline or panel divider
+		if (bitmap != null && dy > 2f && hasInkBarrierBetween(bitmap, a.rect, b.rect)) {
+			return false
+		}
+		return true
 	}
 
 	/**
@@ -759,11 +772,18 @@ class MangaOcrEngine @Inject constructor(
 		val minW = min(ra.width(), rb.width())
 		val minH = min(ra.height(), rb.height())
 
-		val hAligned = hOverlap >= minW * 0.30f ||
-			abs(ra.centerX() - rb.centerX()) <= max(ra.width(), rb.width()) * 0.45f
+		val maxW = max(ra.width(), rb.width())
+		val centerShift = abs(ra.centerX() - rb.centerX())
+		val hAligned = (hOverlap >= minW * 0.40f && centerShift <= maxW * 0.45f) ||
+			centerShift <= maxW * 0.30f
+
+		// Never merge across a black bubble outline or panel divider
+		if (bitmap != null && vGap > 2f && hasInkBarrierBetween(bitmap, ra, rb)) {
+			return false
+		}
 
 		// Tight vertical stack inside the same bubble
-		if (vGap <= max(28f, minChar * 1.55f) && hAligned) {
+		if (vGap <= max(26f, minChar * 1.45f) && hAligned) {
 			return true
 		}
 
@@ -776,7 +796,98 @@ class MangaOcrEngine @Inject constructor(
 		}
 
 		// Same horizontal line split into two fragments
-		return hGap <= max(28f, minChar * 1.30f) && vOverlap >= minH * 0.35f
+		return hGap <= max(26f, minChar * 1.25f) && vOverlap >= minH * 0.35f
+	}
+
+	/**
+	 * Checks 3 vertical probes across the horizontal span between two text boxes. Returns true
+	 * if a dark speech-bubble outline or panel border crosses between them on a light background.
+	 */
+	private fun hasInkBarrierBetween(bitmap: Bitmap, a: RectF, b: RectF): Boolean {
+		val topRect = if (a.top < b.top) a else b
+		val botRect = if (a.top < b.top) b else a
+		val yStart = (topRect.bottom + 1f).toInt().coerceIn(0, bitmap.height - 1)
+		val yEnd = (botRect.top - 1f).toInt().coerceIn(0, bitmap.height - 1)
+		if (yEnd - yStart < 3) return false
+
+		val spanL = max(topRect.left, botRect.left)
+		val spanR = min(topRect.right, botRect.right)
+		val probeXs = if (spanR > spanL + 6f) {
+			intArrayOf(
+				(spanL + (spanR - spanL) * 0.25f).toInt().coerceIn(0, bitmap.width - 1),
+				((spanL + spanR) * 0.5f).toInt().coerceIn(0, bitmap.width - 1),
+				(spanL + (spanR - spanL) * 0.75f).toInt().coerceIn(0, bitmap.width - 1),
+			)
+		} else {
+			intArrayOf(((topRect.centerX() + botRect.centerX()) * 0.5f).toInt().coerceIn(0, bitmap.width - 1))
+		}
+
+		var barrierProbes = 0
+		for (x in probeXs) {
+			var minLum = 255
+			var maxLum = 0
+			var y = yStart
+			while (y <= yEnd) {
+				val px = bitmap.getPixel(x, y)
+				val lum = (Color.red(px) * 299 + Color.green(px) * 587 + Color.blue(px) * 114) / 1000
+				if (lum < minLum) minLum = lum
+				if (lum > maxLum) maxLum = lum
+				y += 2
+			}
+			// A black ink outline crossing a white/light bubble creates a dark drop (<115) inside a bright (>190) span
+			if (maxLum > 190 && minLum < 115) {
+				barrierProbes++
+			}
+		}
+		return barrierProbes >= 2 || (probeXs.size == 1 && barrierProbes == 1)
+	}
+
+	/**
+	 * Matches common raw-manga/manhwa aggregator watermark text (e.g. NewToki, Manatoki, Toonkor,
+	 * Rawkuma, URLs, promo banners) so watermarks are dropped BEFORE bubble clustering.
+	 */
+	private fun isWatermarkText(text: String): Boolean {
+		val compact = text.replace(Regex("\\s+"), "").lowercase()
+		if (compact.isEmpty()) return false
+		return WATERMARK_REGEX.containsMatchIn(compact)
+	}
+
+	/**
+	 * Detects semi-transparent gray watermarks stamped over white/light backgrounds (e.g. NewToki's
+	 * gray rabbit logo/text). Real manga dialogue uses crisp black ink (minLum < 85), whereas
+	 * semi-transparent watermarks have washed-out mid-gray ink (minLum > 118) on white (> 205).
+	 */
+	private fun isLowContrastWatermarkLine(bitmap: Bitmap, line: AddonOcrLine): Boolean {
+		val w = bitmap.width
+		val h = bitmap.height
+		val l = line.left.coerceIn(0, w - 1)
+		val t = line.top.coerceIn(0, h - 1)
+		val r = line.right.coerceIn(l + 1, w)
+		val b = line.bottom.coerceIn(t + 1, h)
+		val bgLum = sampleBorderLuminance(bitmap, line)
+		if (bgLum < 205) return false
+
+		val stepX = ((r - l) / 18).coerceAtLeast(1)
+		val stepY = ((b - t) / 10).coerceAtLeast(1)
+		var darkestLum = 255
+		var darkInkPixels = 0
+		var total = 0
+		var y = t
+		while (y < b) {
+			var x = l
+			while (x < r) {
+				val px = bitmap.getPixel(x, y)
+				val lum = (Color.red(px) * 299 + Color.green(px) * 587 + Color.blue(px) * 114) / 1000
+				if (lum < darkestLum) darkestLum = lum
+				if (lum < 95) darkInkPixels++
+				total++
+				x += stepX
+			}
+			y += stepY
+		}
+		if (total == 0) return false
+		// Semi-transparent gray watermark on white: no true black ink pixels and darkest stroke is washed-out gray
+		return darkInkPixels == 0 && darkestLum > 118 && (bgLum - darkestLum) < 125
 	}
 
 	/**
@@ -835,5 +946,12 @@ class MangaOcrEngine @Inject constructor(
 		const val LOW_RES_WIDTH_THRESHOLD = 640
 		const val MAX_OCR_PIXELS = 8_000_000.0
 		const val MAX_DARK_BOXES_PER_SLICE = 4
+		val WATERMARK_REGEX = Regex(
+			"뉴토끼|마나토끼|북토끼|구글검색|웹툰미리보기|가장빠른웹툰|무료웹툰|미리보기뉴토끼|" +
+				"툰코|블랙툰|펀비|마루마루|카피툰|호두코믹스|아지툰|늑대닷컴|주소야|링크통|" +
+				"newtoki|manatoki|booktoki|toonkor|blacktoon|funbe|marumaru|copytoon|" +
+				"rawkuma|klmanga|weloma|colamanga|baozimh|copymanga|manhuagui|mangadex|" +
+				"https?://|www\\.|t\\.me/|discord\\.gg|\\.(com|net|org|xyz|me|cc|to|tv|kr|jp)\\b",
+		)
 	}
 }

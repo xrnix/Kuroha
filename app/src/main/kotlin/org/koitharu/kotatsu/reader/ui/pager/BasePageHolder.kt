@@ -88,6 +88,42 @@ abstract class BasePageHolder<B : ViewBinding>(
 	private var activeTranslationKey: String? = null
 	private var neuralUpscaleJob: Job? = null
 	private var upscaledPageId: Long? = null
+	private var upscalePreviewOverlay: android.widget.ImageView? = null
+	private var upscalePreviewBitmap: android.graphics.Bitmap? = null
+
+	private fun clearUpscalePreviewOverlay() {
+		upscalePreviewOverlay?.let { iv ->
+			(iv.parent as? ViewGroup)?.removeView(iv)
+		}
+		upscalePreviewOverlay = null
+		upscalePreviewBitmap?.recycle()
+		upscalePreviewBitmap = null
+	}
+
+	private fun showUpscaleFreezeFrame() {
+		clearUpscalePreviewOverlay()
+		val w = ssiv.width
+		val h = ssiv.height
+		if (w <= 0 || h <= 0 || !ssiv.isReady) return
+		val parent = ssiv.parent as? ViewGroup ?: return
+		val bmp = runCatching {
+			android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565).also { b ->
+				val c = android.graphics.Canvas(b)
+				ssiv.draw(c)
+			}
+		}.getOrNull() ?: return
+		val iv = android.widget.ImageView(context).apply {
+			scaleType = android.widget.ImageView.ScaleType.FIT_XY
+			setImageBitmap(bmp)
+			isClickable = false
+			isFocusable = false
+		}
+		val ssivIndex = parent.indexOfChild(ssiv)
+		val lp = ViewGroup.LayoutParams(w, h)
+		parent.addView(iv, (ssivIndex + 1).coerceAtMost(parent.childCount), lp)
+		upscalePreviewBitmap = bmp
+		upscalePreviewOverlay = iv
+	}
 
 	private fun ensureTranslationOverlay(): MangaTranslationOverlayView {
 		translationOverlay?.let { return it }
@@ -168,6 +204,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		neuralUpscaleJob?.cancel()
 		neuralUpscaleJob = null
 		upscaledPageId = null
+		clearUpscalePreviewOverlay()
 		translationOverlay?.clear()
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)
@@ -216,6 +253,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 	override fun onDestroy() {
 		translationJob?.cancel()
 		translationJob = null
+		clearUpscalePreviewOverlay()
 		translationOverlay?.detach()
 		translationOverlay = null
 		context.unregisterComponentCallbacks(this)
@@ -239,6 +277,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		neuralUpscaleJob?.cancel()
 		neuralUpscaleJob = null
 		upscaledPageId = null
+		clearUpscalePreviewOverlay()
 		translationOverlay?.clear()
 		org.koitharu.kotatsu.reader.ui.config.ReaderUpscaleEffect.clear(ssiv)
 		ssiv.recycle()
@@ -313,6 +352,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 	override fun onImageLoaded() {
 		super.onImageLoaded()
+		if (upscaledPageId == boundData?.id) {
+			clearUpscalePreviewOverlay()
+		}
 		updateTranslation()
 		updateNeuralUpscale()
 	}
@@ -323,6 +365,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		if (!currentSettings.isReaderUpscaleEnabled || addonManager == null || !addonManager.isEnabled) {
 			neuralUpscaleJob?.cancel()
 			neuralUpscaleJob = null
+			clearUpscalePreviewOverlay()
 			if (upscaledPageId != null) {
 				upscaledPageId = null
 				reloadImage()
@@ -342,8 +385,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 			val upscaledFile = addonManager.upscalePageFile(page.id, uri) ?: return@launch
 			if (boundData?.id == page.id && settings.isReaderUpscaleEnabled && addonManager.isEnabled) {
 				upscaledPageId = page.id
+				// Freeze current SSIV frame on top so swapping in the 2x WebP produces zero gray flash
+				showUpscaleFreezeFrame()
 				val mainSource = ImageSource.uri(upscaledFile.toUri())
-				val previewSource = ImageSource.uri(uri)
 				val prevState = if (this@BasePageHolder is WebtoonHolder) null else ssiv.getState()
 				if (prevState != null) {
 					val adjustedState = com.davemorrissey.labs.subscaleview.ImageViewState(
@@ -352,17 +396,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 						prevState.center.y * 2f,
 						prevState.orientation,
 					)
-					runCatching {
-						ssiv.setImage(mainSource, previewSource, adjustedState)
-					}.onFailure {
-						ssiv.setImage(mainSource, null, adjustedState)
-					}
+					ssiv.setImage(mainSource, null, adjustedState)
 				} else {
-					runCatching {
-						ssiv.setImage(mainSource, previewSource)
-					}.onFailure {
-						ssiv.setImage(mainSource)
-					}
+					ssiv.setImage(mainSource)
 				}
 			}
 		}
@@ -378,8 +414,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 			return
 		}
 		val page = boundData ?: return
-		val uri = viewModel.shownImage ?: return
-		if (!ssiv.isReady) return
+		val uri = viewModel.shownImage
+			?: ((viewModel.state.value as? PageState.Loaded)?.source as? ImageSource.Uri)?.uri
+			?: return
 
 		val overlay = ensureTranslationOverlay()
 		overlay.setAllCaps(currentSettings.isTranslateAllCaps)

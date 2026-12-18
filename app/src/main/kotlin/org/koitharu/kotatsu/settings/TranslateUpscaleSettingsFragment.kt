@@ -403,11 +403,11 @@ private fun TranslateUpscaleScreen(
 
 		if (showUpscale) {
 			item {
-				SettingsGroup(title = "Upscaling & Resampling") {
+				SettingsGroup(title = "AI Upscaling") {
 					item { pos ->
 						SwitchSettingsItem(
-							title = "AI Upscale (Anime4K GPU)",
-							subtitle = "3-pass real-time AGSL line thinning & sharpen shader (Android 13+)",
+							title = "AI Super-Resolution (2× Neural + GPU)",
+							subtitle = "ONNX 2× neural upscaler with Anime4K GPU sharpening",
 							checked = aiUpscale,
 							onCheckedChange = {
 								aiUpscale = it
@@ -419,7 +419,7 @@ private fun TranslateUpscaleScreen(
 					}
 					item { pos ->
 						ListSettingsItem(
-							title = "Anime4K sharpening strength",
+							title = "AI sharpening strength",
 							entries = listOf("Subtle", "Balanced (Default)", "Crisp"),
 							entryValues = listOf("SUBTLE", "BALANCED", "CRISP"),
 							selectedValue = upscaleStrength,
@@ -430,83 +430,6 @@ private fun TranslateUpscaleScreen(
 							icon = R.drawable.ic_bolt,
 							shape = pos.shape,
 							enabled = aiUpscale,
-						)
-					}
-					item { pos ->
-						ListSettingsItem(
-							title = "Upsampling mode",
-							entries = listOf(
-								"Bilinear (Default)",
-								"Lanczos3",
-								"Bicubic Mitchell",
-								"Nearest neighbour",
-							),
-							entryValues = listOf(
-								ReaderUpsamplingMode.BILINEAR.name,
-								ReaderUpsamplingMode.LANCZOS3.name,
-								ReaderUpsamplingMode.MITCHELL.name,
-								ReaderUpsamplingMode.NEAREST.name,
-							),
-							selectedValue = upsamplingMode.name,
-							onValueChange = { raw ->
-								val chosen = ReaderUpsamplingMode.entries.find { it.name == raw } ?: return@ListSettingsItem
-								upsamplingMode = chosen
-								settings.readerUpsamplingMode = chosen
-							},
-							icon = R.drawable.ic_images,
-							shape = pos.shape,
-						)
-					}
-					item { pos ->
-						ListSettingsItem(
-							title = "Downsampling kernel",
-							entries = listOf(
-								"Default (Android)",
-								"Lanczos3",
-								"Lanczos2",
-								"Mitchell",
-							),
-							entryValues = listOf(
-								ReaderDownsamplingKernel.DEFAULT.name,
-								ReaderDownsamplingKernel.LANCZOS3.name,
-								ReaderDownsamplingKernel.LANCZOS2.name,
-								ReaderDownsamplingKernel.MITCHELL.name,
-							),
-							selectedValue = downsamplingKernel.name,
-							onValueChange = { raw ->
-								val chosen = ReaderDownsamplingKernel.entries.find { it.name == raw } ?: return@ListSettingsItem
-								downsamplingKernel = chosen
-								settings.readerDownsamplingKernel = chosen
-							},
-							icon = R.drawable.ic_filter_funnel,
-							shape = pos.shape,
-						)
-					}
-					item { pos ->
-						SwitchSettingsItem(
-							title = "Linear-light downsampling",
-							subtitle = "Slower, prevents dark banding and moiré on B&W screentones",
-							checked = linearLight,
-							onCheckedChange = {
-								linearLight = it
-								settings.isReaderLinearLightDownsampling = it
-							},
-							icon = R.drawable.ic_auto_fix,
-							shape = pos.shape,
-							enabled = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT,
-						)
-					}
-					item { pos ->
-						SwitchSettingsItem(
-							title = "Stretch small images",
-							subtitle = "Scale low-resolution pages up to fill the screen width",
-							checked = stretchSmall,
-							onCheckedChange = {
-								stretchSmall = it
-								settings.isReaderStretchSmallImages = it
-							},
-							icon = R.drawable.ic_expand,
-							shape = pos.shape,
 						)
 					}
 				}

@@ -250,6 +250,7 @@ class PageLoader @Inject constructor(
 		lastPretranslateKey = batchKey
 		pretranslateJob?.cancel()
 		pretranslateJob = loaderScope.launch {
+			val toPrefetch = ArrayList<ReaderPage>()
 			for (page in upcoming) {
 				currentCoroutineContext().ensureActive()
 				if (!settings.isReaderTranslateEnabled || !settings.isReaderTranslatePretranslateNext) break
@@ -269,7 +270,11 @@ class PageLoader @Inject constructor(
 					} else {
 						null
 					}
-				} ?: continue
+				}
+				if (uri == null) {
+					toPrefetch.add(page)
+					continue
+				}
 				pageTranslationManager.schedulePretranslate(
 					pageId = page.id,
 					imageUri = uri,
@@ -280,6 +285,11 @@ class PageLoader @Inject constructor(
 					targetLang = targetLang,
 					engine = engine,
 				)
+			}
+			// Queue any uncached upcoming pages via non-blocking prefetch so loadPageAsyncImpl
+			// automatically triggers schedulePretranslate the instant each image hits disk
+			if (toPrefetch.isNotEmpty() && isPrefetchApplicable()) {
+				prefetch(toPrefetch)
 			}
 		}
 	}
@@ -479,26 +489,32 @@ class PageLoader @Inject constructor(
 			// Not part of this task: the reader waits on this task when it reaches the page, and looking pages over
 			// ahead of time goes one at a time. A page already downloaded would sit blank behind all of the others.
 			loaderScope.launch { imageHider.checkAhead(page, uri) }
-			if (settings.isReaderTranslateEnabled &&
-				settings.isReaderTranslatePretranslateNext &&
-				translateAddonManager.isEnabled &&
-				!context.isPowerSaveMode() &&
-				!isLowRam()
-			) {
-				pageTranslationManager.schedulePretranslate(
-					pageId = page.id,
-					imageUri = uri,
-					region = null,
-					sourceLocaleHint = page.source.getLocale()?.language,
-					mangaId = currentMangaId,
-					sourceLang = settings.readerTranslateSourceLang,
-					targetLang = settings.readerTranslateTargetLang,
-					engine = settings.readerTranslateEngine,
-				)
-			}
+			maybeSchedulePretranslate(page, uri)
 			return uri
 		}
-		return loadPageWithPermit(page, progress, isPrefetch = false, skipCache)
+		val uri = loadPageWithPermit(page, progress, isPrefetch = false, skipCache)
+		maybeSchedulePretranslate(page, uri)
+		return uri
+	}
+
+	private fun maybeSchedulePretranslate(page: MangaPage, uri: Uri) {
+		if (settings.isReaderTranslateEnabled &&
+			settings.isReaderTranslatePretranslateNext &&
+			translateAddonManager.isEnabled &&
+			!context.isPowerSaveMode() &&
+			!isLowRam()
+		) {
+			pageTranslationManager.schedulePretranslate(
+				pageId = page.id,
+				imageUri = uri,
+				region = null,
+				sourceLocaleHint = page.source.getLocale()?.language,
+				mangaId = currentMangaId,
+				sourceLang = settings.readerTranslateSourceLang,
+				targetLang = settings.readerTranslateTargetLang,
+				engine = settings.readerTranslateEngine,
+			)
+		}
 	}
 
 	private suspend fun loadPageWithPermit(

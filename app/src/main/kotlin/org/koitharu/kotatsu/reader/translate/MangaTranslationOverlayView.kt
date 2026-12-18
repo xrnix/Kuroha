@@ -307,8 +307,10 @@ class MangaTranslationOverlayView(
 
 			// CRITICAL: Erase patch ONLY needs to cover original OCR glyphs (rawRect + small pad),
 			// NEVER the full axis-aligned bounding box of exp (whose 4 corners chop off oval borders!).
-			val glyphPadX = (min(raw.width(), raw.height()) * 0.06f).coerceIn(3f, 8f)
-			val glyphPadY = (min(raw.width(), raw.height()) * 0.06f).coerceIn(3f, 8f)
+			// Always use a tight rounded rectangle (never an inscribed oval!) so all 4 corners of the
+			// original foreign glyphs are 100% covered without peeking out underneath translated text.
+			val glyphPadX = (min(raw.width(), raw.height()) * 0.08f).coerceIn(4f, 10f)
+			val glyphPadY = (min(raw.width(), raw.height()) * 0.08f).coerceIn(4f, 10f)
 			val eraseRect = RectF(
 				raw.left - glyphPadX,
 				raw.top - glyphPadY,
@@ -318,10 +320,10 @@ class MangaTranslationOverlayView(
 			if (useSolidFill) {
 				// Clamp erase patch strictly inside the detected bubble interior (with 1px safety)
 				// so it NEVER paints over black speech-bubble outlines or decorative box borders.
-				eraseRect.left = max(eraseRect.left, interiorRect.left + 1f).coerceAtMost(raw.left)
-				eraseRect.top = max(eraseRect.top, interiorRect.top + 1f).coerceAtMost(raw.top)
-				eraseRect.right = min(eraseRect.right, interiorRect.right - 1f).coerceAtLeast(raw.right)
-				eraseRect.bottom = min(eraseRect.bottom, interiorRect.bottom - 1f).coerceAtLeast(raw.bottom)
+				eraseRect.left = max(eraseRect.left, interiorRect.left + 1f).coerceAtMost(raw.left - 2f)
+				eraseRect.top = max(eraseRect.top, interiorRect.top + 1f).coerceAtMost(raw.top - 2f)
+				eraseRect.right = min(eraseRect.right, interiorRect.right - 1f).coerceAtLeast(raw.right + 2f)
+				eraseRect.bottom = min(eraseRect.bottom, interiorRect.bottom - 1f).coerceAtLeast(raw.bottom + 2f)
 			} else if (mainLayout != null) {
 				// For floating text/SFX scrims, frame the translated text neatly
 				val pad = 6f
@@ -334,7 +336,7 @@ class MangaTranslationOverlayView(
 			val effectiveBgColor = ColorUtils.setAlphaComponent(bubble.bgColor, baseAlpha)
 			val featherColor = ColorUtils.setAlphaComponent(bubble.bgColor, (baseAlpha * 0.40f).toInt())
 			val featherRect = RectF(eraseRect).apply { inset(-1.5f, -1.5f) }
-			val cornerRadius = (min(eraseRect.width(), eraseRect.height()) * 0.28f).coerceIn(6f, 24f)
+			val cornerRadius = (min(eraseRect.width(), eraseRect.height()) * 0.16f).coerceIn(4f, 14f)
 
 			cachedDraws.add(
 				CachedBubbleDraw(
@@ -342,7 +344,7 @@ class MangaTranslationOverlayView(
 					featherRect = featherRect,
 					textCenterX = textCx,
 					textCenterY = textCy,
-					drawOval = drawOval,
+					drawOval = false,
 					cornerRadius = cornerRadius,
 					bgColor = effectiveBgColor,
 					featherColor = featherColor,

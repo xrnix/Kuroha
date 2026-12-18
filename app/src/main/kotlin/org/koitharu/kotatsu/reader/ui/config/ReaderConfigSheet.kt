@@ -553,8 +553,7 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 				Spacer(Modifier.height(12.dp))
 			}
 
-			if (upscaleAddonEnabled) {
-				SettingsGroup(title = "Scaling") {
+			SettingsGroup(title = "Scaling") {
 				item { pos ->
 					ListSettingsItem(
 						title = "Upsampling mode",
@@ -624,7 +623,7 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						shape = pos.shape,
 					)
 				}
-				if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+				if (upscaleAddonEnabled) {
 					item { pos ->
 						SwitchSettingsItem(
 							title = stringResource(R.string.reader_upscale),
@@ -639,9 +638,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						)
 					}
 				}
-				}
-				Spacer(Modifier.height(12.dp))
 			}
+			Spacer(Modifier.height(12.dp))
 
 			NavigationSettingsItem(
 				title = stringResource(R.string.settings),
