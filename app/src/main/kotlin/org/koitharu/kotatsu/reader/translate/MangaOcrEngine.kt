@@ -80,7 +80,12 @@ class MangaOcrEngine @Inject constructor(
 					if (invPrep.bitmap !== crop) invPrep.bitmap.recycle()
 				}
 				val cropLines = scaleLinesBack(cropScaled, invPrep.scale, cropW, cropH)
+				val cropAtTop = box.top <= 2
+				val cropAtBottom = box.bottom >= bitmap.height - 2
 				for (l in cropLines) {
+					// Drop half-clipped lines touching an internal dark-box crop edge
+					if (!cropAtTop && l.top <= 4) continue
+					if (!cropAtBottom && l.bottom >= cropH - 4) continue
 					invLines.add(
 						AddonOcrLine(
 							left = l.left + box.left,
@@ -293,7 +298,7 @@ class MangaOcrEngine @Inject constructor(
 
 		val matrix = ColorMatrix().apply {
 			setSaturation(0f)
-			val contrast = if (invert) 1.55f else 1.25f
+			val contrast = if (invert) 1.70f else 1.45f
 			val translate = (-0.5f * contrast + 0.5f) * 255f
 			postConcat(
 				ColorMatrix(
@@ -349,8 +354,27 @@ class MangaOcrEngine @Inject constructor(
 				val px = ((c + 0.5f) * cellW).toInt().coerceIn(0, w - 1)
 				val pixel = bitmap.getPixel(px, py)
 				val lum = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
-				if (lum < 72) {
+				if (lum < 88) {
 					isDark[r * cols + c] = true
+				}
+			}
+		}
+
+		// Close 1-cell interior bright holes (caused by glowing white text inside dark clouds/boxes)
+		// so flood fill never slices off a bottom or middle text line.
+		val closed = isDark.copyOf()
+		for (r in 1 until rows - 1) {
+			for (c in 1 until cols - 1) {
+				val idx = r * cols + c
+				if (!isDark[idx]) {
+					val darkNeighbors =
+						(if (isDark[idx - 1]) 1 else 0) +
+							(if (isDark[idx + 1]) 1 else 0) +
+							(if (isDark[idx - cols]) 1 else 0) +
+							(if (isDark[idx + cols]) 1 else 0)
+					if (darkNeighbors >= 2) {
+						closed[idx] = true
+					}
 				}
 			}
 		}
@@ -360,8 +384,8 @@ class MangaOcrEngine @Inject constructor(
 		val queue = IntArray(cols * rows)
 		val candidates = ArrayList<Rect>()
 
-		for (idx in isDark.indices) {
-			if (!isDark[idx] || visited[idx]) continue
+		for (idx in closed.indices) {
+			if (!closed[idx] || visited[idx]) continue
 			var head = 0
 			var tail = 0
 			queue[tail++] = idx
@@ -384,28 +408,28 @@ class MangaOcrEngine @Inject constructor(
 
 				if (cc > 0) {
 					val n = cur - 1
-					if (isDark[n] && !visited[n]) {
+					if (closed[n] && !visited[n]) {
 						visited[n] = true
 						queue[tail++] = n
 					}
 				}
 				if (cc + 1 < cols) {
 					val n = cur + 1
-					if (isDark[n] && !visited[n]) {
+					if (closed[n] && !visited[n]) {
 						visited[n] = true
 						queue[tail++] = n
 					}
 				}
 				if (cr > 0) {
 					val n = cur - cols
-					if (isDark[n] && !visited[n]) {
+					if (closed[n] && !visited[n]) {
 						visited[n] = true
 						queue[tail++] = n
 					}
 				}
 				if (cr + 1 < rows) {
 					val n = cur + cols
-					if (isDark[n] && !visited[n]) {
+					if (closed[n] && !visited[n]) {
 						visited[n] = true
 						queue[tail++] = n
 					}
@@ -415,10 +439,10 @@ class MangaOcrEngine @Inject constructor(
 			// Must be a sizable dark block (at least 6 cells)
 			if (count < 6) continue
 
-			val left = ((minC * cellW) - 12f).toInt().coerceIn(0, w)
-			val top = ((minR * cellH) - 12f).toInt().coerceIn(0, h)
-			val right = (((maxC + 1) * cellW) + 12f).toInt().coerceIn(0, w)
-			val bottom = (((maxR + 1) * cellH) + 12f).toInt().coerceIn(0, h)
+			val left = ((minC * cellW) - 28f).toInt().coerceIn(0, w)
+			val top = ((minR * cellH) - 36f).toInt().coerceIn(0, h)
+			val right = (((maxC + 1) * cellW) + 28f).toInt().coerceIn(0, w)
+			val bottom = (((maxR + 1) * cellH) + 36f).toInt().coerceIn(0, h)
 			val rw = right - left
 			val rh = bottom - top
 
@@ -800,24 +824,25 @@ class MangaOcrEngine @Inject constructor(
 	}
 
 	/**
-	 * Checks 3 vertical probes across the horizontal span between two text boxes. Returns true
-	 * if a dark speech-bubble outline or panel border crosses between them on a light background.
+	 * Checks 6 vertical probes across the horizontal span between two text boxes. Returns true
+	 * only when a continuous dark speech-bubble outline or panel border crosses across virtually
+	 * the entire span (>= 5 of 6 probes), avoiding false positives from Hangul/CJK descenders or
+	 * punctuation inside the same bubble.
 	 */
 	private fun hasInkBarrierBetween(bitmap: Bitmap, a: RectF, b: RectF): Boolean {
 		val topRect = if (a.top < b.top) a else b
 		val botRect = if (a.top < b.top) b else a
-		val yStart = (topRect.bottom + 1f).toInt().coerceIn(0, bitmap.height - 1)
-		val yEnd = (botRect.top - 1f).toInt().coerceIn(0, bitmap.height - 1)
-		if (yEnd - yStart < 3) return false
+		val yStart = (topRect.bottom + 4f).toInt().coerceIn(0, bitmap.height - 1)
+		val yEnd = (botRect.top - 4f).toInt().coerceIn(0, bitmap.height - 1)
+		if (yEnd - yStart < 6) return false
 
 		val spanL = max(topRect.left, botRect.left)
 		val spanR = min(topRect.right, botRect.right)
-		val probeXs = if (spanR > spanL + 6f) {
-			intArrayOf(
-				(spanL + (spanR - spanL) * 0.25f).toInt().coerceIn(0, bitmap.width - 1),
-				((spanL + spanR) * 0.5f).toInt().coerceIn(0, bitmap.width - 1),
-				(spanL + (spanR - spanL) * 0.75f).toInt().coerceIn(0, bitmap.width - 1),
-			)
+		val probeXs = if (spanR > spanL + 16f) {
+			IntArray(6) { i ->
+				val frac = (i + 0.5f) / 6f
+				(spanL + (spanR - spanL) * frac).toInt().coerceIn(0, bitmap.width - 1)
+			}
 		} else {
 			intArrayOf(((topRect.centerX() + botRect.centerX()) * 0.5f).toInt().coerceIn(0, bitmap.width - 1))
 		}
@@ -839,7 +864,7 @@ class MangaOcrEngine @Inject constructor(
 				barrierProbes++
 			}
 		}
-		return barrierProbes >= 2 || (probeXs.size == 1 && barrierProbes == 1)
+		return if (probeXs.size == 1) barrierProbes == 1 else barrierProbes >= 5
 	}
 
 	/**

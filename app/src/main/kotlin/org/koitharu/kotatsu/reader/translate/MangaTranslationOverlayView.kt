@@ -338,8 +338,8 @@ class MangaTranslationOverlayView(
 			// NEVER the full axis-aligned bounding box of exp (whose 4 corners chop off oval borders!).
 			// Always use a tight rounded rectangle (never an inscribed oval!) so all 4 corners of the
 			// original foreign glyphs are 100% covered without peeking out underneath translated text.
-			val glyphPadX = (min(raw.width(), raw.height()) * 0.08f).coerceIn(4f, 10f)
-			val glyphPadY = (min(raw.width(), raw.height()) * 0.08f).coerceIn(4f, 10f)
+			val glyphPadX = (min(raw.width(), raw.height()) * 0.12f).coerceIn(6f, 20f)
+			val glyphPadY = (min(raw.width(), raw.height()) * 0.14f).coerceIn(8f, 24f)
 			val eraseRect = RectF(
 				raw.left - glyphPadX,
 				raw.top - glyphPadY,

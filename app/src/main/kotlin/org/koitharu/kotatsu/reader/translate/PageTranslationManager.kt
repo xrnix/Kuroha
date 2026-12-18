@@ -363,8 +363,8 @@ class PageTranslationManager @Inject constructor(
 				for (line in sliceLines) {
 					// Skip partial lines clipped against an internal slice seam; the adjacent
 					// overlapping slice (320px overlap) captures the same line completely intact.
-					if (!isFirstSlice && line.top <= 4) continue
-					if (!isLastSlice && line.bottom >= h - 4) continue
+					if (!isFirstSlice && line.top <= 12) continue
+					if (!isLastSlice && line.bottom >= h - 12) continue
 
 					val shifted = AddonOcrLine(
 						left = line.left,
@@ -553,9 +553,9 @@ class PageTranslationManager @Inject constructor(
 	}
 
 	private fun computeSampleSize(width: Int, height: Int): Int {
-		// Keep width <= 1600px (webtoon strips can stay tall because recognizeTallStrip slices them)
+		// Keep width <= 2048px so thin hairline Hangul/CJK strokes aren't sub-pixel downsampled
 		var sample = 1
-		while (width / sample > 1600) {
+		while (width / sample > 2048) {
 			sample *= 2
 		}
 		return sample
