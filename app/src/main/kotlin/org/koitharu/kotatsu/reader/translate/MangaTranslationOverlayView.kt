@@ -310,7 +310,13 @@ class MangaTranslationOverlayView(
 		if (!imageView.isReady) return
 
 		if (cachedDraws.isNotEmpty()) {
-			val scale = imageView.scale
+			val res = result
+			val coordScale = if (res != null && res.imageWidth > 0 && imageView.sWidth > 0) {
+				imageView.sWidth.toFloat() / res.imageWidth.toFloat()
+			} else {
+				1f
+			}
+			val scale = imageView.scale * coordScale
 			val anchor = imageView.sourceToViewCoord(0f, 0f, anchorPoint)
 			if (anchor != null && scale > 0f) {
 				canvas.save()

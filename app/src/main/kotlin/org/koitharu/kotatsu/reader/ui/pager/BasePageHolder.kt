@@ -15,7 +15,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.viewbinding.ViewBinding
 import com.davemorrissey.labs.subscaleview.DefaultOnImageEventListener
+import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import androidx.core.net.toUri
+import org.koitharu.kotatsu.reader.upscale.UpscaleAddonManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
@@ -83,6 +86,8 @@ abstract class BasePageHolder<B : ViewBinding>(
 	private var translationOverlay: MangaTranslationOverlayView? = null
 	private var translationJob: Job? = null
 	private var activeTranslationKey: String? = null
+	private var neuralUpscaleJob: Job? = null
+	private var upscaledPageId: Long? = null
 
 	private fun ensureTranslationOverlay(): MangaTranslationOverlayView {
 		translationOverlay?.let { return it }
@@ -143,6 +148,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		}
 		ssiv.applyDownSampling(isResumed())
 		updateTranslation()
+		updateNeuralUpscale()
 	}
 
 	fun reloadImage() {
@@ -159,6 +165,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 		translationJob?.cancel()
 		translationJob = null
 		activeTranslationKey = null
+		neuralUpscaleJob?.cancel()
+		neuralUpscaleJob = null
+		upscaledPageId = null
 		translationOverlay?.clear()
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)
@@ -226,6 +235,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 		translationJob?.cancel()
 		translationJob = null
 		activeTranslationKey = null
+		neuralUpscaleJob?.cancel()
+		neuralUpscaleJob = null
+		upscaledPageId = null
 		translationOverlay?.clear()
 		org.koitharu.kotatsu.reader.ui.config.ReaderUpscaleEffect.clear(ssiv)
 		ssiv.recycle()
@@ -301,6 +313,45 @@ abstract class BasePageHolder<B : ViewBinding>(
 	override fun onImageLoaded() {
 		super.onImageLoaded()
 		updateTranslation()
+		updateNeuralUpscale()
+	}
+
+	private fun updateNeuralUpscale() {
+		val currentSettings = settings
+		val addonManager = runCatching { UpscaleAddonManager.from(context) }.getOrNull()
+		if (!currentSettings.isReaderUpscaleEnabled || addonManager == null || !addonManager.isEnabled) {
+			neuralUpscaleJob?.cancel()
+			neuralUpscaleJob = null
+			if (upscaledPageId != null) {
+				upscaledPageId = null
+				reloadImage()
+			}
+			return
+		}
+		val page = boundData ?: return
+		if (upscaledPageId == page.id) return
+		val uri = viewModel.shownImage ?: return
+		// Skip neural bitmap replacement if page has a custom mask, sub-region, or animation
+		if (viewModel.shownMask != null || viewModel.shownRegion != null || viewModel.shownAnimation != null) {
+			return
+		}
+		if (neuralUpscaleJob?.isActive == true) return
+
+		neuralUpscaleJob = lifecycleScope.launch(Dispatchers.Main) {
+			val upscaledFile = addonManager.upscalePageFile(page.id, uri) ?: return@launch
+			if (boundData?.id == page.id && settings.isReaderUpscaleEnabled && addonManager.isEnabled) {
+				upscaledPageId = page.id
+				val prevState = if (this@BasePageHolder is WebtoonHolder) null else ssiv.getState()
+				val adjustedState = prevState?.let {
+					com.davemorrissey.labs.subscaleview.ImageViewState(
+						it.scale * 0.5f,
+						android.graphics.PointF(it.center.x * 2f, it.center.y * 2f),
+						it.orientation,
+					)
+				}
+				ssiv.setImage(ImageSource.uri(upscaledFile.toUri()), adjustedState)
+			}
+		}
 	}
 
 	private fun updateTranslation() {

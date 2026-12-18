@@ -79,9 +79,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ "${{ inputs.build_type }}" = "release" ]; then
-            ./gradlew :app:assembleRelease :translate-addon:assembleRelease :upscale-addon:assembleRelease --stacktrace
+            ./gradlew :app:assembleRelease --stacktrace
           else
-            ./gradlew :app:assembleDebug :translate-addon:assembleDebug :upscale-addon:assembleDebug --stacktrace
+            ./gradlew :app:assembleDebug --stacktrace
           fi
 
       - name: Upload APK Artifact
@@ -90,6 +90,4 @@ jobs:
           name: kuroha-${{ inputs.build_type }}-apk
           path: |
             app/build/outputs/apk/${{ inputs.build_type }}/*.apk
-            translate-addon/build/outputs/apk/${{ inputs.build_type }}/*.apk
-            upscale-addon/build/outputs/apk/${{ inputs.build_type }}/*.apk
           retention-days: 7

@@ -1,1 +1,0 @@
--keep class kuroha.xrnix.upscale.UpscaleAddonEntry { *; }
