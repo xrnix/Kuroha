@@ -237,12 +237,24 @@ class RustResamplingRegionDecoder(
 					linearLight = linearLight,
 				) ?: return null
 
-				val argbOut = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+				val argbOut = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+					val cs = rgbaSrc.colorSpace ?: android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
+					Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888, rgbaSrc.hasAlpha(), cs)
+				} else {
+					Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+				}
 				argbOut.copyPixelsFromBuffer(ByteBuffer.wrap(dstBytes))
 				val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
 				Log.d(TAG, "$label ${rgbaSrc.width}x${rgbaSrc.height} -> ${dstW}x${dstH} in %.1f ms".format(elapsedMs))
 				return if (targetConfig == Bitmap.Config.RGB_565) {
-					val rgb565 = argbOut.copy(Bitmap.Config.RGB_565, false)
+					// Dithered down-conversion prevents contour banding when 32-bit color is off
+					val rgb565 = runCatching {
+						Bitmap.createBitmap(dstW, dstH, Bitmap.Config.RGB_565).also { out ->
+							val canvas = android.graphics.Canvas(out)
+							val paint = android.graphics.Paint(android.graphics.Paint.DITHER_FLAG)
+							canvas.drawBitmap(argbOut, 0f, 0f, paint)
+						}
+					}.getOrNull()
 					if (rgb565 != null) {
 						argbOut.recycle()
 						rgb565

@@ -188,9 +188,19 @@ abstract class BasePageHolder<B : ViewBinding>(
 	}
 
 	fun reloadImage() {
-		val state = viewModel.state.value as? PageState.Shown ?: return
-		applyMask(state.mask)
-		ssiv.setImage(state.source)
+		when (val state = viewModel.state.value) {
+			is PageState.Shown -> {
+				applyMask(state.mask)
+				ssiv.setImage(state.source)
+			}
+
+			is PageState.Loaded -> {
+				applyMask(state.mask)
+				ssiv.setImage(state.source)
+			}
+
+			else -> Unit
+		}
 	}
 
 	fun bind(data: ReaderPage) {
@@ -216,8 +226,9 @@ abstract class BasePageHolder<B : ViewBinding>(
 	override fun onCreate() {
 		super.onCreate()
 		context.registerComponentCallbacks(this)
-		viewModel.state.observe(this, ::onStateChanged)
+		// Observe settings first so SSIV gets ARGB_8888 / Rust decoders before the initial PageState.Loaded decode
 		viewModel.settingsProducer.observe(this, ::onConfigChanged)
+		viewModel.state.observe(this, ::onStateChanged)
 		// The first emission is the rules this page was already checked against
 		hiddenImageChanges.drop(1).observe(this) { viewModel.recheck() }
 	}
@@ -327,6 +338,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 			is PageState.Loaded -> {
 				bindingInfo.textViewStatus.setText(R.string.preparing_)
+				settings.applyBitmapConfig(ssiv)
 				applyMask(state.mask)
 				ssiv.setImage(state.source)
 			}

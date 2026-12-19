@@ -21,13 +21,7 @@ object ReaderUpscaleEffect {
 	}
 
 	fun apply(view: View, upsamplingMode: ReaderUpsamplingMode, isGpuSharpenEnabled: Boolean) {
-		val addonManager = runCatching { UpscaleAddonManager.from(view.context) }.getOrNull()
-		if (addonManager == null || !addonManager.isEnabled) {
-			clear(view)
-			return
-		}
-
-		// Toggle hardware bilinear filtering on SSIV's tile Paint so Nearest Neighbour stays pixel-crisp
+		// Toggle hardware bilinear filtering & dithering on SSIV's tile Paint even without the AI Upscaling add-on
 		if (view is com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView) {
 			runCatching {
 				val field = bitmapPaintField ?: return@runCatching
@@ -41,11 +35,18 @@ object ReaderUpscaleEffect {
 					}
 					field.set(view, paint)
 					view.invalidate()
-				} else if (paint.isFilterBitmap != filter) {
+				} else if (paint.isFilterBitmap != filter || !paint.isDither) {
 					paint.isFilterBitmap = filter
+					paint.isDither = true
 					view.invalidate()
 				}
 			}
+		}
+
+		val addonManager = runCatching { UpscaleAddonManager.from(view.context) }.getOrNull()
+		if (addonManager == null || !addonManager.isEnabled) {
+			clear(view)
+			return
 		}
 
 		addonManager.applyRealtimeEffect(view, upsamplingMode, isGpuSharpenEnabled)
