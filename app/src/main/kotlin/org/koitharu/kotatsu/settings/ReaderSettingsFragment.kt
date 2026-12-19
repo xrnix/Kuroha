@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.settings
 
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -137,6 +138,7 @@ private fun ReaderScreen(
 	var readerAnimation by rememberStringPref(AppSettings.KEY_READER_ANIMATION, ReaderAnimation.DEFAULT.name)
 	var webtoonPullGesture by rememberBooleanPref(AppSettings.KEY_WEBTOON_PULL_GESTURE, false)
 	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, false)
+	var wideColorGamut by rememberBooleanPref(AppSettings.KEY_WIDE_COLOR_GAMUT, false)
 	var readerOptimize by rememberBooleanPref(AppSettings.KEY_READER_OPTIMIZE, false)
 	var readerUpsampling by rememberStringPref(
 		AppSettings.KEY_READER_UPSAMPLING,
@@ -461,6 +463,18 @@ private fun ReaderScreen(
 						
 						shape = pos.shape,
 					)
+				}
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+					item { pos ->
+						SwitchSettingsItem(
+							title = stringResource(R.string.wide_color_gamut),
+							subtitle = stringResource(R.string.wide_color_gamut_summary),
+							checked = wideColorGamut,
+							onCheckedChange = { wideColorGamut = it },
+							icon = R.drawable.ic_images,
+							shape = pos.shape,
+						)
+					}
 				}
 				item { pos ->
 					SwitchSettingsItem(

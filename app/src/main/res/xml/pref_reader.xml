@@ -203,6 +203,13 @@
 
 		<SwitchPreferenceCompat
 			android:defaultValue="false"
+			android:icon="@drawable/ic_appearance"
+			android:key="wide_color_gamut"
+			android:summary="@string/wide_color_gamut_summary"
+			android:title="@string/wide_color_gamut" />
+
+		<SwitchPreferenceCompat
+			android:defaultValue="false"
 			android:icon="@drawable/ic_auto_fix"
 			android:key="reader_optimize"
 			android:summary="@string/reader_optimize_summary"

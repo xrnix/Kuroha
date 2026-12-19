@@ -4,8 +4,10 @@ import android.app.assist.AssistContent
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
@@ -148,6 +150,7 @@ class ReaderActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyWindowColorMode()
         setContentView(ActivityReaderBinding.inflate(layoutInflater))
         readerManager = ReaderManager(supportFragmentManager, viewBinding.container, settings)
         einkFlashView = createEInkFlashView()
@@ -255,6 +258,21 @@ class ReaderActivity :
             scrollTimer.onUserInteraction()
         }
         idlingDetector.onUserInteraction()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyWindowColorMode()
+    }
+
+    private fun applyWindowColorMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.colorMode = if (settings.isWideColorGamutEnabled) {
+                ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+            } else {
+                ActivityInfo.COLOR_MODE_DEFAULT
+            }
+        }
     }
 
     override fun onPause() {

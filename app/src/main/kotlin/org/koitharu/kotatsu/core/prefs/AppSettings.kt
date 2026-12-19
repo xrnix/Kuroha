@@ -815,6 +815,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val is32BitColorsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_32BIT_COLOR, false)
 
+	val isWideColorGamutEnabled: Boolean
+		get() = prefs.getBoolean(KEY_WIDE_COLOR_GAMUT, false)
+
 	var isReaderUpscaleEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_UPSCALE, false)
 		set(value) = prefs.edit { putBoolean(KEY_READER_UPSCALE, value) }
@@ -1639,6 +1642,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_TITLE_TAP_TO_READ = "title_tap_to_read"
 		const val KEY_FEED_COUNTER_DOT = "feed_counter_dot"
 		const val KEY_32BIT_COLOR = "enhanced_colors"
+		const val KEY_WIDE_COLOR_GAMUT = "wide_color_gamut"
 		const val KEY_SOURCES_ORDER = "sources_sort_order"
 		const val KEY_SOURCES_CATALOG = "sources_catalog"
 		const val KEY_CF_BRIGHTNESS = "cf_brightness"
