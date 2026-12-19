@@ -111,9 +111,15 @@ data class ReaderSettings(
 
 	@CheckResult
 	fun applyBitmapConfig(ssiv: SubsamplingScaleImageView): Boolean {
-		ReaderUpscaleEffect.apply(ssiv, upsamplingMode, isReaderUpscaleEnabled)
 		val config = bitmapConfig
-		val needsRustDecoder = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT ||
+		ReaderUpscaleEffect.apply(
+			view = ssiv,
+			upsamplingMode = upsamplingMode,
+			isGpuSharpenEnabled = isReaderUpscaleEnabled,
+			is32BitColor = config == Bitmap.Config.ARGB_8888,
+		)
+		val needsRustDecoder = config == Bitmap.Config.ARGB_8888 ||
+			downsamplingKernel != ReaderDownsamplingKernel.DEFAULT ||
 			upsamplingMode != ReaderUpsamplingMode.BILINEAR ||
 			isStretchSmallImages
 		val currentUnwrapped = (ssiv.regionDecoderFactory as? MaskedRegionDecoder.Factory)?.delegate

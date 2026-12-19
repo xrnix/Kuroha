@@ -137,7 +137,7 @@ private fun ReaderScreen(
 	var readerNavigationInverted by rememberBooleanPref(AppSettings.KEY_READER_NAVIGATION_INVERTED, false)
 	var readerAnimation by rememberStringPref(AppSettings.KEY_READER_ANIMATION, ReaderAnimation.DEFAULT.name)
 	var webtoonPullGesture by rememberBooleanPref(AppSettings.KEY_WEBTOON_PULL_GESTURE, false)
-	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, false)
+	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, settings.is32BitColorsEnabled)
 	var wideColorGamut by rememberBooleanPref(AppSettings.KEY_WIDE_COLOR_GAMUT, false)
 	var readerOptimize by rememberBooleanPref(AppSettings.KEY_READER_OPTIMIZE, false)
 	var readerUpsampling by rememberStringPref(

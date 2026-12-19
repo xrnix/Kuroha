@@ -2,9 +2,11 @@ package org.koitharu.kotatsu.reader.ui.config
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.decoder.DecoderFactory
@@ -13,7 +15,12 @@ import com.davemorrissey.labs.subscaleview.decoder.ImageRegionDecoder
 import org.koitharu.kotatsu.core.parser.rust.KurohaRustBridge
 import org.koitharu.kotatsu.reader.domain.ReaderDownsamplingKernel
 import org.koitharu.kotatsu.reader.domain.ReaderUpsamplingMode
+import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import java.util.zip.ZipFile
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 private const val TAG = "KurohaScaling"
 
@@ -33,7 +40,12 @@ class RustResamplingRegionDecoder(
 	private val upsamplingMode: ReaderUpsamplingMode,
 	private val linearLight: Boolean,
 	private val stretchSmallImages: Boolean,
-) : ImageRegionDecoder {
+	private val jpegLock = ReentrantReadWriteLock()
+	@Volatile
+	private var jpegHandle: Long = 0L
+
+	@Volatile
+	private var delegateInitialized: Boolean = false
 
 	@Volatile
 	private var sourceWidth: Int = 0
@@ -41,24 +53,174 @@ class RustResamplingRegionDecoder(
 	@Volatile
 	private var displayWidth: Int = 0
 
+	private fun tryOpenRustJpeg(context: Context, uri: Uri): Point? {
+		if (!KurohaRustBridge.isLoaded || targetConfig != Bitmap.Config.ARGB_8888) {
+			return null
+		}
+		val bytes = readBoundedJpegBytes(context, uri) ?: return null
+		val handle = KurohaRustBridge.jpegOpen(bytes)
+		if (handle == 0L) return null
+		val dims = KurohaRustBridge.jpegDimensions(handle)
+		if (dims == null || dims.size < 2 || dims[0] <= 0 || dims[1] <= 0) {
+			KurohaRustBridge.jpegClose(handle)
+			return null
+		}
+		jpegLock.write {
+			val prev = jpegHandle
+			jpegHandle = handle
+			if (prev != 0L) {
+				KurohaRustBridge.jpegClose(prev)
+			}
+		}
+		sourceWidth = dims[0]
+		Log.d(TAG, "rust-jpeg opened ${dims[0]}x${dims[1]} (${bytes.size / 1024} KB)")
+		return Point(dims[0], dims[1])
+	}
+
 	override fun init(context: Context, uri: Uri): Point {
 		displayWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+		tryOpenRustJpeg(context, uri)?.let { return it }
+		delegateInitialized = true
 		return delegate.init(context, uri).also { sourceWidth = it.x }
 	}
 
 	override fun init(context: Context, source: ImageSource): Point {
 		displayWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+		(source as? ImageSource.Uri)?.uri?.let { uri ->
+			tryOpenRustJpeg(context, uri)?.let { return it }
+		}
+		delegateInitialized = true
 		return delegate.init(context, source).also { sourceWidth = it.x }
 	}
 
 	override val isReady: Boolean
-		get() = delegate.isReady
+		get() = jpegHandle != 0L || (delegateInitialized && delegate.isReady)
 
-	override fun recycle() = delegate.recycle()
+	override fun recycle() {
+		jpegLock.write {
+			val h = jpegHandle
+			jpegHandle = 0L
+			if (h != 0L) {
+				KurohaRustBridge.jpegClose(h)
+			}
+		}
+		if (delegateInitialized) {
+			delegate.recycle()
+		}
+	}
+
+	protected fun finalize() {
+		val h = jpegHandle
+		if (h != 0L) {
+			jpegHandle = 0L
+			KurohaRustBridge.jpegClose(h)
+		}
+	}
+
+	private fun decodeRegionFromRustJpeg(sRect: Rect, sampleSize: Int): Bitmap? {
+		val sw = sourceWidth
+		val dw = displayWidth
+		val (dstW, dstH, kernelId, useLinear) = computeTargetGeometry(sRect, sampleSize, sw, dw)
+		val rgba = jpegLock.read {
+			val h = jpegHandle
+			if (h == 0L) return null
+			KurohaRustBridge.jpegCropResize(
+				handle = h,
+				left = sRect.left,
+				top = sRect.top,
+				width = sRect.width(),
+				height = sRect.height(),
+				dstWidth = dstW,
+				dstHeight = dstH,
+				kernelId = kernelId,
+				linearLight = useLinear,
+			)
+		} ?: return null
+
+		val out = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+			Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888, false, ColorSpace.get(ColorSpace.Named.SRGB))
+		} else {
+			Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+		}
+		out.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+		return out
+	}
+
+	private data class TargetGeom(
+		val dstW: Int,
+		val dstH: Int,
+		val kernelId: Int,
+		val useLinear: Boolean,
+	)
+
+	private fun computeTargetGeometry(sRect: Rect, sampleSize: Int, sw: Int, dw: Int): TargetGeom {
+		val rw = sRect.width().coerceAtLeast(1)
+		val rh = sRect.height().coerceAtLeast(1)
+
+		// 1A. Downsampling for sampleSize > 1
+		if (sampleSize > 1) {
+			val dstW = (rw / sampleSize).coerceAtLeast(1)
+			val dstH = (rh / sampleSize).coerceAtLeast(1)
+			val kernel = if (downsamplingKernel != ReaderDownsamplingKernel.DEFAULT) {
+				downsamplingKernel.nativeKernelId
+			} else {
+				ReaderDownsamplingKernel.LANCZOS2.nativeKernelId
+			}
+			val useLinear = downsamplingKernel != ReaderDownsamplingKernel.DEFAULT && linearLight
+			return TargetGeom(dstW, dstH, kernel, useLinear)
+		}
+
+		// 1B. Downsampling oversized unzoomed tiles to display width
+		if (
+			downsamplingKernel != ReaderDownsamplingKernel.DEFAULT &&
+			sw > dw &&
+			rw >= (sw * 0.85f).toInt()
+		) {
+			val scale = dw.toFloat() / sw.toFloat()
+			if (scale in 0.25f..0.95f) {
+				val dstW = (rw * scale).toInt().coerceAtLeast(1)
+				val dstH = (rh * scale).toInt().coerceAtLeast(1)
+				if (dstW < rw && dstH < rh) {
+					return TargetGeom(dstW, dstH, downsamplingKernel.nativeKernelId, linearLight)
+				}
+			}
+		}
+
+		// 2. Upsampling small/low-res pages or explicit non-bilinear upsampling modes
+		val shouldUpsampleSmall = sw in 64 until dw &&
+			(upsamplingMode != ReaderUpsamplingMode.BILINEAR || stretchSmallImages)
+		val shouldUpsampleMode = upsamplingMode != ReaderUpsamplingMode.BILINEAR && sw >= dw
+		if (shouldUpsampleSmall || shouldUpsampleMode) {
+			val desiredFactor = when {
+				shouldUpsampleSmall -> (dw.toFloat() / sw.toFloat()).coerceIn(1.1f, 2.5f)
+				upsamplingMode == ReaderUpsamplingMode.NEAREST -> 2.0f
+				else -> 1.5f
+			}
+			val srcPixels = rw.toLong() * rh.toLong()
+			val maxFactor = if (srcPixels > 0L) {
+				kotlin.math.sqrt(MAX_UPSAMPLE_PIXELS.toDouble() / srcPixels.toDouble()).toFloat()
+			} else {
+				1.0f
+			}
+			val factor = desiredFactor.coerceAtMost(maxFactor)
+			val dstW = (rw * factor).toInt().coerceAtLeast(1)
+			val dstH = (rh * factor).toInt().coerceAtLeast(1)
+			if (factor >= 1.1f && dstW > rw && dstH > rh) {
+				return TargetGeom(dstW, dstH, upsamplingMode.nativeKernelId, false)
+			}
+		}
+
+		// 3. Exact 1:1 crop (no resampling)
+		return TargetGeom(rw, rh, ReaderUpsamplingMode.BILINEAR.nativeKernelId, false)
+	}
 
 	override fun decodeRegion(sRect: Rect, sampleSize: Int): Bitmap {
+		if (jpegHandle != 0L) {
+			decodeRegionFromRustJpeg(sRect, sampleSize)?.let { return it }
+		}
 		if (!KurohaRustBridge.isLoaded) {
 			return delegate.decodeRegion(sRect, sampleSize)
+		}
 		}
 
 		// 1A. High-quality Rust SIMD downsampling for sampleSize > 1 tiles
@@ -209,10 +371,53 @@ class RustResamplingRegionDecoder(
 
 		fun resampleBitmap(
 			src: Bitmap,
-			dstW: Int,
-			dstH: Int,
-			kernelId: Int,
-			linearLight: Boolean,
+	companion object {
+		internal const val MAX_SOURCE_PIXELS = 12_000_000L
+		internal const val MAX_UPSAMPLE_PIXELS = 12_000_000L
+		private const val MAX_RUST_JPEG_FILE_BYTES = 24 * 1024 * 1024
+
+		private fun isJpegHeader(bytes: ByteArray): Boolean =
+			bytes.size >= 4 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+
+		private fun readBoundedJpegBytes(context: Context, uri: Uri): ByteArray? = runCatching {
+				"file" -> {
+					val path = uri.path ?: uri.schemeSpecificPart ?: return@runCatching null
+					if (path.startsWith("/android_asset/", ignoreCase = true)) return@runCatching null
+					val file = File(path)
+					if (!file.isFile || file.length() !in 4L..MAX_RUST_JPEG_FILE_BYTES) return@runCatching null
+					val bytes = file.readBytes()
+					if (isJpegHeader(bytes)) bytes else null
+				}
+
+				"zip", "cbz" -> {
+					val zipPath = uri.schemeSpecificPart ?: return@runCatching null
+					val entryName = uri.fragment ?: return@runCatching null
+					ZipFile(zipPath).use { zip ->
+						val entry = zip.getEntry(entryName) ?: return@runCatching null
+						if (entry.size > MAX_RUST_JPEG_FILE_BYTES) return@runCatching null
+						zip.getInputStream(entry).use { input ->
+							val bytes = input.readBytes()
+							if (bytes.size <= MAX_RUST_JPEG_FILE_BYTES && isJpegHeader(bytes)) bytes else null
+						}
+					}
+				}
+
+				"content" -> {
+					context.contentResolver.openInputStream(uri)?.use { input ->
+						val header = ByteArray(4)
+						if (input.read(header) < 4 || !isJpegHeader(header)) return@runCatching null
+						val rest = input.readBytes()
+						if (rest.size + 4 > MAX_RUST_JPEG_FILE_BYTES) return@runCatching null
+						ByteArray(rest.size + 4).also { out ->
+							System.arraycopy(header, 0, out, 0, 4)
+							System.arraycopy(rest, 0, out, 4, rest.size)
+						}
+					}
+				}
+
+				else -> null
+			}
+		}.getOrNull()
 			targetConfig: Bitmap.Config,
 			label: String,
 		): Bitmap? {

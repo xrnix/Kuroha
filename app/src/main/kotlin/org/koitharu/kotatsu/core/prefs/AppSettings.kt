@@ -27,7 +27,8 @@ import org.koitharu.kotatsu.core.os.AppIcon
 import org.koitharu.kotatsu.core.prefs.AppProtectionTimeout
 import org.koitharu.kotatsu.core.util.ext.connectivityManager
 import org.koitharu.kotatsu.core.util.ext.getEnumValue
-import org.koitharu.kotatsu.core.util.ext.observeChanges
+import org.koitharu.kotatsu.core.util.ext.getEnumValue
+import org.koitharu.kotatsu.core.util.ext.isLowRamDevice
 import org.koitharu.kotatsu.core.util.ext.putAll
 import org.koitharu.kotatsu.core.util.ext.putEnumValue
 import org.koitharu.kotatsu.core.util.ext.takeIfReadable
@@ -61,6 +62,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
 	private val json = Json { ignoreUnknownKeys = true }
 	private val connectivityManager = context.connectivityManager
+	private val default32BitColors = !context.isLowRamDevice()
 	private val mangaListBadgesDefault = ArraySet(context.resources.getStringArray(R.array.values_list_badges))
 
 	var listMode: ListMode
@@ -813,7 +815,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		}
 
 	val is32BitColorsEnabled: Boolean
-		get() = prefs.getBoolean(KEY_32BIT_COLOR, false)
+		get() = prefs.getBoolean(KEY_32BIT_COLOR, default32BitColors)
 
 	val isWideColorGamutEnabled: Boolean
 		get() = prefs.getBoolean(KEY_WIDE_COLOR_GAMUT, false)

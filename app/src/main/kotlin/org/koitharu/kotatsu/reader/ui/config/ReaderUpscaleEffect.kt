@@ -20,29 +20,36 @@ object ReaderUpscaleEffect {
 		}.getOrNull()
 	}
 
-	fun apply(view: View, upsamplingMode: ReaderUpsamplingMode, isGpuSharpenEnabled: Boolean) {
-		// Toggle hardware bilinear filtering & dithering on SSIV's tile Paint even without the AI Upscaling add-on
+	fun apply(
+		view: View,
+		upsamplingMode: ReaderUpsamplingMode,
+		isGpuSharpenEnabled: Boolean,
+		is32BitColor: Boolean = true,
+	) {
+		// Toggle hardware bilinear filtering & dithering on SSIV's tile Paint even without the AI Upscaling add-on.
+		// Disable dithering on 32-bit ARGB_8888 surfaces to avoid GPU dither noise on 8-bit channels;
+		// keep dithering enabled on 16-bit RGB_565 to prevent contour banding.
 		if (view is com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView) {
 			runCatching {
 				val field = bitmapPaintField ?: return@runCatching
 				val filter = upsamplingMode != ReaderUpsamplingMode.NEAREST
+				val dither = !is32BitColor
 				var paint = field.get(view) as? android.graphics.Paint
 				if (paint == null) {
 					paint = android.graphics.Paint().apply {
 						isAntiAlias = true
 						isFilterBitmap = filter
-						isDither = true
+						isDither = dither
 					}
 					field.set(view, paint)
 					view.invalidate()
-				} else if (paint.isFilterBitmap != filter || !paint.isDither) {
+				} else if (paint.isFilterBitmap != filter || paint.isDither != dither) {
 					paint.isFilterBitmap = filter
-					paint.isDither = true
+					paint.isDither = dither
 					view.invalidate()
 				}
 			}
 		}
-
 		val addonManager = runCatching { UpscaleAddonManager.from(view.context) }.getOrNull()
 		if (addonManager == null || !addonManager.isEnabled) {
 			clear(view)

@@ -4,12 +4,16 @@ use fast_image_resize::{
     ResizeOptions, Resizer,
 };
 use jni::objects::{JByteArray, JClass, JIntArray, JString};
-use jni::sys::{jboolean, jbyteArray, jint, jintArray, jstring};
+use jni::sys::{jboolean, jbyteArray, jint, jintArray, jlong, jstring};
 use jni::JNIEnv;
 use scraper::{ElementRef, Html, Node, Selector};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use zune_core::bytestream::ZCursor;
+use zune_core::colorspace::ColorSpace;
+use zune_core::options::DecoderOptions;
+use zune_jpeg::JpegDecoder;
 
 static SRGB_MAPPER: OnceLock<PixelComponentMapper> = OnceLock::new();
 
@@ -91,7 +95,9 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
             return Err("source byte length mismatch".to_string());
         }
 
-        let src_img = Image::from_vec_u8(sw, sh, src_bytes, PixelType::U8x4)
+        let options = ResizeOptions::new()
+            .resize_alg(resize_alg_for_id(kernel_id))
+            .use_alpha(false);
             .map_err(|e| format!("src image error: {e}"))?;
         let mut dst_img = Image::new(dw, dh, PixelType::U8x4);
         let options = ResizeOptions::new().resize_alg(resize_alg_for_id(kernel_id));
@@ -126,6 +132,233 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
         Ok(out) => match env.byte_array_from_slice(&out) {
             Ok(arr) => arr.into_raw(),
             Err(_) => std::ptr::null_mut(),
+struct DecodedJpeg {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+const MAX_RUST_JPEG_PIXELS: u64 = 24_000_000;
+
+/// Returns true if the JPEG stream contains an embedded APP2 ICC_PROFILE segment.
+/// Tagged JPEGs are delegated to Android's BitmapRegionDecoder so ICC color-space transforms apply;
+/// untagged JPEGs are decoded natively via zune-jpeg with full 16-bit YCbCr precision.
+fn jpeg_has_icc_profile(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return false;
+    }
+    let mut i = 2usize;
+    while i + 4 <= bytes.len() {
+        while i < bytes.len() && bytes[i] == 0xFF {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        if marker == 0xDA || marker == 0xD9 {
+            // SOS or EOI: metadata markers are finished
+            break;
+        }
+        if (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            break;
+        }
+        if marker == 0xE2 && seg_len >= 14 {
+            let payload = &bytes[i + 2..i + seg_len];
+            if payload.starts_with(b"ICC_PROFILE\0") {
+                return true;
+            }
+        }
+        i += seg_len;
+    }
+    false
+}
+
+/// Decodes an untagged JPEG into a cached full-precision sRGB RGBA8888 buffer using zune-jpeg.
+/// Returns a non-zero native handle on success, or 0 if the input is not a supported untagged JPEG.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeJpegOpen(
+    env: JNIEnv,
+    _class: JClass,
+    jpeg_bytes: JByteArray,
+) -> jlong {
+    let result = (|| -> Result<DecodedJpeg, String> {
+        let bytes = env
+            .convert_byte_array(&jpeg_bytes)
+            .map_err(|e| format!("convert_byte_array failed: {e}"))?;
+        if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+            return Err("not a JPEG".to_string());
+        }
+        if jpeg_has_icc_profile(&bytes) {
+            return Err("has embedded ICC profile".to_string());
+        }
+        let options = DecoderOptions::default()
+            .jpeg_set_out_colorspace(ColorSpace::RGBA)
+            .set_max_width(16384)
+            .set_max_height(65536);
+        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(&bytes), options);
+        decoder
+            .decode_headers()
+            .map_err(|e| format!("decode_headers failed: {e:?}"))?;
+        let info = decoder.info().ok_or_else(|| "missing JPEG info".to_string())?;
+        let w = info.width as u32;
+        let h = info.height as u32;
+        if w == 0 || h == 0 || (w as u64) * (h as u64) > MAX_RUST_JPEG_PIXELS {
+            return Err("dimensions out of bounds".to_string());
+        }
+        let rgba = decoder
+            .decode()
+            .map_err(|e| format!("decode failed: {e:?}"))?;
+        let expected = (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| "size overflow".to_string())?;
+        if rgba.len() != expected {
+            return Err("decoded RGBA length mismatch".to_string());
+        }
+        Ok(DecodedJpeg {
+            width: w,
+            height: h,
+            rgba,
+        })
+    })();
+
+    match result {
+        Ok(decoded) => Box::into_raw(Box::new(decoded)) as jlong,
+        Err(_) => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeJpegDimensions(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jintArray {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let decoded = unsafe { &*(handle as *const DecodedJpeg) };
+    let dims = [decoded.width as jint, decoded.height as jint];
+    match env.new_int_array(2) {
+        Ok(arr) => {
+            if env.set_int_array_region(&arr, 0, &dims).is_ok() {
+                arr.into_raw()
+            } else {
+                std::ptr::null_mut()
+            }
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeJpegCropResize(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    left: jint,
+    top: jint,
+    width: jint,
+    height: jint,
+    dst_width: jint,
+    dst_height: jint,
+    kernel_id: jint,
+    linear_light: jboolean,
+) -> jbyteArray {
+    if handle == 0 || width <= 0 || height <= 0 || dst_width <= 0 || dst_height <= 0 {
+        return std::ptr::null_mut();
+    }
+    let decoded = unsafe { &*(handle as *const DecodedJpeg) };
+    let result = (|| -> Result<Vec<u8>, String> {
+        let img_w = decoded.width as usize;
+        let img_h = decoded.height as usize;
+        let x0 = (left.max(0) as usize).min(img_w);
+        let y0 = (top.max(0) as usize).min(img_h);
+        let x1 = ((left as i64 + width as i64).clamp(0, img_w as i64)) as usize;
+        let y1 = ((top as i64 + height as i64).clamp(0, img_h as i64)) as usize;
+        if x1 <= x0 || y1 <= y0 {
+            return Err("empty crop".to_string());
+        }
+        let cw = x1 - x0;
+        let ch = y1 - y0;
+        let mut crop = Vec::with_capacity(cw * ch * 4);
+        let src_stride = img_w * 4;
+        let row_bytes = cw * 4;
+        let col_off = x0 * 4;
+        for y in y0..y1 {
+            let start = y * src_stride + col_off;
+            crop.extend_from_slice(&decoded.rgba[start..start + row_bytes]);
+        }
+
+        let dw = dst_width as u32;
+        let dh = dst_height as u32;
+        if dw == cw as u32 && dh == ch as u32 {
+            return Ok(crop);
+        }
+
+        let src_img = Image::from_vec_u8(cw as u32, ch as u32, crop, PixelType::U8x4)
+            .map_err(|e| format!("src crop error: {e}"))?;
+        let mut dst_img = Image::new(dw, dh, PixelType::U8x4);
+        let options = ResizeOptions::new()
+            .resize_alg(resize_alg_for_id(kernel_id))
+            .use_alpha(false);
+
+        if linear_light != 0 && kernel_id != 0 {
+            let mapper = srgb_mapper();
+            let mut lin_src = Image::new(cw as u32, ch as u32, PixelType::U16x4);
+            mapper
+                .forward_map(&src_img, &mut lin_src)
+                .map_err(|e| format!("srgb->linear failed: {e}"))?;
+            let mut lin_dst = Image::new(dw, dh, PixelType::U16x4);
+            RESIZER.with(|r| {
+                r.borrow_mut()
+                    .resize(&lin_src, &mut lin_dst, Some(&options))
+                    .map_err(|e| format!("linear resize failed: {e}"))
+            })?;
+            mapper
+                .backward_map(&lin_dst, &mut dst_img)
+                .map_err(|e| format!("linear->srgb failed: {e}"))?;
+        } else {
+            RESIZER.with(|r| {
+                r.borrow_mut()
+                    .resize(&src_img, &mut dst_img, Some(&options))
+                    .map_err(|e| format!("resize failed: {e}"))
+            })?;
+        }
+
+        Ok(dst_img.into_vec())
+    })();
+
+    match result {
+        Ok(out) => match env.byte_array_from_slice(&out) {
+            Ok(arr) => arr.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        },
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBridge_nativeJpegClose(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        unsafe {
+            drop(Box::from_raw(handle as *mut DecodedJpeg));
+        }
+    }
+}
         },
         Err(_) => std::ptr::null_mut(),
     }

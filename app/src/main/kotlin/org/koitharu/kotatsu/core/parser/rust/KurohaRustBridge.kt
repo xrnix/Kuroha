@@ -115,6 +115,27 @@ object KurohaRustBridge {
 		kernelId: Int,
 		linearLight: Boolean,
 	): ByteArray?
+	@JvmStatic
+	private external fun nativeJpegOpen(jpegBytes: ByteArray): Long
+
+	@JvmStatic
+	private external fun nativeJpegDimensions(handle: Long): IntArray?
+
+	@JvmStatic
+	private external fun nativeJpegCropResize(
+		handle: Long,
+		left: Int,
+		top: Int,
+		width: Int,
+		height: Int,
+		dstWidth: Int,
+		dstHeight: Int,
+		kernelId: Int,
+		linearLight: Boolean,
+	): ByteArray?
+
+	@JvmStatic
+	private external fun nativeJpegClose(handle: Long)
 
 	@JvmStatic
 	private external fun nativeDetectTrimBounds(
@@ -160,6 +181,37 @@ object KurohaRustBridge {
 		return runCatching {
 			nativeResizeRgba(srcRgba, srcWidth, srcHeight, dstWidth, dstHeight, kernelId, linearLight)
 		}.getOrNull()
+	fun jpegOpen(jpegBytes: ByteArray): Long {
+		if (!isLoaded || jpegBytes.size < 4) return 0L
+		return runCatching { nativeJpegOpen(jpegBytes) }.getOrDefault(0L)
+	}
+
+	fun jpegDimensions(handle: Long): IntArray? {
+		if (!isLoaded || handle == 0L) return null
+		return runCatching { nativeJpegDimensions(handle) }.getOrNull()
+	}
+
+	fun jpegCropResize(
+		handle: Long,
+		left: Int,
+		top: Int,
+		width: Int,
+		height: Int,
+		dstWidth: Int,
+		dstHeight: Int,
+		kernelId: Int,
+		linearLight: Boolean,
+	): ByteArray? {
+		if (!isLoaded || handle == 0L) return null
+		return runCatching {
+			nativeJpegCropResize(handle, left, top, width, height, dstWidth, dstHeight, kernelId, linearLight)
+		}.getOrNull()
+	}
+
+	fun jpegClose(handle: Long) {
+		if (!isLoaded || handle == 0L) return
+		runCatching { nativeJpegClose(handle) }
+	}
 	}
 
 	fun detectTrimBounds(
