@@ -10,6 +10,8 @@
 		android:id="@+id/ssiv"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
+		android:forceDarkAllowed="false"
+		tools:targetApi="q"
 		app:restoreStrategy="deferred"
 		tools:background="@tools:sample/backgrounds/scenic" />
 

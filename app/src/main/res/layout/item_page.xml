@@ -11,6 +11,8 @@
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
 		android:defaultFocusHighlightEnabled="false"
+		android:forceDarkAllowed="false"
+		tools:targetApi="q"
 		android:focusable="true"
 		app:doubleTapZoomStyle="center"
 		app:restoreStrategy="deferred" />

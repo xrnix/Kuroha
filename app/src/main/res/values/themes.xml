@@ -6,6 +6,8 @@
 
 		<!-- Enable activity/shared-element transitions (manga cover float to details) -->
 		<item name="android:windowActivityTransitions">true</item>
+		<!-- Prevent OEM force-dark / MIUI HyperOS dark-mode dimming from altering manga page colors -->
+		<item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
 
 		<!-- Theme Colors -->
 		<item name="colorPrimary">@color/kotatsu_primary</item>
