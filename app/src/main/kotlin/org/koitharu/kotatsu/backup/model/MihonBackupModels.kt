@@ -7,7 +7,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.Backup")
 data class MihonBackup(
-    @ProtoNumber(1) val backupManga: List<MihonBackupManga>,
+    @ProtoNumber(1) val backupManga: List<MihonBackupManga> = emptyList(),
     @ProtoNumber(2) var backupCategories: List<MihonBackupCategory> = emptyList(),
     @ProtoNumber(101) var backupSources: List<MihonBackupSource> = emptyList(),
     @ProtoNumber(104) var backupPreferences: List<MihonBackupPreference> = emptyList(),
@@ -18,8 +18,8 @@ data class MihonBackup(
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupManga")
 data class MihonBackupManga(
-    @ProtoNumber(1) var source: Long,
-    @ProtoNumber(2) var url: String,
+    @ProtoNumber(1) var source: Long = 0L,
+    @ProtoNumber(2) var url: String = "",
     @ProtoNumber(3) var title: String = "",
     @ProtoNumber(4) var artist: String? = null,
     @ProtoNumber(5) var author: String? = null,
@@ -47,8 +47,8 @@ data class MihonBackupManga(
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupChapter")
 data class MihonBackupChapter(
-    @ProtoNumber(1) var url: String,
-    @ProtoNumber(2) var name: String,
+    @ProtoNumber(1) var url: String = "",
+    @ProtoNumber(2) var name: String = "",
     @ProtoNumber(3) var scanlator: String? = null,
     @ProtoNumber(4) var read: Boolean = false,
     @ProtoNumber(5) var bookmark: Boolean = false,
@@ -64,15 +64,15 @@ data class MihonBackupChapter(
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupHistory")
 data class MihonBackupHistory(
-    @ProtoNumber(1) var url: String,
-    @ProtoNumber(2) var lastRead: Long,
+    @ProtoNumber(1) var url: String = "",
+    @ProtoNumber(2) var lastRead: Long = 0L,
     @ProtoNumber(3) var readDuration: Long = 0,
 )
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupCategory")
 data class MihonBackupCategory(
-    @ProtoNumber(1) var name: String,
+    @ProtoNumber(1) var name: String = "",
     @ProtoNumber(2) var order: Long = 0,
     @ProtoNumber(3) var id: Long = 0,
     @ProtoNumber(100) var flags: Long = 0,
@@ -81,8 +81,8 @@ data class MihonBackupCategory(
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupTracking")
 data class MihonBackupTracking(
-    @ProtoNumber(1) var syncId: Int,
-    @ProtoNumber(2) var libraryId: Long,
+    @ProtoNumber(1) var syncId: Int = 0,
+    @ProtoNumber(2) var libraryId: Long = 0L,
     @ProtoNumber(3) var mediaIdInt: Int = 0,
     @ProtoNumber(4) var trackingUrl: String = "",
     @ProtoNumber(5) var title: String = "",
@@ -100,21 +100,21 @@ data class MihonBackupTracking(
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupSource")
 data class MihonBackupSource(
     @ProtoNumber(1) var name: String = "",
-    @ProtoNumber(2) var sourceId: Long,
+    @ProtoNumber(2) var sourceId: Long = 0L,
 )
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupPreference")
 data class MihonBackupPreference(
-    @ProtoNumber(1) val key: String,
+    @ProtoNumber(1) val key: String = "",
     @ProtoNumber(2) val value: MihonPreferenceValue,
 )
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences")
 data class MihonBackupSourcePreferences(
-    @ProtoNumber(1) val sourceKey: String,
-    @ProtoNumber(2) val prefs: List<MihonBackupPreference>,
+    @ProtoNumber(1) val sourceKey: String = "",
+    @ProtoNumber(2) val prefs: List<MihonBackupPreference> = emptyList(),
 )
 
 @Serializable
@@ -123,35 +123,35 @@ sealed class MihonPreferenceValue
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue")
-data class MihonIntPreferenceValue(val value: Int) : MihonPreferenceValue()
+data class MihonIntPreferenceValue(val value: Int = 0) : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.LongPreferenceValue")
-data class MihonLongPreferenceValue(val value: Long) : MihonPreferenceValue()
+data class MihonLongPreferenceValue(val value: Long = 0L) : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.FloatPreferenceValue")
-data class MihonFloatPreferenceValue(val value: Float) : MihonPreferenceValue()
+data class MihonFloatPreferenceValue(val value: Float = 0f) : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue")
-data class MihonStringPreferenceValue(val value: String) : MihonPreferenceValue()
+data class MihonStringPreferenceValue(val value: String = "") : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue")
-data class MihonBooleanPreferenceValue(val value: Boolean) : MihonPreferenceValue()
+data class MihonBooleanPreferenceValue(val value: Boolean = false) : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue")
-data class MihonStringSetPreferenceValue(val value: Set<String>) : MihonPreferenceValue()
+data class MihonStringSetPreferenceValue(val value: Set<String> = emptySet()) : MihonPreferenceValue()
 
 @Serializable
 @SerialName("eu.kanade.tachiyomi.data.backup.models.BackupExtensionRepos")
 data class MihonBackupExtensionRepo(
-    @ProtoNumber(1) var baseUrl: String,
-    @ProtoNumber(2) var name: String,
-    @ProtoNumber(3) var shortName: String?,
-    @ProtoNumber(4) var website: String,
-    @ProtoNumber(5) var signingKeyFingerprint: String,
+    @ProtoNumber(1) var baseUrl: String = "",
+    @ProtoNumber(2) var name: String = "",
+    @ProtoNumber(3) var shortName: String? = null,
+    @ProtoNumber(4) var website: String = "",
+    @ProtoNumber(5) var signingKeyFingerprint: String = "",
 )
 
