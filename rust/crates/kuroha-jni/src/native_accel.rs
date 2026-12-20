@@ -95,12 +95,12 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
             return Err("source byte length mismatch".to_string());
         }
 
+        let src_img = Image::from_vec_u8(sw, sh, src_bytes, PixelType::U8x4)
+            .map_err(|e| format!("src image error: {e}"))?;
+        let mut dst_img = Image::new(dw, dh, PixelType::U8x4);
         let options = ResizeOptions::new()
             .resize_alg(resize_alg_for_id(kernel_id))
             .use_alpha(false);
-            .map_err(|e| format!("src image error: {e}"))?;
-        let mut dst_img = Image::new(dw, dh, PixelType::U8x4);
-        let options = ResizeOptions::new().resize_alg(resize_alg_for_id(kernel_id));
 
         if linear_light != 0 && kernel_id != 0 {
             let mapper = srgb_mapper();
@@ -132,6 +132,11 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
         Ok(out) => match env.byte_array_from_slice(&out) {
             Ok(arr) => arr.into_raw(),
             Err(_) => std::ptr::null_mut(),
+        },
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 struct DecodedJpeg {
     width: u32,
     height: u32,
@@ -357,10 +362,6 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
         unsafe {
             drop(Box::from_raw(handle as *mut DecodedJpeg));
         }
-    }
-}
-        },
-        Err(_) => std::ptr::null_mut(),
     }
 }
 
