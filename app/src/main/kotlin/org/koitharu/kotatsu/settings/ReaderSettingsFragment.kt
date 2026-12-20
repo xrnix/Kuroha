@@ -65,6 +65,9 @@ class ReaderSettingsFragment : BaseComposeSettingsFragment(R.string.reader_setti
 	@Inject
 	lateinit var activityRecreationHandle: ActivityRecreationHandle
 
+	@Inject
+	lateinit var settings: AppSettings
+
 	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
@@ -75,6 +78,7 @@ class ReaderSettingsFragment : BaseComposeSettingsFragment(R.string.reader_setti
 			KurohaTheme {
 				ReaderScreen(
 					onTapActions = router::openReaderTapGridSettings,
+					settings = settings,
 					onOpenCategories = router::openFavoriteCategories,
 					onReaderBar = {
 						(activity as? SettingsActivity)?.openFragment(
@@ -92,6 +96,7 @@ class ReaderSettingsFragment : BaseComposeSettingsFragment(R.string.reader_setti
 
 @Composable
 private fun ReaderScreen(
+	settings: AppSettings,
 	onTapActions: () -> Unit,
 	onReaderBar: () -> Unit,
 	onOpenCategories: () -> Unit,
