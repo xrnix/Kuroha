@@ -40,6 +40,8 @@ class RustResamplingRegionDecoder(
 	private val upsamplingMode: ReaderUpsamplingMode,
 	private val linearLight: Boolean,
 	private val stretchSmallImages: Boolean,
+) : ImageRegionDecoder {
+
 	private val jpegLock = ReentrantReadWriteLock()
 	@Volatile
 	private var jpegHandle: Long = 0L
@@ -221,7 +223,6 @@ class RustResamplingRegionDecoder(
 		if (!KurohaRustBridge.isLoaded) {
 			return delegate.decodeRegion(sRect, sampleSize)
 		}
-		}
 
 		// 1A. High-quality Rust SIMD downsampling for sampleSize > 1 tiles
 		if (sampleSize > 1 && downsamplingKernel != ReaderDownsamplingKernel.DEFAULT) {
@@ -368,18 +369,13 @@ class RustResamplingRegionDecoder(
 	companion object {
 		internal const val MAX_SOURCE_PIXELS = 12_000_000L
 		internal const val MAX_UPSAMPLE_PIXELS = 12_000_000L
-
-		fun resampleBitmap(
-			src: Bitmap,
-	companion object {
-		internal const val MAX_SOURCE_PIXELS = 12_000_000L
-		internal const val MAX_UPSAMPLE_PIXELS = 12_000_000L
 		private const val MAX_RUST_JPEG_FILE_BYTES = 24 * 1024 * 1024
 
 		private fun isJpegHeader(bytes: ByteArray): Boolean =
 			bytes.size >= 4 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
 
 		private fun readBoundedJpegBytes(context: Context, uri: Uri): ByteArray? = runCatching {
+			when (uri.scheme?.lowercase()) {
 				"file" -> {
 					val path = uri.path ?: uri.schemeSpecificPart ?: return@runCatching null
 					if (path.startsWith("/android_asset/", ignoreCase = true)) return@runCatching null
@@ -418,6 +414,13 @@ class RustResamplingRegionDecoder(
 				else -> null
 			}
 		}.getOrNull()
+
+		fun resampleBitmap(
+			src: Bitmap,
+			dstW: Int,
+			dstH: Int,
+			kernelId: Int,
+			linearLight: Boolean,
 			targetConfig: Bitmap.Config,
 			label: String,
 		): Bitmap? {

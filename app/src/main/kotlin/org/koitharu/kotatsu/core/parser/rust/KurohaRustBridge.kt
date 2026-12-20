@@ -181,6 +181,8 @@ object KurohaRustBridge {
 		return runCatching {
 			nativeResizeRgba(srcRgba, srcWidth, srcHeight, dstWidth, dstHeight, kernelId, linearLight)
 		}.getOrNull()
+	}
+
 	fun jpegOpen(jpegBytes: ByteArray): Long {
 		if (!isLoaded || jpegBytes.size < 4) return 0L
 		return runCatching { nativeJpegOpen(jpegBytes) }.getOrDefault(0L)
@@ -211,7 +213,6 @@ object KurohaRustBridge {
 	fun jpegClose(handle: Long) {
 		if (!isLoaded || handle == 0L) return
 		runCatching { nativeJpegClose(handle) }
-	}
 	}
 
 	fun detectTrimBounds(
